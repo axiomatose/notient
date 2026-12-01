@@ -8,6 +8,8 @@ An Apple-inspired notes, tasks and calendar suite that runs anywhere and is fast
 
 ## Screenshots
 
+A running web demo is at [notes.vanceprop.com](https://notes.vanceprop.com), and installable builds are on AppDrop for [iPhone](https://appdrop.app/d/df2q5dqd4g) and [Android](https://appdrop.sh/install/ifHrdAzN).
+
 **macOS**
 
 | | |
@@ -51,7 +53,9 @@ An Apple-inspired notes, tasks and calendar suite that runs anywhere and is fast
 | Web (installable PWA) | Works. HTTPS is required to install it. |
 | iOS | Builds from source with your own Apple developer account. |
 | macOS | Builds from source. |
-| Android | Planned. |
+| Android | Builds from source, but has more bugs than the other targets. [Install the APK](https://appdrop.sh/install/ifHrdAzN). |
+| Windows | Builds from source, but has more bugs than the other targets. |
+| Linux | Builds from source, but has more bugs than the other targets. |
 
 ## Run it from source
 
