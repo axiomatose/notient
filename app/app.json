@@ -20,7 +20,8 @@
       "deviceFamily": [
         "iphone",
         "ipad"
-      ]
+      ],
+      "icon": "assets/ios-mac.icon"
     },
     "macos": {
       "minimumOS": "14.0",
@@ -29,7 +30,8 @@
         "height": 760,
         "minWidth": 900,
         "minHeight": 560
-      }
+      },
+      "icon": "assets/ios-mac.icon"
     },
     "android": {}
   },

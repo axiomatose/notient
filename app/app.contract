@@ -30,6 +30,12 @@ routes nav
     addCalendar "/add-calendar"
   tab search "/search"
 
+keyframes DropPop
+  0% scale=1
+  25% scale=1.12
+  60% scale=0.97
+  100% scale=1
+
 shape Time
   epochAtZero: number
   utcOffset: number
@@ -777,6 +783,14 @@ component App
   state newTaskList = ""
   // The list's sections shown as a short draggable list (reached from the list menu) until Done.
   state reorderingSections = false
+  // The board column a card being dragged would land in (Exact reports it with reordertargetchange); "" when none.
+  state dropCol = ""
+  // The column a card was just dropped into (changed column only): it keeps the highlight for a moment, so a drop into a collapsed column visibly lands.
+  state droppedCol = ""
+  action clearDropped
+    droppedCol = ""
+  task droppedFlash when droppedCol != "" key=droppedCol
+    after(900, clearDropped)
   // The desktop sidebar's two trees: each folds shut, and each opens at a fixed height that "Show more" lifts.
   // `sideOpened` holds the rows toggled by hand (space separated): n:<folder> a notes folder and f:<id> a task folder, which start open and are shut by it; l:<id> a list, which starts shut and is opened by it..
   state sideNotesOpen = true
@@ -1684,8 +1698,15 @@ component App
   // Done is ordered by completion time, so a card dropped back inside Done has nowhere new to go: nothing is sent and
   // the host returns it to where it was (a placeTask would only write a sort order the column ignores).
   action dropTask(key: string, before: option<string>, e: ReorderEvent)
+    if e.from != e.to
+      droppedCol = laneKey(e.to)
     if doneSectionId == "" or boardSection(e.from) != doneSectionId or boardSection(e.to) != doneSectionId
       send taskDropped = placeTask(openList, key, boardSection(e.to), orEmpty(before), doneSectionId == "" ? "" : boardSection(e.to) == doneSectionId ? "done" : "open")
+  action targetCol(col: string, on: bool)
+    if on
+      dropCol = col
+    if not on and dropCol == col
+      dropCol = ""
   action dropSection(key: string, before: option<string>)
     send sectionMoved = placeSection(openList, key, orEmpty(before))
   action openSectionOrder
@@ -2662,6 +2683,8 @@ component App
                       if groceryOn and aiStatus != ""
                         button press=sortByAisle disabled=aiBusy aria-label="Sort by aisle with Apple Intelligence" testId="list-ai"
                           image "symbol:sparkles"
+                      button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections ? 0 : 1) pointer-events=(reorderingSections ? "none" : "auto")
+                        image "symbol:add"
                       button popovertarget="list-menu-pop" aria-label="List options" testId="list-menu"
                         image "symbol:ellipsis"
                     input hatch="ai" data-request=aiRequest value=aiValue input=aiInput aria-hidden=true testId="ai-bridge" position="absolute" width="0.1rem" height="0.1rem" opacity=0 pointer-events="none" outline="none"
@@ -2781,25 +2804,26 @@ component App
                                 text `${boardTasks(tasks.tasks, sc.id).length}` color="-exact-secondary-label" font="-exact-footnote"
                     else if listView == "board"
                       scroll testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0
-                        row gap=12 padding="12px 12px 88px 12px" height="100%" box-sizing="border-box" align-items="stretch"
+                        row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch"
                           for col in boardIds key=col
                             if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol)
-                              column testId=`board-col-${col}` flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) display="flex" flex-direction="column" align-items="center" gap=4
-                                button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex-shrink=0 width="100%" display="flex" flex-direction="column" align-items="center" gap=6 padding="2px 0"
+                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropCol == col or droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column" align-items="center" gap=4
+                                // The whole collapsed column is a drop zone: an empty list in the board's group (no rows, so nothing is drawn) laid under the name and the plus.
+                                view position="absolute" top=0 left=0 width="100%" height="100%"
+                                  list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask reordertargetchange=targetCol(col) appearance="none" virtualized=true width="100%" height="100%" testId=`board-drop-${col}`
+                                    for tk in colTasks(tasks.tasks, col, doneSectionId, "").filter(x => false) key=tk.id
+                                      column width="100%"
+                                        text tk.title
+                                button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0"
                                   if sectionOf(sections.sections, col).icon != ""
                                     LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
                                   text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-caption2"
-                                  view position="relative" width=24 height="9rem" flex-shrink=0 overflow="hidden"
-                                    text boardName(sections.sections, noneName, col) position="absolute" left=-60 top=60 width="9rem" height=24 line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(sectionOf(sections.sections, col).color) transform="rotate(90deg)" aria-hidden=true
-                                // Between the name and the plus the sliver is a drop zone: an empty list in the board's group (no rows, so nothing is drawn).
-                                list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask appearance="none" virtualized=true flex=1 min-height=0 width="100%" testId=`board-drop-${col}`
-                                  for tk in colTasks(tasks.tasks, col, doneSectionId, "").filter(x => false) key=tk.id
-                                    column width="100%"
-                                      text tk.title
-                                button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 display="flex" align-items="center" justify-content="center"
+                                  view position="relative" width=24 height=144 flex-shrink=0 overflow="hidden"
+                                    text boardName(sections.sections, noneName, col) position="absolute" left=-60 top=60 width=144 height=24 line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(sectionOf(sections.sections, col).color) transform="rotate(90deg)" aria-hidden=true
+                                button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center"
                                   image "symbol:add" width=16 height=16
                             else
-                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) display="flex" flex-direction="column"
+                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropCol == col or droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column"
                                 row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col)
                                   button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex=1 min-width=0 text-align="start"
                                     row gap=6 align-items="center"
@@ -2811,7 +2835,7 @@ component App
                                   text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-footnote"
                                 if doneSectionId != "" and col == doneSectionId
                                   input type="search" value=doneQuery input=editDoneQuery placeholder="Search done" aria-label="Search done tasks" testId="done-search" flex-shrink=0 width="100%" box-sizing="border-box" appearance="none" outline="none"
-                                list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask appearance="none" virtualized=true flex=1 min-height=0 width="100%"
+                                list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask reordertargetchange=targetCol(col) appearance="none" virtualized=true flex=1 min-height=0 width="100%"
                                   for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id
                                     column padding-bottom=6 width="100%" box-sizing="border-box"
                                       // PLACEHOLDER HACK (expo/exact#933): a drop goes to the column under the centre of the lifted card, not under the
@@ -2877,13 +2901,11 @@ component App
                                     else
                                       button press=openSectionAdd(col) aria-label="Add task" testId=`section-add-${col}` appearance="none" min-height=44 width="100%"
                     for g in (listQuickOpen ? [listQuickGen] : []) key=`q${g}`
-                      row position="absolute" left=16 right=84 bottom=20 gap=8 align-items="center" padding=8 border-radius=12 background-color="light-dark(#f2f2f7, #2c2c2e)"
+                      row position="absolute" left=16 right=16 bottom=20 gap=8 align-items="center" padding=8 border-radius=12 background-color="light-dark(#f2f2f7, #2c2c2e)"
                         input value=listQuickDraft input=editListQuickTitle submit=addListQuickTask blur=cancelListQuick placeholder="New task" appearance="none" outline="none"
                           aria-label="New task" autofocus=true testId="list-quick-title" flex=1 min-width=0
                         if listQuickError != "" and not pending(listQuickAdded)
                           text listQuickError font="-exact-footnote" color="-exact-system-red" testId="list-quick-error"
-                    button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections ? 0 : 1) pointer-events=(reorderingSections ? "none" : "auto") position="absolute" right=20 bottom=20 width=56 height=56 border-radius=28 background-color="AccentColor" color="AccentColorText" display="flex" align-items="center" justify-content="center" box-shadow="0 4px 12px #0000003d"
-                      image "symbol:add" width=26 height=26
                     if wide and drawerTask != ""
                       for tk in tasks.tasks.filter(x => x.id == drawerTask) key=`${tk.id}`
                         column position="absolute" left=0 right=0 bottom=0 margin="0 auto" width="min(80rem, calc(100% - 2rem))" height="min(80%, 60rem)" display="flex" flex-direction="column" background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#0000001f, #ffffff2e)" border-radius="14px 14px 0 0" box-shadow="0 -6px 24px #0000003d" overflow="hidden" testId="drawer"
@@ -3325,7 +3347,7 @@ component App
                   image u width=64 height=48 object-fit="cover" border-radius=4
         button commandfor="lightbox" command="close" aria-label="Close image" testId="lightbox-close" position="absolute" top="calc(env(safe-area-inset-top) + 56px)" right=16 width=40 height=40 border-radius=20 background-color="#00000080" color="#ffffff" display="flex" align-items="center" justify-content="center"
           image "symbol:close"
-      dialog id="search-sheet" aria-label="Search" padding=16 testId="search-sheet"
+      dialog id="search-sheet" aria-label="Search" padding=16 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="search-sheet"
         column gap=10 min-width="18rem"
           row gap=8 align-items="center"
             input type="search" value=searchQ input=runSearch placeholder="Search notes, tasks, events" aria-label="Search everything" testId="search-sheet-input" flex=1 min-width=0 appearance="none" outline="none" autofocus=true
@@ -3334,7 +3356,7 @@ component App
           if searchQ.trim() != ""
             column max-height="60vh" overflow-y="auto" testId="search-sheet-results"
               SearchResults(q=searchQ, found=found, busy=pending(found), openNote=openFoundNote, openTask=openFoundTask, openEvent=openFoundEvent, openFolder=openFoundFolder, openList=openFoundList)
-      dialog id="new-folder" aria-label="New folder" padding=20 testId="new-folder"
+      dialog id="new-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="new-folder"
         column gap=12 min-width="18rem"
           text "New folder" font="-exact-headline"
           input value=newFolderName input=editNewFolderName placeholder="Folder name" aria-label="Folder name" testId="new-folder-name" appearance="none" outline="none"
@@ -3349,7 +3371,7 @@ component App
               text "Cancel"
             button press=createFolder commandfor="new-folder" command="close" buttonStyle="filled" disabled=(newFolderName.trim() == "") testId="new-folder-create"
               text "Create"
-      dialog id="export-options" aria-label="Export notes" padding=20 testId="export-options"
+      dialog id="export-options" aria-label="Export notes" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="export-options"
         column gap=12 min-width="18rem"
           text (exportKind == "folder" ? `Export “${lastSegment(folderFilter)}”` : "Export all notes") font="-exact-headline"
           text "Notes are saved as Markdown files in folders, in a zip." color="-exact-secondary-label" font="-exact-footnote"
@@ -4601,7 +4623,7 @@ component NoteEditor
         button popovertarget="note-tags-pop" aria-label="Tags" testId="note-tags-button"
           image "symbol:hashtag"
       if mode == "edit"
-        row display=(nativeBar ? "none" : "flex") gap=8 align-items="center" padding=(chromeHidden ? "19px 16px 4px 16px" : "4px 16px")
+        row display=(nativeBar ? "none" : "flex") gap=8 align-items="center" padding=(chromeHidden ? "calc(env(safe-area-inset-top) + 8px) 16px 4px 16px" : "4px 16px")
           view flex=1 min-width=0
             MarkdownToolbar(editor="note-body", prefix="fmt", formats=fmtFormats, unavailable=fmtUnavailable, link=fmtLink, imageInput="note-image", collapsed=selCollapsed, codeHere=codePlaceholder, extras=true, extra=extraFmt, imageLine=imageSelected, imageHref=imageHref, imageLink=linkImage)
         if imageSelected

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <defs>
+    <style>
+      .cls-1{fill:#ffffff;opacity:0.9;isolation:isolate}
+    </style>
+  </defs>
+  <title>notient-logo</title>
+  <g id="Layer_1">
+    <path id="line_3" data-name="line 3" class="st0 cls-1" d="M173.404 577.536 L850.586 577.536 C861.583 577.536 870.502 591.288 870.502 608.256 L870.502 608.256 C870.502 625.224 861.583 638.976 850.586 638.976 L173.404 638.976 C162.406 638.976 153.487 625.224 153.487 608.256 L153.487 608.256 C153.487 591.288 162.406 577.536 173.404 577.536 Z"/>
+  </g>
+</svg>

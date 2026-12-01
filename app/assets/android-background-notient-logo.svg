@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <defs>
+    <style>
+      .cls-1{fill:url(#linear-gradient-1)}
+    </style>
+    <linearGradient id="linear-gradient-1" x1="-43.094" y1="52.004" x2="1067.094" y2="971.996" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff00d5"/>
+      <stop offset="0.02" stop-color="#ff02d0"/>
+      <stop offset="0.27" stop-color="#ff2799"/>
+      <stop offset="0.5" stop-color="#ff446e"/>
+      <stop offset="0.7" stop-color="#ff594e"/>
+      <stop offset="0.88" stop-color="#ff663b"/>
+      <stop offset="1" stop-color="#ff6b35"/>
+    </linearGradient>
+  </defs>
+  <title>notient-logo</title>
+  <g id="Layer_1">
+    <rect x="0" y="0" width="1024" height="1024" class="cls-1"/>
+  </g>
+</svg>

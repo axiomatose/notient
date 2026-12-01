@@ -23,6 +23,7 @@
 ## Notifications
 - **Web Push API, subscriptions** → [backend/services/notifications.md](backend/services/notifications.md)
 - **Task notifications, reminders** → [backend/services/notifications.md](backend/services/notifications.md)
+- **Native push (APNs/FCM) relay plan** → [backend/services/push-relay.md](backend/services/push-relay.md)
 - **Background scheduler, cron jobs** → [backend/services/scheduler.md](backend/services/scheduler.md)
 - **Notification preferences, quiet hours** → [backend/services/auth.md](backend/services/auth.md)
 

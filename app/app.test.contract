@@ -1373,7 +1373,7 @@ test "sections are reordered from the list menu by dragging their handles"
   clock settle
   expect state reorderingSections == true
   expect tree has "section-reorder"
-  tap "Hold and drag Alpha to reorder" drag 0 80
+  tap "Hold and drag Alpha to reorder" drag 0 80 press 600
   clock data
   clock settle
   expect state sections.sections.0 .name == "Beta"
@@ -1504,7 +1504,7 @@ test "a list row dragged into another section joins that section"
   clock data
   clock settle
   expect state tasks.tasks.0 .sectionId == ""
-  tap "Hold and drag Sweep to reorder" drag 0 160
+  tap "Hold and drag Sweep to reorder" drag 0 160 press 600
   clock data
   clock settle
   expect state sections.sections.0 .tasks.0 .title == "Sweep"
