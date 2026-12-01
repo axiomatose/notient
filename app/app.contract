@@ -2232,6 +2232,9 @@ component App
           text "Drop to import" font="-exact-title2" font-weight=600
           text "Images go into the open note or task. Markdown files and folders become notes." font="-exact-subheadline" color="-exact-secondary-label"
       if wide and session.signedIn
+        // Wide search: the page dims behind the results, and a click on the dim closes them. It sits under the title bar (z 10), which holds the box and its results.
+        if searchQ.trim() != ""
+          button press=clearSearch appearance="none" aria-label="Close search results" testId="search-pop-away" position="absolute" inset=0 z-index=9 pointer-events="auto" background-color="light-dark(#00000040, #00000099)"
         // The title bar: our own row under the window controls (display_override window-controls-overlay, wide routes say navigationBar="none").
         row position="absolute" top=0 left=0 right=0 height=44 z-index=10 align-items="center" box-sizing="border-box" border-bottom="1px solid light-dark(#e5e5ea, #2c2c2e)" pointer-events="none" testId="titlebar"
           row width=(sideOpen ? "23rem" : "auto") height=44 flex-shrink=0 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left="calc(env(titlebar-area-x, 0px) + 8px)" padding-right=12 background-color=(sideOpen ? "light-dark(#eef1f6, #1a1c21)" : "transparent") testId="titlebar-left"
@@ -2266,7 +2269,7 @@ component App
           row position="absolute" top=0 left=(sideOpen ? "calc(23rem + (100% - 23rem) / 2)" : "50%") transform="translateX(-50%)" width="min(18rem, 30%)" height=44 align-items="center" padding-top=8 box-sizing="border-box" z-index=9
             input type="search" value=searchQ input=runSearch placeholder="Search everything" aria-label="Search everything" testId="search-all" pointer-events="auto" appearance="none" width="100%" box-sizing="border-box" padding="5px 10px" border="1px solid light-dark(#d1d1d6, #3a3a3c)" border-radius=8 background-color="light-dark(#f2f2f7, #2c2c2e)" outline="none"
             if searchQ.trim() != ""
-              column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" testId="search-pop"
+              column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff29)" border-radius=14 box-shadow="0 12px 40px #00000073" testId="search-pop"
                 SearchResults(q=searchQ, found=found, busy=pending(found), openNote=openFoundNote, openTask=openFoundTask, openEvent=openFoundEvent, openFolder=openFoundFolder, openList=openFoundList)
         if sideOpen
           DesktopSidebar(serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder)
@@ -3347,7 +3350,9 @@ component App
                   image u width=64 height=48 object-fit="cover" border-radius=4
         button commandfor="lightbox" command="close" aria-label="Close image" testId="lightbox-close" position="absolute" top="calc(env(safe-area-inset-top) + 56px)" right=16 width=40 height=40 border-radius=20 background-color="#00000080" color="#ffffff" display="flex" align-items="center" justify-content="center"
           image "symbol:close"
-      dialog id="search-sheet" aria-label="Search" padding=16 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="search-sheet"
+      dialog id="search-sheet" closedby="any" aria-label="Search" padding=16 background-color="light-dark(#ffffff, #3a3a3c)" border-radius=16 box-shadow="0 12px 40px #00000066" border="1px solid light-dark(#0000001f, #ffffff29)" testId="search-sheet"
+        ::backdrop
+          background-color="light-dark(#00000040, #00000099)"
         column gap=10 min-width="18rem"
           row gap=8 align-items="center"
             input type="search" value=searchQ input=runSearch placeholder="Search notes, tasks, events" aria-label="Search everything" testId="search-sheet-input" flex=1 min-width=0 appearance="none" outline="none" autofocus=true
@@ -4386,7 +4391,8 @@ component NoteBlocks
     if editable
       toggle(i)
   view
-    column testId=blocksId width="100%" max-width="100%" box-sizing="border-box" gap=8 padding="8px 0px"
+    // user-select="text" here makes the lines one shared selection (a drag across several copies them all).
+    column testId=blocksId user-select="text" width="100%" max-width="100%" box-sizing="border-box" gap=8 padding="8px 0px"
       for b in blocks key=`${b.index}`
         if b.kind == "task"
           row gap=8 align-items="flex-start" padding-left=`${16 + b.indent * 10}px` padding-right="16px"
@@ -4416,21 +4422,21 @@ component NoteBlocks
               if sp.href != ""
                 text unescapeMd(sp.text) href=sp.href color="-exact-system-blue" font-weight=700 font-size=linkSize(b.text)
               else
-                text unescapeMd(sp.text) font-size=linkSize(b.text) font-weight=(headLevel(b.text) > 0 ? 700 : 400)
+                text unescapeMd(sp.text) user-select="text" font-size=linkSize(b.text) font-weight=(headLevel(b.text) > 0 ? 700 : 400)
         else if b.kind == "inline"
-          row flex-wrap="wrap" align-items="baseline" gap=4 width="100%" box-sizing="border-box" padding="0px 16px"
+          row flex-wrap="wrap" align-items="baseline" gap=4 width="100%" box-sizing="border-box" padding=(bulletLine(b.text) ? "0px 16px 0px 46px" : "0px 16px")
             for sp in inlineSpans(b.text) key=sp.k
               if sp.href == "code"
                 row gap=2 align-items="center"
                   button appearance="none" press=copy(sp.text, `${blocksId}-${b.index}-${sp.k}`) aria-label="Copy code" testId=`view-code-copy-${b.index}-${sp.k}` padding="2px 8px" border-radius=8 min-width=0
                     background-color=(copiedKey == `${blocksId}-${b.index}-${sp.k}` ? "light-dark(#d9f2e0, #1f4a2e)" : "light-dark(#f2f2f7, #2c2c2e)")
                     transition="background-color -exact-spring(300, 30, 1)"
-                    text (vault and not folded(shownKeys, `${b.index}-${sp.k}`) ? vaultMask() : sp.text) font-family="monospace" font-size=15 overflow-wrap="anywhere" color=(copiedKey == `${blocksId}-${b.index}-${sp.k}` ? "-exact-system-green" : "-exact-label")
+                    text (vault and not folded(shownKeys, `${b.index}-${sp.k}`) ? vaultMask() : sp.text) user-select="text" font-family="monospace" font-size=15 overflow-wrap="anywhere" color=(copiedKey == `${blocksId}-${b.index}-${sp.k}` ? "-exact-system-green" : "-exact-label")
                   if vault
                     button appearance="none" press=peek(`${b.index}-${sp.k}`) aria-label=(folded(shownKeys, `${b.index}-${sp.k}`) ? "Hide" : "Reveal") testId=`view-code-eye-${b.index}-${sp.k}` min-width=28 min-height=28 display="flex" align-items="center" justify-content="center" flex-shrink=0
                       LucideIcon(paths=(folded(shownKeys, `${b.index}-${sp.k}`) ? eyeOffPaths : eyePaths), color="", size=18)
               else
-                text sp.text font-size=17 line-height="26px" overflow-wrap="anywhere" min-width=0
+                text sp.text user-select="text" font-size=17 line-height="26px" overflow-wrap="anywhere" min-width=0
         else if b.kind == "code"
           column width="100%" padding="0px 16px" box-sizing="border-box"
             view position="relative" width="100%" box-sizing="border-box" border-radius=10 overflow="hidden"
