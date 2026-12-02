@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:25-slim
 
 # Install dependencies for better-sqlite3 and argon2
 RUN apt-get update && apt-get install -y \
