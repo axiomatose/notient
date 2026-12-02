@@ -107,7 +107,7 @@ jobs:
           find notient/app/target -iname '*.exe' -path '*release*' -not -path '*/deps/*' -not -path '*/build/*' -exec cp {} out/ \;
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notient-windows
           path: out/
