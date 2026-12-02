@@ -1,5 +1,5 @@
-# Runs the API's tests and the app's Exact tests (compile check included). Manual for now: Actions tab > "CI" > Run workflow.
-# Once the repository is public (free minutes), add the pull_request trigger below.
+# Runs the API's tests and the app's Exact tests (compile check included) on every pull request, and on demand: Actions tab > "CI" > Run workflow.
+# No path filter: the main ruleset requires both jobs, so they must report on every PR.
 name: CI
 
 on:
@@ -11,8 +11,7 @@ on:
       exact_ref:
         description: Exact branch, tag or commit (the app job)
         default: main
-  # pull_request:
-  #   paths: ["server/**", "app/**", ".github/workflows/ci.yml"]
+  pull_request:
 
 permissions:
   contents: read
