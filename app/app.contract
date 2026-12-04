@@ -4600,29 +4600,39 @@ component NoteEditor
   view
     column navigationKey=`${route}` position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0)
       display="flex" flex-direction="column"
-      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=(wide ? 14 : 8) padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
         if not wide
           text (mode == "edit" ? "Edit Note" : "View Note") role="heading" aria-level=2 flex=1 font-size="min(-exact-title3, 31px)"
         if wide
           button press=toggleVault aria-label=(vault ? "Turn off vault" : "Make a vault note") testId="note-vault" color=(vault ? "AccentColor" : "-exact-label")
-            image "symbol:lock"
+            // Wide, every header button is borderless: a symbol with its own `color` is (on Mac a button's `color` does not reach its symbol), so all take one, at 20pt.
+            image "symbol:lock" color=(vault ? "AccentColor" : "-exact-label") width=20 height=20 object-fit="contain"
           button press=exportIt aria-label="Export Note…" -exact-menu="file" testId="note-export" disabled=(noteId == "")
-            LucideIcon(paths=["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"], color="-exact-label", size=18)
+            LucideIcon(paths=["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"], color="-exact-label", size=20)
           button press=saveTpl aria-label="Save as template" testId="note-template" disabled=(title.trim() == "" and body.trim() == "")
-            LucideIcon(paths=["M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M17 14h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"], color="-exact-label", size=18)
+            LucideIcon(paths=["M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M17 14h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"], color="-exact-label", size=20)
         button press=togglePin aria-label=(pinned ? "Unpin note" : "Pin note") testId="note-pin" color=(pinned ? "AccentColor" : "-exact-label")
-          image "symbol:pin"
+          if wide
+            image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label") width=20 height=20 object-fit="contain"
+          else
+            image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label")
         if wide
           button press=share(noteId) aria-label="Share" testId="note-share"
-            image "symbol:share"
+            image "symbol:share" color="-exact-label" width=20 height=20 object-fit="contain"
           button press=trash aria-label="Move to Trash" testId="note-trash"
-            image "symbol:delete"
+            image "symbol:delete" color="-exact-label" width=20 height=20 object-fit="contain"
         if mode == "edit"
           button press=saveAndClose disabled=((title.trim() == "" and (noteId != "" or body.trim() == "")) or saving) aria-label="Save and close" testId="note-save"
-            image "symbol:checkmark"
+            if wide
+              image "symbol:checkmark" color="-exact-label" width=20 height=20 object-fit="contain"
+            else
+              image "symbol:checkmark"
         else
           button press=startEdit aria-label="Edit" testId="note-edit"
-            image "symbol:compose"
+            if wide
+              image "symbol:compose" color="-exact-label" width=20 height=20 object-fit="contain"
+            else
+              image "symbol:compose"
         if not wide
           button popovertarget="note-more-pop" aria-label="More" testId="note-more"
             image "symbol:ellipsis"

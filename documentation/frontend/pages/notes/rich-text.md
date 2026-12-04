@@ -113,6 +113,7 @@ The editor stores markdown escapes (`GH\_COM\_TOKEN`). Inline-code lines and lin
 
 ## Vault notes
 - A vault note is a note tagged `vault` (no server column). Editor header button `note-vault` (lock, accent when on) → `toggleVault` adds/removes the tag and saves (`noteSaved`, refreshes `lib`). Derive `editorVault`.
+- Wide editor header: all buttons borderless, 20pt icons, gap 14. Each symbol carries its own `color` (on Mac a native button's `color` doesn't reach its symbol, and a coloured symbol makes the button borderless), so pin/vault accent shows on Mac too.
 - In view mode its inline code (and single-line/fenced code blocks) draws as `••••••••` (`vaultMask()`); tapping still copies the real text; the eye (`view-code-eye-<block>[-<span>]`, Lucide `eye`/`eye-off` from `iconNames`) shows or hides each one (`NoteBlocks` state `shownKeys`).
 - Search skips a vault note's body (`matchesNote`); the wide Notes pane shows "Vault note" instead of a preview.
 - Test: "a vault note hides its code, copies on tap and shows it from the eye".
