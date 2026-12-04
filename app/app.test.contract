@@ -64,11 +64,12 @@ test "a note is written, opened, edited, filed, tagged, trashed and restored"
   clock settle
   tap "tab-search"
   clock settle
-  type "search-sheet-input" "weekly"
+  type "search-tab-input" "weekly"
   clock data
   clock settle
   expect state found.notes.length == 1
-  tap "search-sheet-close"
+  type "search-tab-input" ""
+  tap "tab-notes"
   clock settle
   tap "open-trash"
   clock settle
