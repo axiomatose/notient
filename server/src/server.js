@@ -344,6 +344,7 @@ export async function buildApp({ config, db }) {
   app.use(
     "/shareable-links",
     createShareableLinksRouter({
+      config,
       repos,
       requireAuth,
     }),

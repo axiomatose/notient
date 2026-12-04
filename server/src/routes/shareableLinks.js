@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { HttpError } from "../errors.js";
 
-export function createShareableLinksRouter({ repos, requireAuth }) {
+export function createShareableLinksRouter({ config, repos, requireAuth }) {
   const router = Router();
   
   // Apply auth middleware to all routes
@@ -102,7 +102,8 @@ export function createShareableLinksRouter({ repos, requireAuth }) {
 
       res.status(201).json({ 
         link,
-        url: `${process.env.APP_URL || 'http://localhost:5173'}/share/${resourceType}/${slug}`,
+        // The server's own address (PUBLIC_URL), which serves the web app: /public/:slug is its public-note viewer (a list has no viewer: its data endpoint).
+        url: `${config.publicUrl.replace(/\/$/, "")}/public/${resourceType === 'note' ? '' : 'task-lists/'}${slug}`,
       });
     } catch (error) {
       next(error);

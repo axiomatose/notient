@@ -96,8 +96,9 @@ Response: { share }
 ```
 POST /api/shareable-links
 Body: { resourceType: 'note', resourceId, expiresAt? }
-Response: { link, slug }
+Response: { link, url }
 ```
+- `url` = server `PUBLIC_URL` + `/public/<slug>` (the app's public-note viewer, served as the web shell by `server/index.js`). Was `APP_URL || http://localhost:5173` + `/share/note/<slug>` (stale Vite address, wrong path). A `task_list` link's `url` is its data endpoint `/public/task-lists/<slug>` (no viewer route).
 
 ### Import/Export
 
