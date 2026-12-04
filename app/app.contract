@@ -722,6 +722,16 @@ fn codeText(chunk: string[]): string = chunk.slice(1).filter((l, j) => not (j ==
 fn blockAt(chunk: string[], h: string, s: number): ViewBlock = isTickLine(h) ? ViewBlock(kind="code", text=tickText(h), index=s, checked=false, indent=0) : isRuleLine(h) ? ViewBlock(kind="rule", text="", index=s, checked=false, indent=0) : isFenceLine(h) ? ViewBlock(kind="code", text=codeText(chunk), index=s, checked=false, indent=0) : isImageLine(h) ? ViewBlock(kind=(chunk.filter(x => isImageLine(x)).length > 1 ? "gallery" : "image"), text=chunk.filter(x => isImageLine(x)).join("\n"), index=s, checked=false, indent=0) : isLinkLine(h) ? ViewBlock(kind="link", text=h, index=s, checked=false, indent=0) : isTaskLine(h) ? ViewBlock(kind="task", text=taskLabel(h), index=s, checked=isDoneLine(h), indent=taskIndent(h)) : isInlineLine(h) ? ViewBlock(kind="inline", text=h, index=s, checked=false, indent=0) : ViewBlock(kind="md", text=chunk.join("\n"), index=s, checked=false, indent=0)
 fn blockOf(chunk: string[], s: number): ViewBlock = match chunk.at(0) { case some(h) => blockAt(chunk, h, s), case none => ViewBlock(kind="md", text="", index=s, checked=false, indent=0) }
 fn blocksOf(lines: string[], starts: number[]): ViewBlock[] = starts.map((s, k) => blockOf(lines.slice(s, blockEnd(starts, k, lines.length)), s)).filter(b => b.kind != "md" or b.text.trim() != "")
+// The desktop sidebar's visible rows, as its trees draw them: a folder row, then its notes (or lists and their tasks) while it is open.
+fn sideNoteFolderShown(notes: Note[], noteFolders: string[], openedRows: string, f: string): bool = (notes.filter(n => inFolder(n, f)).length > 0 or f != "") and noteFolders.filter(a => a != "" and f.startsWith(a + "/") and folded(openedRows, `n:${a}`)).length == 0
+fn sideNoteFolderOpen(notes: Note[], openedRows: string, query: string, selected: string, f: string): bool = not folded(openedRows, `n:${f}`) or query.trim() != "" or notes.filter(x => x.id == selected and inFolder(x, f)).length > 0
+fn sideNoteRows(notes: Note[], noteFolders: string[], openedRows: string, query: string, selected: string): number = (notes.length == 0 ? 1 : 0) + (noteFolders.length > 1 ? noteFolders.filter(f => sideNoteFolderShown(notes, noteFolders, openedRows, f)).length : 0) + notes.filter(n => noteFolders.filter(f => inFolder(n, f) and sideNoteFolderShown(notes, noteFolders, openedRows, f) and sideNoteFolderOpen(notes, openedRows, query, selected, f)).length > 0).length
+fn sideTaskFolderOpen(lists: TaskList[], openedRows: string, openListId: string, f: TaskFolder): bool = not folded(openedRows, `f:${f.id}`) or lists.filter(x => x.folderId == f.id and x.id == openListId).length > 0
+fn sideListShown(lists: TaskList[], folders: TaskFolder[], openedRows: string, openListId: string, l: TaskList): bool = withUnfiled(folders).filter(f => f.id == l.folderId and sideTaskFolderOpen(lists, openedRows, openListId, f)).length > 0
+fn sideTaskRows(lists: TaskList[], folders: TaskFolder[], tasks: RecentTask[], openedRows: string, openListId: string): number = (lists.length == 0 ? 1 : 0) + withUnfiled(folders).filter(f => f.id != "" and lists.filter(l => l.folderId == f.id).length > 0).length + lists.filter(l => sideListShown(lists, folders, openedRows, openListId, l)).length + tasks.filter(t => lists.filter(l => l.id == t.listId and sideListShown(lists, folders, openedRows, openListId, l) and opened(openedRows, `l:${l.id}`, l.id == openListId)).length > 0).length
+// Whether the whole sidebar fits a window winH tall: three 36 pt heads and their gaps, 29 pt tree rows, 28 pt event rows,
+// less the padding, the top strip and the signed-in footer. Only a sidebar that cannot fit caps its trees behind "Show more".
+fn sideFits(winH: number, noteRows: number, taskRows: number, eventRows: number): bool = winH > 0 and 3 * 36 + 2 * 4 + 2 * 10 + 2 + (noteRows + taskRows) * 29 + eventRows * 28 <= winH - 24 - 32 - 12 - 80
 fn folderActivity(notes: Note[], folder: string): number = match sortBy(notes.filter(n => n.folder == folder), n => n.updatedAt, "desc").at(0) { case some(n) => n.updatedAt, case none => 0 }
 
 component App
@@ -793,7 +803,7 @@ component App
     droppedCol = ""
   task droppedFlash when droppedCol != "" key=droppedCol
     after(900, clearDropped)
-  // The desktop sidebar's two trees: each folds shut, and each opens at a fixed height that "Show more" lifts.
+  // The desktop sidebar's two trees: each folds shut; when the sidebar cannot fit the window, each opens at a fixed height that "Show more" lifts.
   // `sideOpened` holds the rows toggled by hand (space separated): n:<folder> a notes folder and f:<id> a task folder, which start open and are shut by it; l:<id> a list, which starts shut and is opened by it..
   state sideNotesOpen = true
   state sideNotesTall = false
@@ -835,6 +845,7 @@ component App
   state appearance = "auto"
   // The window's width (web and iPad/Mac: the root `main`'s content box); at 900 and over the sidebar is ours.
   state winW = 0
+  state winH = 0
   derive wide = winW >= 900
   derive activeBoardCol = boardActive != "" and boardIds.filter(c => c == boardActive).length > 0 ? boardActive : (match first(boardIds.filter(c => colTasks(tasks.tasks, c, doneSectionId, "").length > 0)) { case some(c) => c, case none => orEmpty(first(boardIds)) })
   state now = 0
@@ -1206,6 +1217,7 @@ component App
       startEdit()
   action onWinResize(w: number, h: number)
     winW = w
+    winH = h
   action back
     drawerTask = ""
     reorderingSections = false
@@ -2266,7 +2278,7 @@ component App
               column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff29)" border-radius=14 box-shadow="0 12px 40px #00000073" testId="search-pop"
                 SearchResults(q=searchQ, found=found, busy=pending(found), openNote=openFoundNote, openTask=openFoundTask, openEvent=openFoundEvent, openFolder=openFoundFolder, openList=openFoundList)
         if sideOpen
-          DesktopSidebar(serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder)
+          DesktopSidebar(winH=winH, serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder)
       column flex=1 min-width=0 min-height=0 position="relative" margin-top=0
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
@@ -4712,10 +4724,12 @@ component AgendaRow
 
 // The desktop sidebar (`wide`: the window 900 px and over, in place of exact's own): the brand, then the Notes
 // and Tasks trees that hold what their phone screens list, the Calendar row with its ten events, and the
-// signed-in user at the bottom, which opens the persona menu. Each tree opens at a fixed height (it scrolls
-// inside) that "Show more" lifts, and folds shut from its chevron; so do its folders and lists.
+// signed-in user at the bottom, which opens the persona menu. Each tree shows whole while the sidebar fits the
+// window (sideFits); when it cannot, a tree taller than 16rem opens at that height (it scrolls inside) and
+// "Show more" lifts it. Each folds shut from its chevron; so do its folders and lists.
 component DesktopSidebar
   props
+    winH: number
     serverHost: string
     serverState: string
     current: string
@@ -4764,6 +4778,9 @@ component DesktopSidebar
     toggleTasksTall: action
     toggleFold: action
     newFolder: action
+  derive noteRows = notesOpen ? sideNoteRows(notes, noteFolders, openedRows, query, selected) : 0
+  derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
+  derive fits = sideFits(winH, noteRows, taskRows, events.length)
   view
     column testId="sidebar" width="23rem" height="100%" flex-shrink=0 box-sizing="border-box" padding=12 gap=6 display="flex" flex-direction="column" background-color="light-dark(#eef1f6, #1a1c21)"
       view testId="sidebar-top" height=32 flex-shrink=0
@@ -4785,7 +4802,7 @@ component DesktopSidebar
               button press=trash aria-label="Trash" testId="side-trash" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center"
                 image "symbol:delete" width=16 height=16
             if notesOpen
-              column gap=1 padding-left=38 max-height=(notesTall ? "none" : "16rem") overflow=(notesTall ? "visible" : "hidden auto") testId="side-notes-tree"
+              column gap=1 padding-left=38 max-height=(notesTall or fits ? "none" : "16rem") overflow=(notesTall or fits ? "visible" : "hidden auto") testId="side-notes-tree"
                 if notes.length == 0
                   text (query.trim() == "" ? "No notes yet." : "No matches.") flex-shrink=0 font="-exact-footnote" color="-exact-secondary-label" padding="4px 8px" testId="side-notes-empty"
                 for f in noteFolders key=f
@@ -4799,7 +4816,7 @@ component DesktopSidebar
                       for n in notes.filter(n => inFolder(n, f)) key=n.id
                         button press=openNote(n.id) appearance="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
                           text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start"
-              if notes.length + noteFolders.length > 9
+              if not fits and noteRows * 29 > 256
                 button press=toggleNotesTall testId="side-notes-more" appearance="none" height=24 padding="0 8px 0 46px" display="flex" align-items="center" color="-exact-secondary-label"
                   text (notesTall ? "Show less" : "Show more") font="-exact-footnote"
           column gap=4
@@ -4814,7 +4831,7 @@ component DesktopSidebar
               button popovertarget="side-folder-pop" aria-label="New folder" testId="side-new-folder" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center"
                 image "symbol:layers" width=16 height=16
             if tasksOpen
-              column gap=1 padding-left=38 max-height=(tasksTall ? "none" : "16rem") overflow=(tasksTall ? "visible" : "hidden auto") testId="side-tasks-tree"
+              column gap=1 padding-left=38 max-height=(tasksTall or fits ? "none" : "16rem") overflow=(tasksTall or fits ? "visible" : "hidden auto") testId="side-tasks-tree"
                 if lists.length == 0
                   text "No lists yet." font="-exact-footnote" color="-exact-secondary-label" padding="4px 8px" testId="side-tasks-empty"
                 for f in withUnfiled(folders) key=f.id
@@ -4825,7 +4842,8 @@ component DesktopSidebar
                         text f.name font="-exact-footnote" font-weight=600 flex=1 min-width=0 line-clamp=1 text-align="start"
                     if (not folded(openedRows, `f:${f.id}`) or lists.filter(x => x.folderId == f.id and x.id == openListId).length > 0)
                       for l in lists.filter(x => x.folderId == f.id) key=l.id
-                        row align-items="center" flex-shrink=0 padding-left=(f.id == "" ? 0 : 16)
+                        // The open list: its row tinted in the list's own colour (the sidebar's selection grey when it has none).
+                        row align-items="center" flex-shrink=0 margin-left=(f.id == "" ? 0 : 16) border-radius=6 background-color=(l.id == openListId ? (l.color == "" ? "light-dark(#dde4f0, #2e3441)" : tintOf(l.color)) : "transparent") testId=`side-list-row-${l.id}`
                           if tasks.filter(t => t.listId == l.id).length > 0
                             button press=toggleFold(`l:${l.id}`) aria-label=(opened(openedRows, `l:${l.id}`, l.id == openListId) ? `Collapse ${l.name}` : `Expand ${l.name}`) testId=`side-list-fold-${l.id}` appearance="none" width=20 height=28 flex-shrink=0 display="flex" align-items="center" justify-content="center"
                               image "symbol:forward-chevron" width=10 height=10 transform=(opened(openedRows, `l:${l.id}`, l.id == openListId) ? "rotate(90deg)" : "rotate(0deg)")
@@ -4843,7 +4861,7 @@ component DesktopSidebar
                           for t in tasks.filter(x => x.listId == l.id) key=t.id
                             button press=openTask(t.listId, t.id) appearance="none" testId=`side-task-${t.id}` width="100%" height=26 flex-shrink=0 box-sizing="border-box" padding-left=(f.id == "" ? 36 : 52) padding-right=8 border-radius=6 display="flex" align-items="center"
                               text t.title font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 min-width=0 text-align="start"
-              if tasks.length + lists.length + folders.length > 9
+              if not fits and taskRows * 29 > 256
                 button press=toggleTasksTall testId="side-tasks-more" appearance="none" height=24 padding="0 8px 0 46px" display="flex" align-items="center" color="-exact-secondary-label"
                   text (tasksTall ? "Show less" : "Show more") font="-exact-footnote"
           column gap=2
