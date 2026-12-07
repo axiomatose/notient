@@ -1,6 +1,6 @@
 // Notient's native module on Apple: its access hatches (written by hand in the shape `exact hatch` stubs:
 // this app has no apple/ directory, so the verb refuses). Documentation: documentation/frontend/pages/notes/rich-text.md
-// ("Native format bar (iOS)"). iOS only; app.json hatches: {"formatbar": ["ios"]}.
+// ("Native format bar (iOS)"). iOS only; app.json hatches: "formatbar" and "holddrag" are iOS only.
 #if os(iOS)
 import UIKit
 
@@ -8,6 +8,7 @@ final class AppHatches: ExactModule {
     override func element(_ element: ExactElement) {
         if element.hatch == .formatbar { formatbarHatch(element) }
         if element.hatch == .ai { aiHatch(element) }
+        if element.hatch == .holddrag { holddragHatch(element) }
     }
 
     override func elementEnded(_ element: ExactElement) {

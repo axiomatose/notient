@@ -2966,10 +2966,10 @@ test "a card moved on the board while its drawer is open keeps its new section w
   clock settle
   tap "menu-view-toggle"
   clock settle
-  tap "Open Sweep"
+  tap "Hold and drag Sweep to reorder"
   clock settle
   expect tree has "drawer"
-  tap "Open Sweep" contextmenu
+  tap "Hold and drag Sweep to reorder" contextmenu
   clock settle
   tap "grp-section"
   tap "Move to Outside"
@@ -3010,10 +3010,10 @@ test "a change made on the board shows in the open drawer, and saving the drawer
   clock settle
   tap "menu-view-toggle"
   clock settle
-  tap "Open Sweep"
+  tap "Hold and drag Sweep to reorder"
   clock settle
   expect tree has "drawer"
-  tap "Open Sweep" contextmenu
+  tap "Hold and drag Sweep to reorder" contextmenu
   clock settle
   tap "ctx-flag"
   clock data

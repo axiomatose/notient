@@ -79,6 +79,9 @@
     "ai": [
       "ios",
       "macos"
+    ],
+    "holddrag": [
+      "ios"
     ]
   },
   "display_override": [

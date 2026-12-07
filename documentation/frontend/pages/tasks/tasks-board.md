@@ -118,7 +118,11 @@ The `ai` hatch also builds for macOS 26+ (`app.json` hatches `ai: ["ios","macos"
 - Tapping an attached image opens it full size: root `dialog id="lightbox"` (own black `background-color` so it is a top-layer panel, `closedby="any"`: tap outside or Escape closes; button `lightbox-close`), state `lightboxUrl`, action `openLightbox(url)` (`showModal`). Wired to the task sheet's attachments (`task-image-view-<id>`, prop `zoom` on `TaskEditor`) and to unlinked images in note view (`view-image-zoom-<block>`, prop `zoom` on `NoteBlocks`/`NoteEditor`). Linked images (`[![alt](src)](href)`) still open their link.
 
 ## Kanban cards on narrow windows
-- Wide windows: the whole card is the drag handle (hold to lift). Narrow windows: the card has a grip on its left (`board-grip-<id>`, `touch-action="none"`, label "Hold and drag <task> to reorder") and the rest of the card scrolls the board, so a touch no longer lifts a card before the scroll starts. Card content is the component `BoardCardBody` (title/marks, subtasks with checkboxes, open button).
+- Every width: the whole card is the drag handle (`board-grip-<id>`, `reorderFor`, no grip strip or icon) and opens the task on click (`press` on the card; `BoardCardBody` holds no button, only subtask checkboxes). No `touch-action="none"`, so on touch a hold lifts and a swipe scrolls. Drops follow the pointer (the bottom-strip workaround for expo/exact#933 is gone).
+
+## Hold to drag (iOS)
+- Draggable rows in a reorder group (board cards, list rows, sidebar notes) carry `hatch="holddrag"` (`app/modules/apple/HoldDragHatch.swift`, `app.json` `hatches.holddrag: ["ios"]`): it turns off Exact's pan on the grip, so a hold lifts and a swipe scrolls. Workaround: Exact lifts a grouped grip on any move (`ReorderIOS`, LLP 1094 D6). It depends on that internal; recheck after Exact pulls, remove once fixed upstream (expo/exact#3750).
+- Touch (`exactViewport().pointer == "coarse"`, derive `touch`): those rows have no context menu, since it opens on the same hold. Mouse keeps right-click.
 
 ## Column collapse (wide windows)
 - Columns stay open unless the window cannot hold them all: `boardFit` = how many open columns (min 10.5rem + gap each, the rest 40px slivers) fit beside the 21rem sidebar; `boardAutoShut` = the columns from the right past that count. A column opened by hand (`openedCols`) stays open; one shut by hand (`shutCols`) stays shut. An empty column no longer collapses by itself. Phones still show one open column. Test: "board columns collapse from the right only when they cannot all fit".
