@@ -726,6 +726,8 @@ fn blocksOf(lines: string[], starts: number[]): ViewBlock[] = starts.map((s, k) 
 fn sideNoteFolderShown(notes: Note[], noteFolders: string[], openedRows: string, f: string): bool = (notes.filter(n => inFolder(n, f)).length > 0 or f != "") and noteFolders.filter(a => a != "" and f.startsWith(a + "/") and folded(openedRows, `n:${a}`)).length == 0
 fn sideNoteFolderOpen(notes: Note[], openedRows: string, query: string, selected: string, f: string): bool = not folded(openedRows, `n:${f}`) or query.trim() != "" or notes.filter(x => x.id == selected and inFolder(x, f)).length > 0
 fn sideNoteRows(notes: Note[], noteFolders: string[], openedRows: string, query: string, selected: string): number = (notes.length == 0 ? 1 : 0) + (noteFolders.length > 1 ? noteFolders.filter(f => sideNoteFolderShown(notes, noteFolders, openedRows, f)).length : 0) + notes.filter(n => noteFolders.filter(f => inFolder(n, f) and sideNoteFolderShown(notes, noteFolders, openedRows, f) and sideNoteFolderOpen(notes, openedRows, query, selected, f)).length > 0).length
+// One folder's list in the sidebar: its heading row (`h:<folder>`, when there are folders) and its shown notes.
+fn sideNoteKeys(notes: Note[], noteFolders: string[], openedRows: string, query: string, selected: string, f: string): string[] = (noteFolders.length > 1 ? [`h:${f}`] : []).concat(sideNoteFolderOpen(notes, openedRows, query, selected, f) ? notes.filter(n => inFolder(n, f)).map(n => n.id) : [])
 fn sideTaskFolderOpen(lists: TaskList[], openedRows: string, openListId: string, f: TaskFolder): bool = not folded(openedRows, `f:${f.id}`) or lists.filter(x => x.folderId == f.id and x.id == openListId).length > 0
 fn sideListShown(lists: TaskList[], folders: TaskFolder[], openedRows: string, openListId: string, l: TaskList): bool = withUnfiled(folders).filter(f => f.id == l.folderId and sideTaskFolderOpen(lists, openedRows, openListId, f)).length > 0
 fn sideTaskRows(lists: TaskList[], folders: TaskFolder[], tasks: RecentTask[], openedRows: string, openListId: string): number = (lists.length == 0 ? 1 : 0) + withUnfiled(folders).filter(f => f.id != "" and lists.filter(l => l.folderId == f.id).length > 0).length + lists.filter(l => sideListShown(lists, folders, openedRows, openListId, l)).length + tasks.filter(t => lists.filter(l => l.id == t.listId and sideListShown(lists, folders, openedRows, openListId, l) and opened(openedRows, `l:${l.id}`, l.id == openListId)).length > 0).length
@@ -2027,6 +2029,10 @@ component App
     send notePatched = patchNote(ctxNote, ctxNoteRow.isPinned, ctxNoteRow.tags.includes("vault") ? ctxNoteRow.tags.filter(t => t != "vault") : ctxNoteRow.tags.concat(["vault"]), ctxNoteRow.folder)
   action ctxNoteFolder(f: string)
     send notePatched = patchNote(ctxNote, ctxNoteRow.isPinned, ctxNoteRow.tags, f)
+  action moveNoteToFolder(id: string, folder: string)
+    let n = match first(lib.notes.filter(x => x.id == id)) { case some(v) => v, case none => Note(id="", title="", body="", isPinned=false, tags=[], folder="", updatedAt=0, deletedAt=0, version=0) }
+    if n.id != "" and n.folder != folder
+      send notePatched = patchNote(n.id, n.isPinned, n.tags, folder)
   action ctxNoteTrash
     send noteFate = trashNote(ctxNote)
   action openEventMenu(id: string)
@@ -2278,7 +2284,7 @@ component App
               column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff29)" border-radius=14 box-shadow="0 12px 40px #00000073" testId="search-pop"
                 SearchResults(q=searchQ, found=found, busy=pending(found), openNote=openFoundNote, openTask=openFoundTask, openEvent=openFoundEvent, openFolder=openFoundFolder, openList=openFoundList)
         if sideOpen
-          DesktopSidebar(winH=winH, serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder)
+          DesktopSidebar(winH=winH, serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder, noteToFolder=moveNoteToFolder)
       column flex=1 min-width=0 min-height=0 position="relative" margin-top=0
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
@@ -4600,29 +4606,39 @@ component NoteEditor
   view
     column navigationKey=`${route}` position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0)
       display="flex" flex-direction="column"
-      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=(wide ? 14 : 8) padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
         if not wide
           text (mode == "edit" ? "Edit Note" : "View Note") role="heading" aria-level=2 flex=1 font-size="min(-exact-title3, 31px)"
         if wide
           button press=toggleVault aria-label=(vault ? "Turn off vault" : "Make a vault note") testId="note-vault" color=(vault ? "AccentColor" : "-exact-label")
-            image "symbol:lock"
+            // Wide, every header button is borderless: a symbol with its own `color` is (on Mac a button's `color` does not reach its symbol), so all take one, at 20pt.
+            image "symbol:lock" color=(vault ? "AccentColor" : "-exact-label") width=20 height=20 object-fit="contain"
           button press=exportIt aria-label="Export Note…" -exact-menu="file" testId="note-export" disabled=(noteId == "")
-            LucideIcon(paths=["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"], color="-exact-label", size=18)
+            LucideIcon(paths=["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"], color="-exact-label", size=20)
           button press=saveTpl aria-label="Save as template" testId="note-template" disabled=(title.trim() == "" and body.trim() == "")
-            LucideIcon(paths=["M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M17 14h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"], color="-exact-label", size=18)
+            LucideIcon(paths=["M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M17 14h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"], color="-exact-label", size=20)
         button press=togglePin aria-label=(pinned ? "Unpin note" : "Pin note") testId="note-pin" color=(pinned ? "AccentColor" : "-exact-label")
-          image "symbol:pin"
+          if wide
+            image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label") width=20 height=20 object-fit="contain"
+          else
+            image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label")
         if wide
           button press=share(noteId) aria-label="Share" testId="note-share"
-            image "symbol:share"
+            image "symbol:share" color="-exact-label" width=20 height=20 object-fit="contain"
           button press=trash aria-label="Move to Trash" testId="note-trash"
-            image "symbol:delete"
+            image "symbol:delete" color="-exact-label" width=20 height=20 object-fit="contain"
         if mode == "edit"
           button press=saveAndClose disabled=((title.trim() == "" and (noteId != "" or body.trim() == "")) or saving) aria-label="Save and close" testId="note-save"
-            image "symbol:checkmark"
+            if wide
+              image "symbol:checkmark" color="-exact-label" width=20 height=20 object-fit="contain"
+            else
+              image "symbol:checkmark"
         else
           button press=startEdit aria-label="Edit" testId="note-edit"
-            image "symbol:compose"
+            if wide
+              image "symbol:compose" color="-exact-label" width=20 height=20 object-fit="contain"
+            else
+              image "symbol:compose"
         if not wide
           button popovertarget="note-more-pop" aria-label="More" testId="note-more"
             image "symbol:ellipsis"
@@ -4778,6 +4794,11 @@ component DesktopSidebar
     toggleTasksTall: action
     toggleFold: action
     newFolder: action
+    noteToFolder: action
+  // Within one folder the notes keep the sort setting's order, so only a move to another folder is saved.
+  action dropNote(key: string, before: option<string>, e: ReorderEvent)
+    if e.from != e.to
+      noteToFolder(key, e.to.replaceAll("side-notes:", ""))
   derive noteRows = notesOpen ? sideNoteRows(notes, noteFolders, openedRows, query, selected) : 0
   derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
@@ -4802,20 +4823,27 @@ component DesktopSidebar
               button press=trash aria-label="Trash" testId="side-trash" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center"
                 image "symbol:delete" width=16 height=16
             if notesOpen
-              column gap=1 padding-left=38 max-height=(notesTall or fits ? "none" : "16rem") overflow=(notesTall or fits ? "visible" : "hidden auto") testId="side-notes-tree"
+              column padding-left=38 max-height=(notesTall or fits ? "none" : "16rem") overflow=(notesTall or fits ? "visible" : "hidden auto") testId="side-notes-tree"
                 if notes.length == 0
                   text (query.trim() == "" ? "No notes yet." : "No matches.") flex-shrink=0 font="-exact-footnote" color="-exact-secondary-label" padding="4px 8px" testId="side-notes-empty"
+                // Each folder is a list in one reorder group, so a note drags between folders as a board card does between columns.
                 for f in noteFolders key=f
-                  if (notes.filter(n => inFolder(n, f)).length > 0 or f != "") and noteFolders.filter(a => a != "" and f.startsWith(a + "/") and folded(openedRows, `n:${a}`)).length == 0
-                    if noteFolders.length > 1
-                      button press=toggleFold(`n:${f}`) aria-label=((not folded(openedRows, `n:${f}`) or query.trim() != "" or notes.filter(x => x.id == selected and inFolder(x, f)).length > 0) ? `Collapse ${folderLabel(f)}` : `Expand ${folderLabel(f)}`) testId=`side-folder-${f}` appearance="none" width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(8 + folderDepth(f) * 16) padding-right=8 border-radius=6 display="flex" align-items="center" gap=6 contextPopover="folder-ctx-menu" contextmenu=openFolderMenu(f)
-                        image "symbol:forward-chevron" width=11 height=11 flex-shrink=0 transform=((not folded(openedRows, `n:${f}`) or query.trim() != "" or notes.filter(x => x.id == selected and inFolder(x, f)).length > 0) ? "rotate(90deg)" : "rotate(0deg)")
-                        text (f == "" ? "Unfiled" : lastSegment(f)) font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1 text-align="start"
-                        text `${notes.filter(n => inFolder(n, f)).length}` font="-exact-footnote" color="-exact-secondary-label"
-                    if (not folded(openedRows, `n:${f}`) or query.trim() != "" or notes.filter(x => x.id == selected and inFolder(x, f)).length > 0)
-                      for n in notes.filter(n => inFolder(n, f)) key=n.id
-                        button press=openNote(n.id) appearance="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
-                          text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start"
+                  if sideNoteFolderShown(notes, noteFolders, openedRows, f)
+                    // Keyed by its rows, so a folder is built afresh after a move: a kept list left a row undrawn.
+                    for rows in [sideNoteKeys(notes, noteFolders, openedRows, query, selected, f).join(" ")] key=rows
+                      list id=`side-notes:${f}` reorderGroup="side-notes" reorderdrop=dropNote appearance="none" virtualized=true width="100%" flex-shrink=0 height=(sideNoteKeys(notes, noteFolders, openedRows, query, selected, f).length * 29) testId=`side-folder-list-${f}`
+                        for k in sideNoteKeys(notes, noteFolders, openedRows, query, selected, f) key=k
+                          column height=29 width="100%"
+                            if k.startsWith("h:")
+                              button press=toggleFold(`n:${f}`) aria-label=(sideNoteFolderOpen(notes, openedRows, query, selected, f) ? `Collapse ${folderLabel(f)}` : `Expand ${folderLabel(f)}`) testId=`side-folder-${f}` appearance="none" width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(8 + folderDepth(f) * 16) padding-right=8 border-radius=6 display="flex" align-items="center" gap=6 contextPopover="folder-ctx-menu" contextmenu=openFolderMenu(f)
+                                image "symbol:forward-chevron" width=11 height=11 flex-shrink=0 transform=(sideNoteFolderOpen(notes, openedRows, query, selected, f) ? "rotate(90deg)" : "rotate(0deg)")
+                                text (f == "" ? "Unfiled" : lastSegment(f)) font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1 text-align="start"
+                                text `${notes.filter(n => inFolder(n, f)).length}` font="-exact-footnote" color="-exact-secondary-label"
+                            else
+                              for n in notes.filter(x => x.id == k) key=n.id
+                                // The whole row is the grip and still opens on a click. A box, not a `button`: a native button keeps the mouse.
+                                row reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
+                                  text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0 user-select="none"
               if not fits and noteRows * 29 > 256
                 button press=toggleNotesTall testId="side-notes-more" appearance="none" height=24 padding="0 8px 0 46px" display="flex" align-items="center" color="-exact-secondary-label"
                   text (notesTall ? "Show less" : "Show more") font="-exact-footnote"

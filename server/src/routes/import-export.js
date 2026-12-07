@@ -27,7 +27,7 @@ export function createImportExportRouter({ repos, requireAuth, config }) {
       // as written (no HTML round trip) and `folder` is the zip's directory path ("" for a single file).
       const processMarkdown = (markdown, name, folder) => {
         const text = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-        const m = /^(?:\s*\n)*#[ \t]+(.+?)[ \t#]*\n?/.exec(text);
+        const m = /^(?:\s*\n)*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\n|$)/.exec(text);
         const title = (m && m[1].trim() !== "" ? m[1].trim() : name.replace(/\.(md|markdown)$/i, "").trim() || "Untitled").slice(0, 200);
         const body = m && m[1].trim() !== "" ? text.slice(m[0].length).replace(/^\n+/, "") : text;
         const timestamp = Date.now();
