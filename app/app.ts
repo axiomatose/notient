@@ -242,7 +242,8 @@ const leaf = (path: string): string => path.split('/').filter((p) => p !== '').a
 const noteFromText = (file: string, text: string): { title: string; body: string } => {
   const base = file.replace(NOTE_EXT, '').trim();
   const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const m = /^(?:\s*\n)*#[ \t]+(.+?)[ \t#]*\n?/.exec(clean);
+  // The heading runs to the end of its line: without that anchor the lazy match keeps one letter.
+  const m = /^(?:\s*\n)*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\n|$)/.exec(clean);
   if (m && m[1].trim() !== '') return { title: m[1].trim().slice(0, 200), body: clean.slice(m[0].length).replace(/^\n+/, '') };
   return { title: (base === '' ? 'Untitled' : base).slice(0, 200), body: clean };
 };
