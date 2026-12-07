@@ -33,8 +33,15 @@ Root `main` reports its width (`resize=onWinResize`) into state `winW`; `derive 
 - **User:** `sidebar-user` (`Avatar` 32px, testId `sidebar-avatar`, + name + email) → `popovertarget="persona-menu"`; shown only when signed in.
 - **Layout units:** sidebar `width="21rem"` (rem avoids `lower-text-px-width`).
 
+## Drag a note to another folder (wide)
+- Each shown folder is a `list virtualized=true` (`side-folder-list-<name>`) in `reorderGroup="side-notes"`: heading row `h:<folder>` + its shown notes (`sideNoteKeys`), 29pt each. Same reorder system as the board, not `draggable`/`drop` (those drops failed on Mac).
+- The whole note row is the grip (`reorderFor`) and opens on click; it is a `row`, not a `button`.
+- `dropNote` → `moveNoteToFolder` → `patchNote`, only when `e.from != e.to` (order follows the sort setting).
+- No Unfiled row while nothing is unfiled, so no drop target for it (use the note's context menu).
+- **Fixed issues (Exact `671e0c323`):** `reordertargetchange` writing sidebar state stalled the drag (no hover highlight); a kept list left a row undrawn after a move, so each list is keyed by its row keys.
+
 ## TestIds
-`sidebar`, `sidebar-top`, `titlebar`, `sidebar-toggle`, `crumb-section|folder|leaf|mode`, `side-tab-notes|tasks|calendar`, `side-notes-fold|tasks-fold`, `side-new-note`, `side-trash`, `side-search`, `side-sort`, `side-notes-tree|tasks-tree`, `side-notes-more|tasks-more`, `side-notes-empty|tasks-empty`, `side-new-list`, `side-new-folder`, `side-folder-pop|draft|error`, `side-add-folder`, `side-folder-<name>` (notes folder), `side-task-folder-<id>`, `side-list-<id>`, `side-list-fold-<id>`, `side-note-<id>` (button), `side-task-<id>` (button), `side-event-<id>` (link, "Mon 16" + title), `sidebar-user`.
+`sidebar`, `sidebar-top`, `titlebar`, `sidebar-toggle`, `crumb-section|folder|leaf|mode`, `side-tab-notes|tasks|calendar`, `side-notes-fold|tasks-fold`, `side-new-note`, `side-trash`, `side-search`, `side-sort`, `side-notes-tree|tasks-tree`, `side-notes-more|tasks-more`, `side-notes-empty|tasks-empty`, `side-new-list`, `side-new-folder`, `side-folder-pop|draft|error`, `side-add-folder`, `side-folder-<name>` (notes folder), `side-folder-list-<name>`, `side-task-folder-<id>`, `side-list-<id>`, `side-list-fold-<id>`, `side-note-<id>` (row), `side-task-<id>` (button), `side-event-<id>` (link, "Mon 16" + title), `sidebar-user`.
 
 ## Breakpoint & Why Custom
 - 900px: `wide` threshold (exact's own automatic sidebar also starts at 900px web, Mac always).
