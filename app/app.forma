@@ -1,5 +1,10 @@
 forma notient
 
+// Grouped-list cards are translucent, so a chosen background shows through them (documentation/frontend/pages/backgrounds.md).
+// Over the plain grouped background these composite to the platform's own card colours.
+theme
+  -exact-secondary-grouped-background = light-dark(rgba(255,255,255,0.75), rgba(80,80,90,0.35))
+
 icons
   icon.chevron-left = icon(sf "chevron.left", svg "icons/chevron-left.svg")
   icon.chevron-right = icon(sf "chevron.right", svg "icons/chevron-right.svg")
