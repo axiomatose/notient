@@ -1793,14 +1793,14 @@ component App
     dropOver = false
   action filesDropped(e: DragEvent)
     dropOver = false
-    let imgs = e.files.filter(p => isImagePath(p))
-    let rest = e.files.filter(p => not isImagePath(p))
+    let imgs = e.files.filter(f => isImagePath(f.name))
+    let rest = e.files.filter(f => not isImagePath(f.name))
     if imgs.length > 0 and crumbOnNote and not pending(noteImage)
-      imageChosen(imgs.map(p => lastSegment(p)).join("\n"), imgs.join("\n"), "")
+      imageChosen(imgs.map(f => f.name).join("\n"), imgs.map(f => f.path).join("\n"), "")
     else if imgs.length > 0 and openTask != "" and not pending(taskImageR)
-      send taskImageR = uploadTaskImages(openTask, imgs.map(p => lastSegment(p)).join("\n"), imgs.join("\n"))
+      send taskImageR = uploadTaskImages(openTask, imgs.map(f => f.name).join("\n"), imgs.map(f => f.path).join("\n"))
     if rest.length > 0 and not pending(notesImported)
-      send notesImported = importNotes(rest.join("\n"))
+      send notesImported = importNotes(rest.map(f => f.path).join("\n"))
   action afterImport
     match notesImported
       case some(r)
@@ -2282,7 +2282,7 @@ component App
                 button press=crumbMode appearance="none" pointer-events="auto" testId="crumb-mode"
                   text (editorMode == "edit" ? "Edit" : "View") font="-exact-subheadline" color="AccentColor"
           // Centered over the page below the sidebar, under the page's own header buttons on the right.
-          row position="absolute" top=0 left=(sideOpen ? "calc(23rem + (100% - 23rem) / 2)" : "50%") transform="translateX(-50%)" width="min(18rem, 30%)" height=44 align-items="center" padding-top=8 box-sizing="border-box" z-index=9
+          row position="absolute" top=0 left=(sideOpen ? "calc(23rem + (100% - 23rem) / 2)" : "50%") translate="-50% 0" width="min(18rem, 30%)" height=44 align-items="center" padding-top=8 box-sizing="border-box" z-index=9
             input type="search" value=searchQ input=runSearch placeholder="Search everything" aria-label="Search everything" testId="search-all" pointer-events="auto" appearance="none" width="100%" box-sizing="border-box" padding="5px 10px" border="1px solid light-dark(#d1d1d6, #3a3a3c)" border-radius=8 background-color="light-dark(#f2f2f7, #2c2c2e)" outline="none"
             if searchQ.trim() != ""
               column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff29)" border-radius=14 box-shadow="0 12px 40px #00000073" testId="search-pop"

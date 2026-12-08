@@ -11,8 +11,8 @@ on:
         description: Where to fetch Exact from, for the web build
         default: expo/exact
       exact_ref:
-        description: Exact branch, tag or commit
-        default: main
+        description: Exact branch, tag or commit; empty uses .github/exact-ref
+        default: ''
 
 permissions:
   contents: read
@@ -28,11 +28,19 @@ jobs:
 
       # The web app is built by Exact, which the app finds two folders up from app/ (see app/exact.mjs).
       # It is built with a placeholder address; the server swaps in its PUBLIC_URL at start.
+      # The tested Exact version lives in .github/exact-ref; the exact_ref input overrides it for one run.
+      - name: Pick the Exact version
+        id: exact
+        shell: bash
+        env:
+          WANTED: ${{ inputs.exact_ref }}
+        run: echo "ref=${WANTED:-$(tr -d '[:space:]' < notient/.github/exact-ref)}" >> "$GITHUB_OUTPUT"
+
       - name: Check out Exact
         uses: actions/checkout@v7
         with:
           repository: ${{ inputs.exact_repo }}
-          ref: ${{ inputs.exact_ref }}
+          ref: ${{ steps.exact.outputs.ref }}
           path: exact
           token: ${{ secrets.EXACT_TOKEN || github.token }}
 
