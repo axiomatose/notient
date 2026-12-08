@@ -4556,11 +4556,6 @@ component NoteEditor
   state fmtFormats = ""
   state fmtUnavailable = ""
   state fmtLink = ""
-  // A tap on the empty part of a read-only note edits it, with the keyboard up.
-  state wantFocus = false
-  action tapToEdit
-    wantFocus = true
-    startEdit()
   // Native format bar (iOS hatch "formatbar"; rich-text.md "Native format bar"): Swift sends "platform:ios"
   // and "cmd:<name>:<n>" through the hidden bridge input; n makes each tap a new value.
   state nativeBar = false
@@ -4686,14 +4681,13 @@ component NoteEditor
           // (server/web/notient-keyboard.js) makes it grow with the content instead, so the page
           // scrolls as one (see rich-text.md "Keyboard").
           column height="100%" box-sizing="border-box" testId="note-edit-column"
-            textarea id="note-body" value=body input=editBody select=selectedFmt selectionchange=selMoved scroll=onScroll placeholder="Start writing" aria-label="Body" autofocus=wantFocus
+            textarea id="note-body" value=body input=editBody select=selectedFmt selectionchange=selMoved scroll=onScroll placeholder="Start writing" aria-label="Body"
               hatch="formatbar" data-role="editor" data-formats=fmtFormats data-unavailable=fmtUnavailable data-link=fmtLink
               markup="markdown" testId="note-body" flex=1 min-height=0 width="100%" outline="none" box-sizing="border-box" padding="8px 16px 48px 16px"
       else
         scroll flex=1 min-height=0 width="100%" overflow-x="hidden" box-sizing="border-box" scroll=onScroll testId="note-view-scroll"
           column min-height="100%" box-sizing="border-box" display="flex" flex-direction="column"
             NoteBlocks(body=body, editable=true, toggle=toggleLine, copy=copy, copiedKey=copiedKey, hl=hl, blocksId="note-body-view", vault=vault, eyePaths=eyePaths, eyeOffPaths=eyeOffPaths, zoom=zoom)
-            button appearance="none" press=tapToEdit aria-label="Edit note" testId="note-view-tap" flex=1 min-height=160 width="100%"
             view height=48 flex-shrink=0
       // Info footer: pinned under the page scroller in both modes.
       column gap=2 padding="6px 16px" position="absolute" left=0 right=0 bottom=0 background-color="light-dark(#ffffffd9, #000000d9)" backdrop-filter="blur(12px)" border-top="0.5px solid -exact-separator" pointer-events="none" testId="note-footer"

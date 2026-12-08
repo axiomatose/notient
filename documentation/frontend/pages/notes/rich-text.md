@@ -100,8 +100,8 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
 
 ## Related: [notes.md](notes.md), [../../../exact-migration.md](../../../exact-migration.md)
 
-## Tap to edit
-- View mode: empty space under the note (`note-view-tap`, min 160pt) → `tapToEdit` (state `wantFocus` → textarea `autofocus`) enters edit with the keyboard up.
+## View and edit modes
+- Edit is entered only by the Edit button (`note-edit`) or the breadcrumb mode (`crumb-mode`); taps on a viewed note do not. No `autofocus` on `note-body`: on Mac a mouse press that mounts an auto-focused Markdown textarea drops it to TextKit 1, which shows all syntax.
 - The in-page `MarkdownToolbar` is hidden whenever the native bar reports `platform:ios` (`nativeBar`); it remains only on the web, which has no keyboard accessory.
 - Task and event Notes fields use the same native bar (`hatch="formatbar"`, `data-images="0"` hides the image tool; bridge `task-notes-bridge`/`event-notes-bridge` inside the title row) and hide their in-page `MarkdownToolbar` when `nativeBar`. The notes row has `press=focusNotes` (focus + caret at end): inside a native list cell the field-sized-to-content UITextView was not tappable in its empty area.
 
