@@ -14,6 +14,7 @@
 
 ## Image workflow
 - Actions → "Docker image" → Run workflow; inputs `tag` (default `latest`), `exact_repo`, `exact_ref`. Secret `EXACT_TOKEN` only if Exact is private.
+- **Exact version:** `.github/exact-ref` holds the tested commit (full SHA); CI, Docker image, macOS and Windows workflows build it unless `exact_ref` is given. After updating Exact and testing, write the new SHA there.
 - Builds linux/amd64 + linux/arm64; tags `<tag>` and `sha-<short>`; pushes with `GITHUB_TOKEN`.
 
 ## Related

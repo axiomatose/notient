@@ -11,8 +11,8 @@ on:
         description: Where to fetch Exact from
         default: expo/exact
       exact_ref:
-        description: Exact branch, tag or commit
-        default: main
+        description: Exact branch, tag or commit; empty uses .github/exact-ref
+        default: ''
       server:
         description: Address the app starts on (people can change it on the sign-in screen)
         default: https://notes.vanceprop.com
@@ -29,11 +29,19 @@ jobs:
         with:
           path: notient
 
+      # The tested Exact version lives in .github/exact-ref; the exact_ref input overrides it for one run.
+      - name: Pick the Exact version
+        id: exact
+        shell: bash
+        env:
+          WANTED: ${{ inputs.exact_ref }}
+        run: echo "ref=${WANTED:-$(tr -d '[:space:]' < notient/.github/exact-ref)}" >> "$GITHUB_OUTPUT"
+
       - name: Check out Exact
         uses: actions/checkout@v7
         with:
           repository: ${{ inputs.exact_repo }}
-          ref: ${{ inputs.exact_ref }}
+          ref: ${{ steps.exact.outputs.ref }}
           path: exact
           token: ${{ secrets.EXACT_TOKEN || github.token }}
 
