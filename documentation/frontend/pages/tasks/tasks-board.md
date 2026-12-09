@@ -121,7 +121,7 @@ The `ai` hatch also builds for macOS 26+ (`app.json` hatches `ai: ["ios","macos"
 - Every width: the whole card is the drag handle (`board-grip-<id>`, `reorderFor`, no grip strip or icon) and opens the task on click (`press` on the card; `BoardCardBody` holds no button, only subtask checkboxes). No `touch-action="none"`, so on touch a hold lifts and a swipe scrolls. Drops follow the pointer (the bottom-strip workaround for expo/exact#933 is gone).
 
 ## Hold to drag (iOS)
-- Draggable rows in a reorder group (board cards, list rows, sidebar notes) carry `hatch="holddrag"` (`app/modules/apple/HoldDragHatch.swift`, `app.json` `hatches.holddrag: ["ios"]`): it turns off Exact's pan on the grip, so a hold lifts and a swipe scrolls. Workaround: Exact lifts a grouped grip on any move (`ReorderIOS`, LLP 1094 D6). It depends on that internal; recheck after Exact pulls, remove once fixed upstream (expo/exact#3750).
+- Draggable rows in a reorder group (board cards, list rows, sidebar notes) set no `touch-action`, so a swipe scrolls and a hold lifts (Exact `0c957ab12`, expo/exact#3750). Android, Windows and Linux still lift on any move.
 - Touch (`exactViewport().pointer == "coarse"`, derive `touch`): those rows have no context menu, since it opens on the same hold. Mouse keeps right-click.
 
 ## Column collapse (wide windows)

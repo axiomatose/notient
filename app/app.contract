@@ -2895,10 +2895,10 @@ component App
                                     column padding-bottom=6 width="100%" box-sizing="border-box"
                                       // The whole card is the grip and opens on a click, so nothing inside it but the checkboxes takes a press.
                                       if touch
-                                        column reorderFor=`board-list-${col}` hatch="holddrag" press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}`
+                                        column reorderFor=`board-list-${col}` press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}`
                                           BoardCardBody(tk=tk, todayMs=todayMs, today=today, offset=time.utcOffset, members=memberList, subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []), toggle=toggleTask)
                                       else
-                                        column reorderFor=`board-list-${col}` hatch="holddrag" press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id)
+                                        column reorderFor=`board-list-${col}` press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id)
                                           BoardCardBody(tk=tk, todayMs=todayMs, today=today, offset=time.utcOffset, members=memberList, subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []), toggle=toggleTask)
                                 if sectionAdding == col
                                   column gap=4 flex-shrink=0
@@ -2936,14 +2936,14 @@ component App
                                       for tk in boardTasks(tasks.tasks, col) key=tk.id
                                         column height=rowHeight(tk) box-sizing="border-box" width="100%" overflow="hidden"
                                           if touch
-                                            row reorderFor=`tasklist-${col}` hatch="holddrag" gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}`
+                                            row reorderFor=`tasklist-${col}` gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}`
                                               input type="checkbox" checked=tk.isDone change=toggleTask(tk.id) aria-label=`Check off ${tk.title}` testId=`task-${tk.id}` outline="none"
                                               view testId=`task-title-${tk.id}` flex=1 min-width=0
                                                 TaskLabel(tk=tk, todayMs=todayMs, today=today, offset=time.utcOffset, members=memberList)
                                               button appearance="none" press=openTaskDetail(tk.id) aria-label=`Open ${tk.title}` testId=`task-open-${tk.id}` min-width=44 min-height=44 flex-shrink=0 display="flex" align-items="center" justify-content="center"
                                                 image "symbol:info"
                                           else
-                                            row reorderFor=`tasklist-${col}` hatch="holddrag" gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id)
+                                            row reorderFor=`tasklist-${col}` gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id)
                                               input type="checkbox" checked=tk.isDone change=toggleTask(tk.id) aria-label=`Check off ${tk.title}` testId=`task-${tk.id}` outline="none"
                                               view testId=`task-title-${tk.id}` flex=1 min-width=0
                                                 TaskLabel(tk=tk, todayMs=todayMs, today=today, offset=time.utcOffset, members=memberList)
@@ -5194,10 +5194,10 @@ component DesktopSidebar
                               for n in notes.filter(x => x.id == k) key=n.id
                                 // The whole row is the grip and still opens on a click.
                                 if touch
-                                  row reorderFor=`side-notes:${f}` hatch="holddrag" press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent")
+                                  row reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent")
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0 user-select="none"
                                 else
-                                  row reorderFor=`side-notes:${f}` hatch="holddrag" press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
+                                  row reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0 user-select="none"
               if not fits and noteRows * 29 > 256
                 button press=toggleNotesTall testId="side-notes-more" appearance="none" height=24 padding="0 8px 0 46px" display="flex" align-items="center" color="-exact-secondary-label"
