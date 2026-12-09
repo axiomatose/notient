@@ -396,7 +396,6 @@ export async function buildApp({ config, db }) {
     if (logger) {
       logger.error({ err, requestId: req.id }, "Unhandled error");
     } else if (config.env !== "test") {
-      // eslint-disable-next-line no-console
       console.error(err);
     }
 
