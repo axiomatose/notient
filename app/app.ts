@@ -44,6 +44,8 @@ export const grants = {
     'secret.keep name',
     'secret.keep email',
     'secret.keep appearance',
+    'secret.keep background',
+    'secret.keep background-dark',
     'secret.keep boards',
     'fs.read app:/data/notes-cache.json',
     'fs.write app:/data/notes-cache.json',
@@ -66,6 +68,8 @@ export const grants = {
     'secret.keep name',
     'secret.keep email',
     'secret.keep appearance',
+    'secret.keep background',
+    'secret.keep background-dark',
     'secret.keep boards',
     'fs.read app:/data/notes-cache.json',
     'fs.write app:/data/notes-cache.json',
@@ -88,6 +92,8 @@ export const grants = {
     'secret.keep name',
     'secret.keep email',
     'secret.keep appearance',
+    'secret.keep background',
+    'secret.keep background-dark',
     'secret.keep boards',
     'fs.read app:/data/notes-cache.json',
     'fs.write app:/data/notes-cache.json',
@@ -1333,7 +1339,11 @@ const sources: Sources = {
     return { ok: false, error: r.error };
   },
   // The appearance the person chose: "auto" follows the system, "light" or "dark" pins it.
-  loadPrefs: (_args, store): Result<'loadPrefs'> => ({ appearance: String((store as Store).get('appearance') ?? 'auto'), boards: String((store as Store).get('boards') ?? '') }),
+  loadPrefs: (_args, store): Result<'loadPrefs'> => ({ appearance: String((store as Store).get('appearance') ?? 'auto'), boards: String((store as Store).get('boards') ?? ''), background: String((store as Store).get('background') ?? 'none'), backgroundDark: String((store as Store).get('background-dark') ?? 'none') }),
+  saveBackground: ([scheme, value], store): Result<'saveBackground'> => {
+    (store as Store).set(scheme === 'dark' ? 'background-dark' : 'background', value);
+    return { ok: true, error: '' };
+  },
   saveAppearance: ([value], store): Result<'saveAppearance'> => {
     (store as Store).set('appearance', value);
     return { ok: true, error: '' };
