@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/linux.yml
+      - .github/linux/**
 
 permissions:
   contents: read
@@ -119,16 +120,20 @@ jobs:
           mkdir out
           find "$(dirname "$entry")" -maxdepth 1 -type f \( -executable -o -name '*.so' -o -name '*.desktop' \) -exec cp {} out/ \;
           find out -type f -executable -exec strip {} +
+          # The app reads assets from its working directory; install.sh sets that and adds the menu entry.
+          cp -r notient/app/assets out/assets
+          cp notient/.github/linux/install.sh out/
           ls -la out
-          tar -C out -czf notient-linux.tar.gz .
+          tar -czf notient-linux-x86_64.tar.gz --transform 's,^out,notient,' out
 
       # Unpacked away from the build tree, the app must still be running after 20 seconds.
       - name: Check that it starts
         run: |
-          mkdir /tmp/smoke && tar -C /tmp/smoke -xzf notient-linux.tar.gz
-          bin=$(find /tmp/smoke -type f -executable ! -name '*.so' | head -1)
+          mkdir /tmp/smoke && tar -C /tmp/smoke -xzf notient-linux-x86_64.tar.gz
+          HOME=/tmp/smoke/home /tmp/smoke/notient/install.sh
+          bin=/tmp/smoke/home/.local/share/notient/app-linux
           ldd "$bin"
-          cd /tmp/smoke
+          cd "$(dirname "$bin")"
           status=0
           xvfb-run -a timeout 20 "$bin" || status=$?
           echo "exit $status"
@@ -136,6 +141,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: notient-linux-x86_64
-          path: notient-linux.tar.gz
+          # Uploaded as the tarball itself, not wrapped in a zip.
+          archive: false
+          path: notient-linux-x86_64.tar.gz
           if-no-files-found: error
