@@ -5195,10 +5195,10 @@ component DesktopSidebar
                                 // The whole row is the grip and still opens on a click.
                                 if touch
                                   row reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent")
-                                    text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0
+                                    text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0 user-select="none"
                                 else
                                   row reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id)
-                                    text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0
+                                    text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote" font-weight=600 line-clamp=1 text-align="start" flex=1 min-width=0 user-select="none"
               if not fits and noteRows * 29 > 256
                 button press=toggleNotesTall testId="side-notes-more" appearance="none" height=24 padding="0 8px 0 46px" display="flex" align-items="center" color="-exact-secondary-label"
                   text (notesTall ? "Show less" : "Show more") font="-exact-footnote"
