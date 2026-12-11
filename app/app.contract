@@ -13,6 +13,7 @@ routes nav
     sharedNote "/shared/:id"
     publicNote "/public/:slug"
     settings "/settings"
+    notifications "/notifications"
     privacy "/privacy"
     terms "/terms"
   tab tasks "/tasks"
@@ -1592,10 +1593,20 @@ component App
   action openRecentTask(listId: string, id: string)
     nav = wide ? open(nav, path("taskList", listId)) : push(open(nav, path("taskList", listId)), path("taskDetail", id))
     drawerTask = wide ? id : ""
+  action openNotifications
+    if wide
+      openSheet("notifications", "")
+    else
+      nav = push(nav, "/notifications")
   action openNotification(listId: string, taskId: string)
-    hidePopover("notif-pop")
+    let base = wide ? nav : back(nav)
+    if wide
+      closeSheet()
     if listId != "" and taskId != ""
-      openRecentTask(listId, taskId)
+      nav = wide ? open(base, path("taskList", listId)) : push(open(base, path("taskList", listId)), path("taskDetail", taskId))
+      drawerTask = wide ? taskId : ""
+    else
+      nav = base
     markAllRead()
   action markAllRead
     if not pending(notificationsRead)
@@ -2309,7 +2320,7 @@ component App
               column position="absolute" top=44 left=0 width="26rem" max-width="90vw" max-height="70vh" overflow-y="auto" pointer-events="auto" z-index=30 box-sizing="border-box" padding=8 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff29)" border-radius=14 box-shadow="0 12px 40px #00000073" testId="search-pop"
                 SearchResults(q=searchQ, found=found, busy=pending(found), openNote=openFoundNote, openTask=openFoundTask, openEvent=openFoundEvent, openFolder=openFoundFolder, openList=openFoundList)
         if sideOpen
-          DesktopSidebar(glass=hasBackdrop, winH=winH, serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder, noteToFolder=moveNoteToFolder, touch=touch)
+          DesktopSidebar(glass=hasBackdrop, winH=winH, serverHost=serverCheck.host, serverState=serverCheck.state, current=nav.tab, selected=selectedNote, signedIn=session.signedIn, shown=shown, email=session.email, unread=unreadCount, openNotifications=openNotifications, notes=sideNotes, noteFolders=sectionFolders, query="", tasks=recentTaskRows, events=recentEventRows, lists=(listsSame ? lists.lists : []), folders=(foldersSame ? taskFolders.folders : []), notesOpen=sideNotesOpen, notesTall=sideNotesTall, tasksOpen=sideTasksOpen, tasksTall=sideTasksTall, openedRows=sideOpened, openListId=openList, folderDraft=folderDraft, folderError=(pending(folderAdded) ? "" : folderError), avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, pick=pick, openListMenu=openListMenu, openFolderMenu=openFolderMenu, openNote=openSideNote, openNoteMenu=openNoteMenu, openEventMenu=openEventMenu, openTask=openRecentTask, openList=openSideList, addTask=openNewTaskIn, search=runSearch, newNote=openNewNote, trash=openTrash, newList=openNewList, editFolder=editFolderDraft, addFolder=addFolder, toggleNotes=toggleSideNotes, toggleNotesTall=toggleSideNotesTall, toggleTasks=toggleSideTasks, toggleTasksTall=toggleSideTasksTall, toggleFold=toggleSideFold, newFolder=openNewFolder, noteToFolder=moveNoteToFolder, touch=touch)
       column flex=1 min-width=0 min-height=0 position="relative" margin-top=0
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
@@ -2352,7 +2363,7 @@ component App
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona"
                           image "symbol:person"
                         if nav.tab == "notes"
-                          NotifBell(count=unreadCount)
+                          NotifBell(count=unreadCount, show=openNotifications)
                       if not wide
                         text "Notes" role="heading" aria-level=1 flex=1 min-width=0
                       if wide
@@ -2666,7 +2677,7 @@ component App
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-tasks"
                           image "symbol:person"
                         if nav.tab == "tasks"
-                          NotifBell(count=unreadCount)
+                          NotifBell(count=unreadCount, show=openNotifications)
                       if not wide
                         text "Tasks" role="heading" aria-level=1 flex=1 min-width=0
                       button popovertarget="tpl-menu" aria-label="Templates" testId="templates-button-tasks"
@@ -3060,7 +3071,7 @@ component App
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-calendar"
                           image "symbol:person"
                         if nav.tab == "calendar"
-                          NotifBell(count=unreadCount)
+                          NotifBell(count=unreadCount, show=openNotifications)
                       text view.periodLabel role="heading" aria-level=1 testId="period-label" flex=1 min-width=0 font-size="min(-exact-title2, 22px)"
                       button press=prevPeriod aria-label="Previous" testId="prev-period"
                         image "symbol:icon.chevron-left"
@@ -3187,7 +3198,10 @@ component App
                 LegalPage(route=e.id, title="Terms of Service")
               if e.name == "settings"
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column"
-                  Settings(route=e.id, shown=shown, email=session.email, avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, hits=iconHits.names, query=iconQuery, queryEdit=editIconQuery, probe=probeIcon, appearance=appearance, pickAppearance=pickAppearance, lightBackdrop=lightBackdrop, pickBackdrop=pickBackdrop, darkBackdrop=darkBackdrop, pickDarkBackdrop=pickDarkBackdrop, saveName=saveName, saveStyle=saveStyle, pickPhoto=pickPhoto, removePhoto=removePhoto, changePasswordNow=changePasswordNow, nameError=nameError, nameSaving=(pending(profileNamed)), photoError=photoError, photoSaving=(pending(avatarUploaded)), pwError=pwError, pwDone=pwDone, pwSaving=(pending(passwordChanged)), done=back)
+                  Settings(route=e.id, serverHost=serverCheck.host, serverState=serverCheck.state, shown=shown, email=session.email, avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, hits=iconHits.names, query=iconQuery, queryEdit=editIconQuery, probe=probeIcon, appearance=appearance, pickAppearance=pickAppearance, lightBackdrop=lightBackdrop, pickBackdrop=pickBackdrop, darkBackdrop=darkBackdrop, pickDarkBackdrop=pickDarkBackdrop, saveName=saveName, saveStyle=saveStyle, pickPhoto=pickPhoto, removePhoto=removePhoto, changePasswordNow=changePasswordNow, nameError=nameError, nameSaving=(pending(profileNamed)), photoError=photoError, photoSaving=(pending(avatarUploaded)), pwError=pwError, pwDone=pwDone, pwSaving=(pending(passwordChanged)), done=back)
+              if e.name == "notifications"
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="notifications" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column"
+                  NotificationList(rows=notifRows, pick=openNotification, readAll=markAllRead, done=back)
               if e.name == "addCalendar"
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="add-calendar" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column"
                   AddCalendar(route=e.id, subscribe=subscribeNow, find=findCaldav, toggle=toggleFound, connect=connectNow, cancel=back, found=discovery, finding=pending(caldavFound), picked=subPicked, subscribing=(pending(calendarSubscribed) or pending(caldavConnected)), subError=subscribeError, findError=(discovery.ok ? "" : discovery.error), connectError=connectError)
@@ -3221,7 +3235,9 @@ component App
             button appearance="none" press=closeSheet aria-label="Close" testId="sheet-grabber" width="100%" height=18 flex-shrink=0 display="flex" align-items="center" justify-content="center"
               view width=36 height=5 border-radius=3 background-color="light-dark(#c7c7cc, #48484a)"
             if sheet == "settings"
-              Settings(route=0, shown=shown, email=session.email, avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, hits=iconHits.names, query=iconQuery, queryEdit=editIconQuery, probe=probeIcon, appearance=appearance, pickAppearance=pickAppearance, lightBackdrop=lightBackdrop, pickBackdrop=pickBackdrop, darkBackdrop=darkBackdrop, pickDarkBackdrop=pickDarkBackdrop, saveName=saveName, saveStyle=saveStyle, pickPhoto=pickPhoto, removePhoto=removePhoto, changePasswordNow=changePasswordNow, nameError=nameError, nameSaving=(pending(profileNamed)), photoError=photoError, photoSaving=(pending(avatarUploaded)), pwError=pwError, pwDone=pwDone, pwSaving=(pending(passwordChanged)), done=closeSheet)
+              Settings(route=0, serverHost=serverCheck.host, serverState=serverCheck.state, shown=shown, email=session.email, avatarUrl=avatarUrl, avatarIcon=avatarIcon, avatarColor=avatarColor, fetched=fetchedIcons, hits=iconHits.names, query=iconQuery, queryEdit=editIconQuery, probe=probeIcon, appearance=appearance, pickAppearance=pickAppearance, lightBackdrop=lightBackdrop, pickBackdrop=pickBackdrop, darkBackdrop=darkBackdrop, pickDarkBackdrop=pickDarkBackdrop, saveName=saveName, saveStyle=saveStyle, pickPhoto=pickPhoto, removePhoto=removePhoto, changePasswordNow=changePasswordNow, nameError=nameError, nameSaving=(pending(profileNamed)), photoError=photoError, photoSaving=(pending(avatarUploaded)), pwError=pwError, pwDone=pwDone, pwSaving=(pending(passwordChanged)), done=closeSheet)
+            if sheet == "notifications"
+              NotificationList(rows=notifRows, pick=openNotification, readAll=markAllRead, done=closeSheet)
             if sheet == "editList"
               for l in lists.lists.filter(x => x.id == sheetArg) key=l.id
                 EditListSheet(route=0, list=l, creating=false, folders=taskFolders.folders, fetched=fetchedIcons, hits=iconHits.names, query=iconQuery, queryEdit=editIconQuery, probe=probeIcon, save=saveListNow, remove=askDeleteList, share=openShareList, cancel=closeSheet, error=listSaveError, saving=(pending(listSaved)))
@@ -3375,31 +3391,13 @@ component App
         button press=ctxNoteTrash popovertarget="note-menu" popovertargetaction="hide" testId="ctx-note-trash"
           text "Move to Trash" color="-exact-system-red"
       column id="persona-menu" popover="auto" role="menu" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="persona-menu"
-        row gap=10 align-items="center" padding="6px 8px"
-          Avatar(size=40, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetchedIcons, testId="persona-avatar", show=true)
-          column flex=1 min-width=0 gap=0
-            text shown font="-exact-headline" line-clamp=1 testId="persona-name"
-            text session.email color="-exact-secondary-label" font="-exact-footnote" line-clamp=1 testId="persona-email"
-            ServerLine(host=serverCheck.host, state=serverCheck.state)
+        text shown testId="persona-name"
         button role="menuitem" press=openSettings popovertarget="persona-menu" popovertargetaction="hide" testId="menu-settings"
           text "Settings"
         button role="menuitem" press=exportLibrary popovertarget="persona-menu" popovertargetaction="hide" -exact-menu="file" aria-label="Export All Notes…" testId="menu-export-library"
           text "Export all notes"
         button role="menuitem" press=doSignOut popovertarget="persona-menu" popovertargetaction="hide" testId="sign-out"
           text "Sign Out"
-      column id="notif-pop" popover="auto" role="menu" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" max-height="26rem" overflow-y="auto" testId="notif-pop"
-        row gap=8 align-items="center" padding="6px 8px"
-          text "Notifications" font="-exact-headline" flex=1 min-width=0
-          button press=markAllRead testId="notif-read-all"
-            text "Mark all read"
-        if notifRows.length == 0
-          text "Nothing new." color="-exact-secondary-label" font="-exact-footnote" padding="6px 8px" testId="notif-empty"
-        for n in notifRows key=n.id
-          button role="menuitem" press=openNotification(n.listId, n.resourceId) popovertarget="notif-pop" popovertargetaction="hide" testId=`notif-${n.id}` appearance="none" width="100%" box-sizing="border-box" padding="6px 8px" border-radius=8 display="flex" align-items="flex-start" gap=8 text-align="start"
-            view width=8 height=8 border-radius=4 flex-shrink=0 margin-top=6 background-color=(n.isRead ? "transparent" : "AccentColor")
-            column flex=1 min-width=0 gap=2
-              text n.title font="-exact-headline" line-clamp=1
-              text n.message font="-exact-footnote" color="-exact-secondary-label" line-clamp=2
       dialog id="move-to-trash" role="alertdialog" aria-label="Move to Trash?"
         text "The note moves to the trash. You can restore it there."
         button press=trashIt(selectedNote) destructive=true commandfor="move-to-trash" command="close" testId="trash-confirm"
@@ -3947,6 +3945,8 @@ component Swatches
 component Settings
   props
     route: number
+    serverHost: string
+    serverState: string
     shown: string
     email: string
     avatarUrl: string
@@ -4026,7 +4026,8 @@ component Settings
           Avatar(size=56, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="settings-avatar-preview", show=true)
           column flex=1 min-width=0 gap=0
             text shown font="-exact-headline" line-clamp=1
-            text email color="-exact-secondary-label" font="-exact-footnote" line-clamp=1
+            text email color="-exact-secondary-label" font="-exact-footnote" line-clamp=1 testId="settings-email"
+            ServerLine(host=serverHost, state=serverState)
         button press=togglePicking testId="avatar-style"
           text "Choose icon & color"
         if picking
@@ -5104,6 +5105,7 @@ component DesktopSidebar
     shown: string
     email: string
     unread: number
+    openNotifications: action
     notes: Note[]
     noteFolders: string[]
     query: string
@@ -5272,7 +5274,7 @@ component DesktopSidebar
               text shown font="-exact-subheadline" line-clamp=1
               text email font="-exact-footnote" color="-exact-secondary-label" line-clamp=1
               ServerLine(host=serverHost, state=serverState)
-          NotifBell(count=unread)
+          NotifBell(count=unread, show=openNotifications)
 
 // The notifications bell: one image in the button (a button holding anything else draws its label on Android), the count
 // beside it as a badge that does not take taps.
@@ -5339,16 +5341,43 @@ component SearchResults
               text e.title font-weight=600 line-clamp=1
               text e.sub font="-exact-footnote" color="-exact-secondary-label" line-clamp=1
 
+component NotificationList
+  props
+    rows: NotificationItem[]
+    pick: action
+    readAll: action
+    done: action
+  view
+    header display="flex" align-items="center" justify-content="space-between" padding="8px 16px"
+      text "Notifications" role="heading"
+      button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="notif-done"
+        text "Done"
+    list id="notifications" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 width="100%"
+      section
+        if rows.length == 0
+          text "Nothing new." color="-exact-secondary-label" testId="notif-empty"
+        for n in rows key=n.id
+          button press=pick(n.listId, n.resourceId) testId=`notif-${n.id}` appearance="none" width="100%" display="flex" align-items="flex-start" gap=8 text-align="start"
+            view width=8 height=8 border-radius=4 flex-shrink=0 margin-top=6 background-color=(n.isRead ? "transparent" : "AccentColor")
+            column flex=1 min-width=0 gap=2
+              text n.title font="-exact-headline" line-clamp=1
+              text n.message font="-exact-footnote" color="-exact-secondary-label" line-clamp=2
+      if rows.length > 0
+        section
+          button press=readAll testId="notif-read-all"
+            text "Mark all read"
+
 component NotifBell
   props
     count: number
+    show: action
   view
     if count > 0
-      button popovertarget="notif-pop" aria-label=`Notifications, ${count} unread` testId="bell"
+      button press=show aria-label=`Notifications, ${count} unread` testId="bell"
         view min-width=18 height=18 border-radius=9 background-color="-exact-system-red" display="flex" align-items="center" justify-content="center"
           text `${count}` color="#ffffff" font-size=11 font-weight=600
     else
-      button popovertarget="notif-pop" aria-label="Notifications" testId="bell"
+      button press=show aria-label="Notifications" testId="bell"
         image "symbol:notifications"
 
 component ColorSwatches

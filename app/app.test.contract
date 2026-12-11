@@ -2747,7 +2747,7 @@ test "on a wide window settings and new list open as a bottom drawer and close a
   clock settle
   expect tree missing "sheet"
 
-test "the bell opens the notifications popover"
+test "the bell opens the notifications sheet"
   type "email" "nadia@example.com"
   type "password" "Passw0rd!23"
   tap "toggle-auth"
@@ -2759,6 +2759,9 @@ test "the bell opens the notifications popover"
   tap "bell"
   clock settle
   expect tree has "notif-empty"
+  tap "notif-done"
+  clock settle
+  expect tree missing "notif-empty"
 
 
 test "the sign-in page lets a self-hoster set the server address"
