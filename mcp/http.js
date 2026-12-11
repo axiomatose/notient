@@ -23,10 +23,10 @@ export function createApp({ client, gate, provider, publicUrl, allowedOrigins = 
   app.disable("x-powered-by");
   app.set("trust proxy", trustProxy);
 
-  // Browsers send Origin; the connector's servers do not. Refuse any web page that is not listed.
+  // Browsers send Origin; the connector's servers do not. Refuse any web page that is not this server's own (the approval form posts from it) or listed.
   app.use((req, res, next) => {
     const o = req.headers.origin;
-    if (o && !allowedOrigins.includes(o)) return res.status(403).json({ error: "origin_not_allowed" });
+    if (o && o !== issuer.origin && !allowedOrigins.includes(o)) return res.status(403).json({ error: "origin_not_allowed" });
     next();
   });
 

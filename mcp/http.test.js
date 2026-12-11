@@ -65,6 +65,7 @@ test("deny redirects with access_denied; browsers from other origins are refused
     const d = await approve(base, request, "", { deny: "1" });
     assert.equal(new URL(d.headers.get("location")).searchParams.get("error"), "access_denied");
     assert.equal((await fetch(`${base}/healthz`, { headers: { origin: "https://evil.example" } })).status, 403);
+    assert.equal((await fetch(`${base}/healthz`, { headers: { origin: "http://127.0.0.1:0" } })).status, 200); // its own origin (the approval form)
     const c = await connect(base);
     for (let i = 0; i < 5; i++) await approve(base, c.request, "nope");
     assert.equal((await approve(base, c.request, PASS)).status, 429);
