@@ -1,6 +1,6 @@
 # Notient MCP Server
 
-**Status:** ✅ Implemented (stdio) | `mcp/` | signs in as the Claude account
+**Status:** ✅ Implemented (stdio + HTTP/OAuth) | `mcp/` | signs in as the Claude account
 
 ## Overview
 MCP server over the REST API. Acts as the Claude account (`NOTIENT_URL`, `NOTIENT_EMAIL`, `NOTIENT_PASSWORD` from env or `~/.config/notient-claude/credentials.env`; override path with `NOTIENT_CREDENTIALS`). Sees only what that account owns or has been shared (edit shares for full edit).
@@ -12,6 +12,11 @@ MCP server over the REST API. Acts as the Claude account (`NOTIENT_URL`, `NOTIEN
 - **Task tools:** list_task_lists, get_board, list_tasks, create_task, update_task, get_task_comments, add_task_comment
 - **api:** raw REST for `/task-lists /task-sections /tasks /task-notifications /task-shares /task-list-shares /task-attachments /tasklist-folders /calendars /notifications /note-folders /profile`. Notes, sync, export, shares and links are blocked (vault text would bypass the gate)
 - **Vault gate:** note tagged `vault`. Body hidden (`bodyHidden`) until the person approves via MCP elicitation: `this note` / `all vault notes this session` / `deny`. Read and edit are asked separately (edit includes read). Removing the tag or trashing counts as edit. Grants live in memory for the session. A client without elicitation support gets a refusal.
-- **Tests:** `cd mcp && npm test` (unit); end-to-end needs a scratch server
+- **HTTP (`mcp/http.js`, Docker: `mcp/Dockerfile`):** Streamable HTTP at `POST /mcp`, stateless, port 8799. OAuth 2.1 (authorization code + PKCE, dynamic client registration, refresh rotation) via the SDK router; metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.
+- **Approval page:** `/authorize` shows a page; issuing a code needs `MCP_APPROVAL_PASSPHRASE` (>= 16 chars, 5 wrong tries per 15 min lock it). Tokens stored hashed in `$MCP_DATA_DIR/oauth.json` (access 1h, refresh 30d, codes 10 min, single use).
+- **HTTP env:** `MCP_PUBLIC_URL` (https), `MCP_APPROVAL_PASSPHRASE`, `MCP_DATA_DIR`, `PORT`, `MCP_TRUST_PROXY` (default 1), `MCP_ALLOWED_ORIGINS` (browser Origins allowed; default none), `NOTIENT_URL/EMAIL/PASSWORD`
+- **Vaults over HTTP:** no prompts possible. Vault notes stay hidden unless pre-approved: `NOTIENT_VAULT_ALLOW="noteId:read,noteId:edit"` (also honored by stdio)
+- **Image:** `.github/workflows/docker.yml` job `mcp-image` publishes `ghcr.io/axiomatose/notient-mcp` (run the "Docker image" workflow); compose uses it. CI job `mcp` runs `npm test`
+- **Tests:** `npm test`; HTTP flow covered in `http.test.js`. stdio end-to-end needs a scratch server
 
 ## Related: [auth.md](auth.md), [../../frontend/pages/notes/rich-text.md](../../frontend/pages/notes/rich-text.md)

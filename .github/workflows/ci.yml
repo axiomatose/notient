@@ -35,6 +35,23 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # The MCP server: unit tests plus the OAuth flow against a fake API.
+  mcp:
+    name: MCP tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   # The Exact app: compiles app.contract and runs app.test.contract in headless Chrome against server.ts on an empty database.
   # Needs Exact checked out beside this repo (the app reaches it as ../../exact).
   app:

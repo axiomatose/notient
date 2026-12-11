@@ -109,7 +109,7 @@ export class VaultGate {
   redact(note) {
     if (!isVault(note) || this.allows(note.id, "read")) return note;
     const { body, bodyMarkdown, ...rest } = note;
-    return { ...rest, bodyHidden: true, hint: "Vault note: ask for read access (get_note prompts the person)." };
+    return { ...rest, bodyHidden: true, hint: "Vault note: read access not approved." };
   }
 }
 
@@ -122,4 +122,12 @@ export const RAW_PREFIXES = [
 export function rawPathAllowed(path) {
   if (typeof path !== "string" || !path.startsWith("/") || path.includes("..") || path.includes("//") || path.includes("%") || path.includes("\\") || path.includes("?") || path.includes("#")) return false;
   return RAW_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+}
+
+/** NOTIENT_VAULT_ALLOW="noteId:read,noteId:edit": vault notes the person pre-approved on the server (for connections that cannot be asked). */
+export function vaultAllowFromEnv(gate, env = process.env) {
+  for (const part of String(env.NOTIENT_VAULT_ALLOW ?? "").split(",")) {
+    const [id, mode] = part.trim().split(":");
+    if (id && (mode === "read" || mode === "edit")) gate.grant(id, mode);
+  }
 }
