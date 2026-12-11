@@ -20,5 +20,34 @@ services:
       # use `- ./data:/data` and run `mkdir data && chown 1000:1000 data` first.
       - notient-data:/data
 
+  # Optional: an MCP server so an agent (e.g. Claude Duet) can use Notient as the Claude account.
+  # Start it with `docker compose --profile mcp up -d`. Put it on its own public address, e.g.
+  # https://mcp.example.com -> http://<this host>:8799, and do not put a login proxy in front of it:
+  # it does its own OAuth sign-in (you approve each connection with MCP_APPROVAL_PASSPHRASE).
+  mcp:
+    profiles: ["mcp"]
+    image: ghcr.io/axiomatose/notient-mcp:latest
+    # To build from this checkout instead: replace the line above with
+    # build: { context: ./mcp }
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      PORT: 8799
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?set MCP_PUBLIC_URL, the https address agents connect to}
+      MCP_APPROVAL_PASSPHRASE: ${MCP_APPROVAL_PASSPHRASE:?set MCP_APPROVAL_PASSPHRASE, 16+ characters}
+      NOTIENT_URL: http://api:3301
+      NOTIENT_EMAIL: ${MCP_NOTIENT_EMAIL:?set MCP_NOTIENT_EMAIL, the account the agent acts as}
+      NOTIENT_PASSWORD: ${MCP_NOTIENT_PASSWORD:?set MCP_NOTIENT_PASSWORD}
+      # Vault notes stay hidden from agents unless listed here: noteId:read,noteId:edit
+      NOTIENT_VAULT_ALLOW: ${MCP_VAULT_ALLOW:-}
+      # Browser origins allowed to call it (none by default).
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+    ports:
+      - "${MCP_PORT:-8799}:8799"
+    volumes:
+      - notient-mcp-data:/data
+
 volumes:
   notient-data:
+  notient-mcp-data:

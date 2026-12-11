@@ -22,6 +22,7 @@
 
 ## Notifications
 - **Web Push API, subscriptions** → [backend/services/notifications.md](backend/services/notifications.md)
+- **MCP server for Claude (tools, vault approval)** → [backend/services/mcp.md](backend/services/mcp.md)
 - **Task notifications, reminders** → [backend/services/notifications.md](backend/services/notifications.md)
 - **Native push (APNs/FCM) relay plan** → [backend/services/push-relay.md](backend/services/push-relay.md)
 - **Background scheduler, cron jobs** → [backend/services/scheduler.md](backend/services/scheduler.md)
