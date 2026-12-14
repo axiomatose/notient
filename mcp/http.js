@@ -80,5 +80,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     allowedOrigins: (env.MCP_ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     trustProxy: Number(env.MCP_TRUST_PROXY ?? 1),
   });
-  app.listen(Number(env.PORT ?? 8799), () => console.error(`Notient MCP listening on ${env.PORT ?? 8799} as ${publicUrl}`));
+  const server = app.listen(Number(env.PORT ?? 8799), () => console.error(`Notient MCP listening on ${env.PORT ?? 8799} as ${publicUrl}`));
+  // As the container's main process, node ignores SIGTERM unless it is handled.
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => {
+      server.close(() => process.exit(0));
+      server.closeIdleConnections();
+      setTimeout(() => process.exit(0), 5000).unref();
+    });
+  }
 }
