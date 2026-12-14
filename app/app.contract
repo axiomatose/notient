@@ -2358,7 +2358,7 @@ component App
                 else
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column" contextPopover="empty-notes-menu"
-                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       if not wide
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona"
                           image "symbol:person"
@@ -2488,7 +2488,7 @@ component App
                 if sameOwner
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column"
-                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       if not wide
                         text "Trash" role="heading" aria-level=1 flex="1 1 8rem"
                     list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 background-color=(hasBackdrop and not wide ? "transparent" : "-exact-grouped-background")
@@ -2588,7 +2588,7 @@ component App
                 if sharedSame
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column"
-                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       if not wide
                         text "Shared with you" role="heading" aria-level=2 flex="1 1 8rem"
                     list id=`content-${e.id}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 background-color=(hasBackdrop and not wide ? "transparent" : "-exact-grouped-background")
@@ -2615,7 +2615,7 @@ component App
               if e.name == "publicNote"
                 column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                   display="flex" flex-direction="column"
-                  header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                  header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                     if not wide
                       text "Shared note" role="heading" aria-level=1 flex="1 1 8rem"
                   if pending(publicNote)
@@ -2672,7 +2672,7 @@ component App
                 else
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column" contextPopover="empty-tasks-menu"
-                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       if not wide
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-tasks"
                           image "symbol:person"
@@ -2740,7 +2740,7 @@ component App
                 if tasks.owner == session.email and tasks.listId == e.params.id
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column"
-                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       row gap=6 align-items="center" flex="1 1 8rem" min-width=0
                         if not wide
                           if listOf(allLists, e.params.id).icon != ""
@@ -3066,7 +3066,7 @@ component App
                 else
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0
                     display="flex" flex-direction="column" contextPopover="empty-cal-menu"
-                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
                       if not wide
                         button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-calendar"
                           image "symbol:person"
@@ -4957,7 +4957,7 @@ component NoteEditor
   view
     column navigationKey=`${route}` position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0)
       display="flex" flex-direction="column"
-      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=(wide ? 14 : 8) padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) box-sizing="border-box" border-bottom="none"
+      header display=(chromeHidden ? "none" : "flex") align-items="center" gap=(wide ? 14 : 8) padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none"
         if not wide
           text (mode == "edit" ? "Edit Note" : "View Note") role="heading" aria-level=2 flex=1 font-size="min(-exact-title3, 31px)"
         if wide
