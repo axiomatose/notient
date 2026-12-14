@@ -121,5 +121,8 @@ export function createLiveHub({ repos, logger }) {
     next();
   }
 
-  return { issue, attach, middleware, send, close: () => wss.close() };
+  return { issue, attach, middleware, send, close: () => {
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+  } };
 }

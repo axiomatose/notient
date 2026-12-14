@@ -75,3 +75,25 @@ httpServer.listen(config.port, config.host, () => {
     `API listening on http://${config.host}:${config.port} (env: ${config.env})`,
   );
 });
+
+// `docker stop` sends SIGTERM: finish open requests, then close the database and leave with status 0.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  logger.info(`${signal} received, shutting down`);
+  api.locals.liveHub?.close();
+  httpServer.close(() => {
+    try {
+      db.close();
+    } catch (error) {
+      logger.error({ err: error }, "Database did not close cleanly");
+    }
+    process.exit(0);
+  });
+  httpServer.closeIdleConnections();
+  // Requests still running after this are cut off; Docker's own limit is 10 seconds.
+  setTimeout(() => httpServer.closeAllConnections(), 5000).unref();
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

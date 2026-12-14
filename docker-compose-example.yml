@@ -46,6 +46,8 @@ services:
     ports:
       - "${MCP_PORT:-8799}:8799"
     volumes:
+      # To keep it in a folder instead, use `- ./mcp-data:/data` and run `mkdir mcp-data && sudo chown 1000:1000 mcp-data`
+      # first. Docker creates a missing folder as root, which the server cannot write, so sign-in fails.
       - notient-mcp-data:/data
 
 volumes:

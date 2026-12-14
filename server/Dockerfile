@@ -33,4 +33,4 @@ USER node
 EXPOSE 3301
 
 # Start the application
-CMD ["sh", "-c", "if [ -f web-dist/index.html ]; then export WEB_DIST=\"$PWD/web-dist\"; fi; exec npm start"]
+CMD ["sh", "-c", "if [ -f web-dist/index.html ]; then export WEB_DIST=\"$PWD/web-dist\"; fi; exec node index.js"]
