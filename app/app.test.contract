@@ -2703,7 +2703,7 @@ test "tapping an image in a note opens it full size"
   tap "add-note"
   clock settle
   type "note-title" "Pics"
-  type "note-body" "Look\n\n![pic](https://example.com/a.png)"
+  type "note-body" "Look\n\n![pic](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==)"
   tap "note-save"
   clock data
   clock settle
@@ -2712,7 +2712,7 @@ test "tapping an image in a note opens it full size"
   clock settle
   tap "view-image-zoom-2"
   clock settle
-  expect state lightboxUrl == "https://example.com/a.png"
+  expect state lightboxUrl == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 test "on a wide window settings and new list open as a bottom drawer and close again"
   size 1280x800
