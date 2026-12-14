@@ -18,6 +18,17 @@ const sha = (v) => createHash("sha256").update(v).digest("hex");
 const rand = () => randomBytes(32).toString("base64url");
 export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+/** form-action also covers the redirect after the form posts, so the client's own address must be listed or browsers refuse to return to it. */
+export function pageCsp(redirectUri) {
+  let origin = "";
+  try {
+    origin = new URL(redirectUri).origin;
+  } catch {
+    // none
+  }
+  return `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${origin}; frame-ancestors 'none'`.replace("  ", " ");
+}
+
 export function passphraseMatches(given, expected) {
   const a = createHash("sha256").update(String(given)).digest();
   const b = createHash("sha256").update(String(expected)).digest();
@@ -75,7 +86,7 @@ export class NotientOAuthProvider {
     const id = rand();
     this.pending.set(id, { clientId: client.client_id, params, expiresAt: this.now() + PENDING_MS });
     for (const [k, v] of this.pending) if (v.expiresAt < this.now()) this.pending.delete(k);
-    res.set({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", "x-frame-options": "DENY" });
+    res.set({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp(params.redirectUri), "x-frame-options": "DENY" });
     res.send(approvalPage({ id, name: client.client_name ?? client.client_id, redirect: params.redirectUri }));
   }
 

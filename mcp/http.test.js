@@ -21,7 +21,10 @@ async function connect(base) {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://127.0.0.1:9/cb", code_challenge: challenge, code_challenge_method: "S256", state: "s1", scope: "notient" });
-  const page = await (await fetch(`${base}/authorize?${q}`)).text();
+  const authRes = await fetch(`${base}/authorize?${q}`);
+  const csp = authRes.headers.get("content-security-policy");
+  const page = await authRes.text();
+  assert.match(csp, /form-action 'self' http:\/\/127\.0\.0\.1:9;/);
   const request = page.match(/name="request" value="([^"]+)"/)[1];
   return { reg, verifier, request };
 }

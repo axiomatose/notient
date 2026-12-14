@@ -14,7 +14,7 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelconte
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { NotientClient, VaultGate, loadCredentials, vaultAllowFromEnv } from "./lib.js";
 import { buildServer } from "./server.js";
-import { NotientOAuthProvider, Store, approvalPage } from "./oauth.js";
+import { NotientOAuthProvider, Store, approvalPage, pageCsp } from "./oauth.js";
 
 export function createApp({ client, gate, provider, publicUrl, allowedOrigins = [], trustProxy = 1 }) {
   const issuer = new URL(publicUrl);
@@ -33,7 +33,7 @@ export function createApp({ client, gate, provider, publicUrl, allowedOrigins = 
   app.post("/approve", express.urlencoded({ extended: false, limit: "4kb" }), (req, res) => {
     const r = provider.approve({ requestId: req.body.request, passphrase: req.body.passphrase, deny: !!req.body.deny });
     if (r.redirect) return res.redirect(302, r.redirect);
-    res.status(r.status).set({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" });
+    res.status(r.status).set({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp(provider.pending.get(r.retry)?.params.redirectUri) });
     const p = r.retry && provider.pending.get(r.retry);
     res.send(p ? approvalPage({ id: r.retry, name: provider.store.data.clients[p.clientId]?.client_name ?? p.clientId, redirect: p.params.redirectUri, error: r.error }) : `<!doctype html><meta charset="utf-8"><p>${r.error}</p>`);
   });
