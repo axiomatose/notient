@@ -295,6 +295,14 @@ type Change = {
   who: string,
   title: string,
   tags: string[],
+  // The list an added task or section belongs to.
+  list: string,
+  // The whole new row (at most one), for the kinds that carry it.
+  tasks: Task[],
+  sections: Section[],
+  lists: TaskList[],
+  events: EventRow[],
+  calendars: CalendarItem[],
 }
 
 type Tasks = {
@@ -677,7 +685,8 @@ fn colorOr(c: string) -> string = c == "" ? "-exact-label" : c
 fn dotOf(c: string) -> string = c == "" ? "-exact-system-blue" : c
 fn calOf(calendars: CalendarItem[], id: string) -> CalendarItem = match first(calendars.filter(c => c.id == id)) { case some(c) => c, case none => CalendarItem(id="", name="", color="", isActive=true, type="internal", syncKind="", syncError="") }
 fn calColor(calendars: CalendarItem[], id: string) -> string = dotOf(calOf(calendars, id).color)
-fn tintOf(c: string) -> string = c == "" ? "light-dark(#f2f2f7, #1c1c1e)" : c + "1f"
+// Only a hex colour can take an alpha suffix; anything else would have the whole page refused.
+fn tintOf(c: string) -> string = !c.startsWith("#") ? "light-dark(#f2f2f7, #1c1c1e)" : c + "1f"
 fn sectionOf(sections: Section[], id: string) -> Section = match first(sections.filter(s => s.id == id)) { case some(s) => s, case none => Section(id="", name="", icon="", color="", tasks=[]) }
 fn listOf(lists: TaskList[], id: string) -> TaskList = match first(lists.filter(l => l.id == id)) { case some(l) => l, case none => TaskList(id="", name="", folderId="", icon="", color="", uncategorizedName="", grocery=false, viewMode="") }
 fn listName(lists: TaskList[], id: string) -> string = match first(lists.filter(l => l.id == id)) { case some(l) => l.name, case none => "" }
@@ -685,16 +694,21 @@ fn boardName(sections: Section[], noneName: string, col: string) -> string = col
 // A list's Done section holds finished tasks: the board shows them (its history); every other column shows open ones.
 // The Done column is newest-finished first (by completedAt) and can be searched by title; the others keep their order.
 // The lists as they will be once the changes on their way have landed (`changes` in App).
-fn change(kind: string, id: string) -> Change = Change(kind=kind, id=id, done="", to="=", before="", flag="", priority=-1, who="=", title="", tags=[])
+fn change(kind: string, id: string) -> Change = Change(kind=kind, id=id, done="", to="=", before="", flag="", priority=-1, who="=", title="", tags=[], list="", tasks=[], sections=[], lists=[], events=[], calendars=[])
+// A row added here that the server has not answered for: it has no id there yet.
+fn isNew(id: string) -> bool = id.startsWith("new:")
 fn goneIn(changes: Change[], id: string) -> bool = changes.filter(c => c.id == id && c.kind == "gone").length > 0
-fn taskAfter(t: Task, all: Change[]) -> Task:
-  let mine = all.filter(c => c.id == t.id)
+fn taskAfter(was: Task, all: Change[]) -> Task:
+  let mine = all.filter(c => c.id == was.id)
+  let edited = mine.map((c, i) => c.kind == "edit" ? i : -1).filter(i => i >= 0).at(-1) ?? -1
+  let t = match (mine.at(max(edited, 0))) { case some(c) => edited < 0 ? was : (match c.tasks.at(0) { case some(e) => e with { isDone: was.isDone, assigneeId: was.assigneeId, completedAt: was.completedAt }, case none => was }), case none => was }
+  let since = mine.slice(edited + 1)
   let done = match mine.filter(c => c.done != "").at(-1) { case some(c) => c.done == "true", case none => t.isDone }
-  let section = match mine.filter(c => c.to != "=").at(-1) { case some(c) => c.to, case none => t.sectionId }
+  let section = match since.filter(c => c.to != "=").at(-1) { case some(c) => c.to, case none => t.sectionId }
   let who = match mine.filter(c => c.who != "=").at(-1) { case some(c) => c.who, case none => t.assigneeId }
-  let flagged = match mine.filter(c => c.flag != "").at(-1) { case some(c) => c.flag == "true", case none => t.flagged }
-  let priority = match mine.filter(c => c.priority >= 0).at(-1) { case some(c) => c.priority, case none => t.priority }
-  mine.length == 0 ? t : t with { isDone: done, sectionId: section, assigneeId: who, flagged: flagged, priority: priority, completedAt: done && !t.isDone ? 9000000000000 : t.completedAt }
+  let flagged = match since.filter(c => c.flag != "").at(-1) { case some(c) => c.flag == "true", case none => t.flagged }
+  let priority = match since.filter(c => c.priority >= 0).at(-1) { case some(c) => c.priority, case none => t.priority }
+  mine.length == 0 ? was : t with { isDone: done, sectionId: section, assigneeId: who, flagged: flagged, priority: priority, completedAt: done && !was.isDone ? 9000000000000 : was.completedAt }
 fn newTask(c: Change) -> Task = Task(id=c.id, title=c.title, isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId=c.to, version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0)
 // A moved row goes before `before`, or last. Only the newest move is placed; the rest already sit in their section.
 fn placed(rows: Task[], c: Change) -> Task[]:
@@ -702,10 +716,65 @@ fn placed(rows: Task[], c: Change) -> Task[]:
   let at = c.before == "" ? -1 : rest.map(x => x.id).indexOf(c.before)
   let row = rows.filter(x => x.id == c.id)
   at < 0 ? rest.concat(row) : rest.slice(0, at).concat(row).concat(rest.slice(at))
-fn tasksAfter(rows: Task[], changes: Change[]) -> Task[]:
+fn tasksAfter(rows: Task[], changes: Change[], list: string) -> Task[]:
   let kept = rows.filter(t => !goneIn(changes, t.id)).map(t => taskAfter(t, changes))
   let moved = match changes.filter(c => c.kind == "place").at(-1) { case some(c) => placed(kept, c), case none => kept }
-  changes.length == 0 ? rows : moved.concat(changes.filter(c => c.kind == "add").map(c => newTask(c)))
+  changes.length == 0 ? rows : moved.concat(changes.filter(c => c.kind == "add" && c.list == list).map(c => c.tasks.at(0) ?? newTask(c)))
+// A list's subtasks, or with `parent` one task's.
+fn subtasksAfter(rows: Task[], changes: Change[], parent: string) -> Task[]:
+  let fresh = changes.filter(c => c.kind == "sub" && c.title != "" && (parent == "" || c.before == parent)).map(c => newTask(c with { to: "" }) with { parentId: c.before })
+  changes.length == 0 ? rows : rows.filter(t => !goneIn(changes, t.id)).map(t => taskAfter(t, changes.filter(c => c.kind != "place"))).concat(fresh)
+fn sectionsAfter(rows: Section[], changes: Change[], list: string) -> Section[]:
+  let named = rows.map(x => match changes.filter(c => c.kind == "section" && c.id == x.id).at(-1) { case some(c) => c.sections.at(0) ?? x, case none => x })
+  let moved = match changes.filter(c => c.kind == "section-place").at(-1) { case some(c) => sectionPlaced(named, c), case none => named }
+  changes.length == 0 ? rows : moved.concat(changes.filter(c => c.kind == "section-add" && c.list == list).map(c => c.sections).flat())
+fn sectionPlaced(rows: Section[], c: Change) -> Section[]:
+  let rest = rows.filter(x => x.id != c.id)
+  let at = c.before == "" ? -1 : rest.map(x => x.id).indexOf(c.before)
+  let row = rows.filter(x => x.id == c.id)
+  at < 0 ? rest.concat(row) : rest.slice(0, at).concat(row).concat(rest.slice(at))
+fn listsAfter(rows: TaskList[], changes: Change[]) -> TaskList[]:
+  let kept = rows.filter(l => !goneIn(changes, l.id)).map(l => match changes.filter(c => c.kind == "list" && c.id == l.id).at(-1) { case some(c) => c.lists.at(0) ?? l, case none => l })
+  changes.length == 0 ? rows : kept.concat(changes.filter(c => c.kind == "list-add").map(c => c.lists).flat())
+fn calendarsAfter(rows: CalendarItem[], changes: Change[]) -> CalendarItem[]:
+  let kept = rows.filter(x => !goneIn(changes, x.id)).map(x => match changes.filter(c => c.kind == "calendar" && c.id == x.id).at(-1) { case some(c) => c.calendars.at(0) ?? x, case none => x })
+  changes.length == 0 ? rows : kept.concat(changes.filter(c => c.kind == "calendar-add").map(c => c.calendars).flat())
+// The events of `changes` that were added or changed, newest version of each.
+fn eventsIn(changes: Change[]) -> EventRow[] = changes.filter((c, i) => c.kind == "event" && !goneIn(changes, c.id) && changes.slice(i + 1).filter(x => x.kind == "event" && x.id == c.id).length == 0).map(c => c.events).flat()
+fn eventKept(ev: EventRow, changes: Change[]) -> bool = !goneIn(changes, ev.id) && !goneIn(changes, ev.calendarId) && changes.filter(c => c.kind == "event" && c.id == ev.id).length == 0
+fn cellsAfter(cells: Cell[], changes: Change[]) -> Cell[]:
+  let fresh = eventsIn(changes)
+  changes.length == 0 ? cells : cells.map(c => c with { events: sortBy(c.events.filter(ev => eventKept(ev, changes)).concat(fresh.filter(ev => ev.startDay == c.day)), ev => ev.allDay ? 0 : ev.startTime) })
+// The sidebar's ten: what is coming, soonest first, then what has been, latest first.
+fn recentAfter(rows: EventRow[], changes: Change[], today: string) -> EventRow[]:
+  let all = rows.filter(ev => eventKept(ev, changes)).concat(eventsIn(changes))
+  changes.length == 0 ? rows : sortBy(all.filter(ev => ev.startDay >= today), ev => ev.startTime).concat(sortBy(all.filter(ev => ev.startDay < today), ev => ev.startTime, "desc")).slice(0, 10)
+// A task whose last edit was refused, as it was typed.
+fn unsaved(again: Change[], t: Task) -> Task = match again.filter(c => c.kind == "edit" && c.id == t.id).at(-1) { case some(c) => c.tasks.at(0) ?? t, case none => t }
+fn findTask(rows: Task[], id: string, blank: Task) -> Task = match first(rows.filter(x => x.id == id)) { case some(t) => t, case none => blank }
+
+// "YYYY-MM-DD" and "HH:MM" in the zone `offset` minutes from UTC, as milliseconds.
+fn dayMs(day: string, clock: string, offset: number) -> number:
+  let y = parseNumber(day.slice(0, 4)) ?? 1970
+  let m = parseNumber(day.slice(5, 7)) ?? 1
+  let d = parseNumber(day.slice(8, 10)) ?? 1
+  let a = m < 3 ? 1 : 0
+  let yy = y + 4800 - a
+  let days = d + floor((153 * (m + 12 * a - 3) + 2) / 5) + 365 * yy + floor(yy / 4) - floor(yy / 100) + floor(yy / 400) - 32045 - 2440588
+  (days * 1440 + minutesOf(clock) - offset) * 60000
+fn clock12(t: string) -> string = `${minutesOf(t) % 720 < 60 ? 12 : floor((minutesOf(t) % 720) / 60)}:${t.slice(3, 5)} ${minutesOf(t) < 720 ? "AM" : "PM"}`
+// The rows a form's fields make, as data/sources.ts would read them back from the server.
+fn taskFrom(t: Task, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string, offset: number) -> Task:
+  let due = dueDay == "" ? 0 : dayMs(dueDay, dueTime == "" ? "09:00" : dueTime, offset)
+  let remind = due == 0 || reminder == "none" ? 0 : reminder == "keep" ? t.remindAt : due - (reminder == "1h" ? 3600000 : reminder == "1d" ? 86400000 : 0)
+  t with { title: title, notes: notes, url: url, dueAt: due, dueDay: dueDay, dueTime: dueDay == "" ? "" : dueTime, dueHasTime: dueDay != "" && dueTime != "", remindAt: remind, recurrence: due == 0 ? "none" : recurrence, flagged: flagged, priority: priority, tags: tags, sectionId: sectionId }
+fn eventFrom(id: string, cal: string, title: string, notes: string, url: string, location: string, allDay: bool, startDay: string, startTime: string, endDay: string, endTime: string, repeat: string, alert: string, attendees: string[], offset: number) -> EventRow:
+  let from = dayMs(startDay, allDay ? "00:00" : startTime, offset)
+  let to = allDay ? dayMs(endDay, "00:00", offset) + 86400000 : dayMs(endDay, endTime, offset)
+  let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"].at(round(dayMs(startDay, "00:00", 0) / 86400000) % 7) ?? ""
+  let rule = repeat == "none" ? "" : repeat == "biweekly" ? "FREQ=WEEKLY;INTERVAL=2" : `FREQ=${repeat.toUpperCase()}`
+  EventRow(id=id, title=title.trim(), time=(allDay ? "All day" : clock12(startTime)), location=location.trim(), description=notes, calendarId=cal, allDay=allDay, startTime=from, endTime=to, recurrence=rule, attendees=attendees, startMin=(allDay ? 0 : minutesOf(startTime)), endMin=(allDay || endDay != startDay ? 1440 : minutesOf(endTime)), lane=0, lanes=1, startDay=startDay, startClock=(allDay ? "00:00" : startTime), endDay=endDay, endClock=(allDay ? "00:00" : endTime), url=url.trim(), alertMinutes=(alert == "none" ? -1 : parseNumber(alert) ?? -1), dayShort=`${parseNumber(startDay.slice(8, 10)) ?? 0} ${weekday}`)
+
 fn noteAfter(n: Note, all: Change[]) -> Note:
   let mine = all.filter(c => c.id == n.id)
   let last = mine.filter(c => c.kind == "note").at(-1)
@@ -999,20 +1068,17 @@ component App:
   derive authError = match authReply { case some(r) => r.error, case none => "" }
   derive addError = match noteStarted { case some(r) => r.error, case none => "" }
   derive saveError = match noteSaved { case some(r) => r.error, case none => "" }
-  derive listError = match listAdded { case some(r) => r.error, case none => "" }
   derive sectionTaskError = match sectionTaskAdded { case some(r) => r.error, case none => "" }
   derive listQuickError = match listQuickAdded { case some(r) => r.error, case none => "" }
-  derive eventError = match eventAdded { case some(r) => r.error, case none => "" }
   derive imageError = match noteImage { case some(r) => r.error, case none => "" }
   derive madeUrl = match linkCreated { case some(r) => r.ok ? r.url : "", case none => "" }
   derive linkError = match linkCreated { case some(r) => r.error, case none => "" }
   derive shareError = match personShared { case some(r) => r.error, case none => "" }
-  derive sectionError = match sectionAdded { case some(r) => r.error, case none => "" }
   // My lists and the ones shared with me, as the open list's name, look and view read them.
   // The people on the open list (their names and colours for assignee pickers and row marks).
   derive memberList = members.listId == openList && members.owner == session.email && openList != "" ? members.members : []
   derive doneSectionId = match first(sections.sections.filter(s => s.name.trim().toLowerCase() == "done")) { case some(s) => s.id, case none => "" }
-  derive allLists = lists.lists.concat(sharedListsSame ? sharedLists.lists.map(l => TaskList(id=l.id, name=l.name, folderId="", icon=l.icon, color=l.color, uncategorizedName=l.uncategorizedName, grocery=l.grocery, viewMode=l.viewMode)) : [])
+  derive allLists = lists.lists.concat(sharedListsSame ? listsAfter(sharedLists.lists.map(l => TaskList(id=l.id, name=l.name, folderId="", icon=l.icon, color=l.color, uncategorizedName=l.uncategorizedName, grocery=l.grocery, viewMode=l.viewMode)), changes.filter(c => c.kind == "list")) : [])
   derive noneName = listOf(allLists, openList).uncategorizedName == "" ? "Uncategorized" : listOf(allLists, openList).uncategorizedName
   derive aiMessage = aiStatus == "old" ? "Apple Intelligence needs iOS 26 or macOS 26 or later." : aiStatus == "ineligible" ? "This device does not support Apple Intelligence. It needs iOS 26 or macOS 26 or later on a supported device." : aiStatus == "notenabled" ? "Turn on Apple Intelligence in Settings to sort with it. It needs iOS 26 or macOS 26 or later." : "Apple Intelligence is still getting ready. Try again in a little while. It needs iOS 26 or macOS 26 or later."
   derive groceryOn = listOf(allLists, openList).grocery
@@ -1022,7 +1088,6 @@ component App:
   derive blankList = TaskList(id="", name="", folderId="", icon="", color="", uncategorizedName="", grocery=false, viewMode="")
   derive sectionRenameError = match sectionRenamed { case some(r) => r.error, case none => "" }
   derive folderError = match folderAdded { case some(r) => r.error, case none => "" }
-  derive newTaskError = match newTaskAdded { case some(r) => r.error, case none => "" }
   derive newTaskListId = match first(lists.lists.filter(l => l.id == newTaskList)) { case some(l) => l.id, case none => match first(lists.lists) { case some(l) => l.id, case none => "" } }
   derive newTaskListName = listOf(lists.lists, newTaskListId).name
   derive newTaskOpen = sheet == "newTask" || stack(nav).filter(e => e.name == "newTask").length > 0
@@ -1046,13 +1111,9 @@ component App:
   derive listSharesSame = listShares.owner == session.email && session.email != ""
   derive attachmentsSame = attachments.owner == session.email && session.email != ""
   derive taskSaveError = match taskSaved { case some(r) => r.error, case none => "" }
-  derive listSaveError = match listSaved { case some(r) => r.error, case none => "" }
   derive shareListError = match listSharedR { case some(r) => r.error, case none => "" }
-  derive eventSaveError = match eventSaved { case some(r) => r.error, case none => "" }
   derive calendarsSame = calendars.owner == session.email && session.email != ""
   derive calendarError = match calendarCreated { case some(r) => r.error, case none => "" }
-  derive calendarSaveError = match calendarSaved { case some(r) => r.error, case none => "" }
-  derive calendarDeleteError = match calendarDeleted { case some(r) => r.error, case none => "" }
   derive shown = session.name != "" ? session.name : session.email
   // The avatar: the profile's photo, else its icon and color, else the shown name's initial (only the signed-in owner's profile).
   derive profileSame = profile.owner == session.email && session.email != ""
@@ -1112,9 +1173,9 @@ component App:
   derive notesShown = sortedActive.filter(n => matchesFilter(n, "", tagFilter))
   derive sharedSame = shared.owner == session.email && session.email != ""
   derive notesError = pending(libNow) ? "" : match failure(libNow) { case some(f) => "Couldn’t refresh the notes. (" + f.code + ": " + f.message + ")", case none => "" }
-  derive listsError = pending(lists) ? "" : match failure(lists) { case some(f) => "Couldn’t refresh the lists. (" + f.code + ": " + f.message + ")", case none => "" }
+  derive listsError = pending(listsNow) ? "" : match failure(listsNow) { case some(f) => "Couldn’t refresh the lists. (" + f.code + ": " + f.message + ")", case none => "" }
   derive tasksError = openList == "" || pending(tasksNow) ? "" : match failure(tasksNow) { case some(f) => "Couldn’t refresh the tasks. (" + f.code + ": " + f.message + ")", case none => "" }
-  derive eventsError = pending(view) ? "" : match failure(view) { case some(f) => "Couldn’t refresh the calendar.", case none => "" }
+  derive eventsError = pending(viewNow) ? "" : match failure(viewNow) { case some(f) => "Couldn’t refresh the calendar.", case none => "" }
   derive viewSame = view.owner == session.email && session.email != ""
   derive dayEvents = match cells.at(0) { case some(c) => c.events, case none => [] }
   // Day view: the one cell's timed events and all-day strip, whether it is today, and the scroll start.
@@ -1136,16 +1197,16 @@ component App:
   resource drops = fileDrops() as shape FileDrop else empty()
   resource libNow = loadNotes() as shape Notes else empty()
   resource codeHl = highlightCode(hlBody) as shape CodeHighlights else empty()
-  resource lists = loadLists() as shape TaskLists else empty()
+  resource listsNow = loadLists() as shape TaskLists else empty()
   resource members = loadMembers(openList) as shape Members else empty()
   resource tasksNow = loadTasks(openList) as shape Tasks else empty()
   resource boardSubtasksNow = loadBoardSubtasks(openList) as shape BoardSubtasks else empty()
-  resource view = loadCalendarView(today, viewAnchor, calMode, periodOffset) as shape CalendarView else empty()
+  resource viewNow = loadCalendarView(today, viewAnchor, calMode, periodOffset) as shape CalendarView else empty()
   resource links = loadNoteLinks(shareId) as shape NoteLinks else empty()
   resource noteSharesRes = loadNoteShares(shareId) as shape NoteShares else empty()
   resource shared = loadShared() as shape Shared else empty()
   resource publicNote = loadPublicNote(publicSlug) as shape PublicNote else empty()
-  resource sections = loadSections(sectionsListId) as shape Sections else empty()
+  resource sectionsNow = loadSections(sectionsListId) as shape Sections else empty()
   resource subtasksNow = loadSubtasks(openTask) as shape Subtasks else empty()
   resource taskFolders = loadTaskFolders() as shape TaskFolders else empty()
   resource listShares = loadListShares(shareListId) as shape ListShares else empty()
@@ -1153,7 +1214,7 @@ component App:
   resource notifications = loadNotifications() as shape Notifications else empty()
   resource taskNotes = loadTaskNotes(openTask) as shape TaskNotes else empty()
   resource attachments = loadAttachments(openTask) as shape Attachments else empty()
-  resource calendars = loadCalendars() as shape Calendars else empty()
+  resource calendarsNow = loadCalendars() as shape Calendars else empty()
   resource templates = loadTemplates() as shape Templates else empty()
   resource found = searchAll(searchQ) as shape Found else empty()
   // The live channel: a ticket for each attempt, then the socket it opens (see documentation/backend/collaboration.md).
@@ -1161,7 +1222,7 @@ component App:
   resource liveReady = liveTicket(liveAttempt) when liveAttempt > 0 && session.signedIn as shape number else empty()
   resource live = liveEvents() when liveReady == liveAttempt && liveReady > 0 as shape LiveEvent else empty()
   resource recentTasksNow = loadRecentTasks() as shape RecentTasks else empty()
-  resource recentEvents = loadRecentEvents(today, hiddenCals) as shape RecentEvents else empty()
+  resource recentEventsNow = loadRecentEvents(today, hiddenCals) as shape RecentEvents else empty()
   resource profile = loadProfile() as shape Profile else empty()
   resource prefs = loadPrefs() as shape Prefs else empty()
   resource serverAddr = loadServer() as shape ServerAddress else empty()
@@ -1173,19 +1234,45 @@ component App:
   // the notes go when every write is done and every list has been read again. A write that failed is undone the same way.
   state changes: Change[] = []
   state newCount = 0
-  derive tasks = tasksNow with { tasks: tasksAfter(tasksNow.tasks, changes) }
-  derive boardSubtasks = boardSubtasksNow with { tasks: tasksAfter(boardSubtasksNow.tasks, changes.filter(c => c.kind != "add" && c.kind != "place")) }
-  derive subtasks = subtasksNow with { tasks: tasksAfter(subtasksNow.tasks, changes.filter(c => c.kind != "add" && c.kind != "place")) }
+  derive tasks = tasksNow with { tasks: tasksAfter(tasksNow.tasks, changes, tasksNow.listId) }
+  derive boardSubtasks = boardSubtasksNow with { tasks: subtasksAfter(boardSubtasksNow.tasks, changes.filter(c => c.kind != "sub" || c.list == boardSubtasksNow.listId), "") }
+  derive subtasks = subtasksNow with { tasks: subtasksAfter(subtasksNow.tasks, changes, subtasksNow.parentId) }
   derive recentTasks = recentTasksNow with { tasks: recentTasksNow.tasks.filter(x => !goneIn(changes, x.id) && changes.filter(c => c.id == x.id && c.done == "true").length == 0) }
   derive lib = libNow with { notes: notesAfter(libNow.notes, changes) }
-  derive writing = pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted)
-  derive rereading = pending(tasksNow) || pending(boardSubtasksNow) || pending(subtasksNow) || pending(recentTasksNow) || pending(libNow)
+  derive lists = listsNow with { lists: listsAfter(listsNow.lists, changes) }
+  derive sections = sectionsNow with { sections: sectionsAfter(sectionsNow.sections, changes, sectionsNow.listId) }
+  derive calendars = calendarsNow with { calendars: calendarsAfter(calendarsNow.calendars, changes) }
+  derive view = viewNow with { cells: cellsAfter(viewNow.cells, changes) }
+  derive recentEvents = recentEventsNow with { events: recentAfter(recentEventsNow.events, changes, today) }
+  // Forms close as they send. What each sent waits here, oldest first, until its answer: a refused one goes to `again`, which
+  // fills the form the next time it is opened.
+  state sent: Change[] = []
+  state again: Change[] = []
+  derive taskAgain = match again.filter(c => c.kind == "add").at(-1) { case some(c) => match c.tasks.at(0) { case some(t) => t with { id: "", sectionId: c.list == newTaskListId ? t.sectionId : "" }, case none => blankTask }, case none => blankTask }
+  derive eventAgain = match again.filter(c => c.kind == "event" && isNew(c.id)).at(-1) { case some(c) => c.events.at(0) ?? blankEvent, case none => blankEvent }
+  derive detailShown = detailEvents.map(ev => match again.filter(c => c.kind == "event" && c.id == ev.id).at(-1) { case some(c) => c.events.at(0) ?? ev, case none => ev })
+  action refused(error: string):
+    templateNotice = `Couldn’t save that change, so it was undone. (${error})`
+  // The answer to the oldest sent form that `fresh` and `kind` name.
+  action answered(kind: string, fresh: bool, ok: bool, error: string):
+    let at = sent.map(c => c.kind == kind && isNew(c.id) == fresh).indexOf(true)
+    match sent.filter((x, i) => i == at).at(0):
+      some(c):
+        sent = sent.filter((x, i) => i != at)
+        if !ok:
+          again = again.filter(x => !(x.kind == kind && (fresh ? isNew(x.id) : x.id == c.id))).concat([c])
+          templateNotice = fresh ? `Couldn’t add “${c.title}”. What you typed is kept: open the form again. (${error})` : `Couldn’t save “${c.title}”. What you typed is kept: open it again. (${error})`
+      none:
+        if !ok:
+          refused(error)
+  derive writing = pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted) || pending(sectionAdded) || pending(sectionMoved) || pending(sectionRenamed) || pending(sectionStyled) || pending(noneRenamed) || pending(boardsSaved) || pending(listSaved) || pending(listDeleted) || pending(listAdded) || pending(subtaskAdded) || pending(subtaskRenamed) || pending(taskSaved) || pending(newTaskAdded) || pending(eventAdded) || pending(eventSaved) || pending(eventDeleted) || pending(ctxEventDeleted) || pending(calendarToggled) || pending(calendarSaved) || pending(calendarCreated) || pending(calendarDeleted)
+  derive rereading = pending(tasksNow) || pending(boardSubtasksNow) || pending(subtasksNow) || pending(recentTasksNow) || pending(libNow) || pending(listsNow) || pending(sectionsNow) || pending(viewNow) || pending(recentEventsNow) || pending(calendarsNow)
   task changesLanded when changes.length > 0 && !writing && !rereading key=`${changes.length}`:
     after(120, forgetChanges)
   action forgetChanges:
     if !writing && !rereading:
       changes = []
-  mutation authReply as shape Reply refreshes session, profile, libNow, lists, view, calendars, shared, taskFolders, sharedLists, recentTasksNow, recentEvents
+  mutation authReply as shape Reply refreshes session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow
   mutation profileNamed as shape Reply queue refreshes session, profile
   mutation profileStyled as shape Reply queue refreshes profile
   mutation avatarUploaded as shape Reply queue refreshes profile
@@ -1193,19 +1280,19 @@ component App:
   mutation passwordChanged as shape Reply
   mutation appearanceSaved as shape Reply
   mutation backdropSaved as shape Reply
-  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, libNow, lists, view, calendars, shared, taskFolders, sharedLists, recentTasksNow, recentEvents
-  mutation calendarSubscribed as shape Reply refreshes calendars, view, recentEvents then afterSubscribe
+  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow
+  mutation calendarSubscribed as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
   mutation caldavFound as shape Discovery
-  mutation caldavConnected as shape Reply refreshes calendars, view, recentEvents then afterSubscribe
-  mutation calendarSynced as shape Reply refreshes calendars, view, recentEvents
-  mutation boardsSaved as shape Reply queue refreshes lists
+  mutation caldavConnected as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
+  mutation calendarSynced as shape Reply refreshes calendarsNow, viewNow, recentEventsNow
+  mutation boardsSaved as shape Reply queue refreshes listsNow then saidBoardsSaved
   mutation noteStarted as shape CreatedNote refreshes libNow then adoptNote
   mutation noteAutoSaved as shape Reply then markSaved
   mutation noteSaved as shape Reply queue refreshes libNow then markSaved
-  mutation notePatched as shape Reply queue refreshes libNow
-  mutation ctxEventDeleted as shape Reply refreshes view, recentEvents
-  mutation noteFate as shape Reply queue refreshes libNow
-  mutation noteDeleted as shape Reply queue refreshes libNow
+  mutation notePatched as shape Reply queue refreshes libNow then saidNotePatched
+  mutation ctxEventDeleted as shape Reply queue refreshes viewNow, recentEventsNow then saidCtxEventDeleted
+  mutation noteFate as shape Reply queue refreshes libNow then saidNoteFate
+  mutation noteDeleted as shape Reply queue refreshes libNow then saidNoteDeleted
   mutation noteImage as shape ImageReply queue then imageInserted
   mutation notesImported as shape ImportReply refreshes libNow then afterImport
   mutation exportMade as shape ExportReply then afterExport
@@ -1213,49 +1300,182 @@ component App:
   mutation linkRevoked as shape Reply refreshes links
   mutation personShared as shape Reply refreshes noteSharesRes
   mutation personUnshared as shape Reply refreshes noteSharesRes
-  mutation taskSaved as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow, view, recentEvents then afterTaskSaved
-  mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sections
-  mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sections
-  mutation taskDeleted as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow, view, recentEvents
-  mutation sectionAdded as shape Reply queue refreshes sections, tasksNow then afterSectionAdd
-  mutation subtaskAdded as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow
-  mutation subtaskDone as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow
-  mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow
-  mutation taskDropped as shape Reply queue refreshes tasksNow, sections, boardSubtasksNow, recentTasksNow
-  mutation sectionMoved as shape Reply queue refreshes sections, tasksNow
+  mutation taskSaved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterTaskSaved
+  mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow
+  mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow
+  mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskDeleted
+  mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionAdd
+  mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow then saidSubtaskAdded
+  mutation subtaskDone as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow then saidSubtaskDone
+  mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidSubtaskRenamed
+  mutation taskDropped as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow then saidTaskDropped
+  mutation sectionMoved as shape Reply queue refreshes sectionsNow, tasksNow then saidSectionMoved
   mutation folderAdded as shape Reply refreshes taskFolders then afterFolderAdd
-  mutation listSaved as shape Reply queue refreshes lists then afterListSave
-  mutation listDeleted as shape Reply queue refreshes lists, recentTasksNow
+  mutation listSaved as shape Reply queue refreshes listsNow then afterListSave
+  mutation listDeleted as shape Reply queue refreshes listsNow, recentTasksNow then saidListDeleted
   mutation listSharedR as shape Reply refreshes listShares
   mutation listUnsharedR as shape Reply refreshes listShares
   mutation taskImageR as shape ImageReply refreshes attachments
-  mutation listAdded as shape Reply queue refreshes lists then afterListAdd
+  mutation listAdded as shape Reply queue refreshes listsNow then afterListAdd
   mutation templateSaved as shape Reply refreshes templates then afterTemplateSaved
   mutation folderMade as shape Reply refreshes libNow then afterFolderMade
   mutation folderRemoved as shape Reply refreshes libNow
   mutation templateDeleted as shape Reply refreshes templates
-  mutation listMade as shape ListMade queue refreshes lists, sections, tasksNow, boardSubtasksNow, recentTasksNow then afterListMade
-  mutation noneRenamed as shape Reply queue refreshes lists then afterNoneRename
-  mutation tasksSorted as shape Reply queue refreshes tasksNow, sections, recentTasksNow
-  mutation sectionTaskAdded as shape Reply queue refreshes sections, tasksNow, boardSubtasksNow, recentTasksNow, view, recentEvents then afterSectionTaskAdd
-  mutation sectionRenamed as shape Reply queue refreshes sections, tasksNow then afterSectionRename
-  mutation sectionStyled as shape Reply queue refreshes sections
-  mutation listQuickAdded as shape Reply queue refreshes sections, tasksNow, boardSubtasksNow, recentTasksNow then afterListQuickAdd
-  mutation newTaskAdded as shape Reply queue refreshes lists, sections, tasksNow, boardSubtasksNow, recentTasksNow, view, recentEvents then afterNewTaskAdd
-  mutation taskReordered as shape ReorderReply refreshes tasksNow, sections, boardSubtasksNow, recentTasksNow
-  mutation taskAssigned as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow
+  mutation listMade as shape ListMade queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow then afterListMade
+  mutation noneRenamed as shape Reply queue refreshes listsNow then afterNoneRename
+  mutation tasksSorted as shape Reply queue refreshes tasksNow, sectionsNow, recentTasksNow
+  mutation sectionTaskAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterSectionTaskAdd
+  mutation sectionRenamed as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionRename
+  mutation sectionStyled as shape Reply queue refreshes sectionsNow then saidSectionStyled
+  mutation listQuickAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow then afterListQuickAdd
+  mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterNewTaskAdd
+  mutation taskReordered as shape ReorderReply refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow
+  mutation taskAssigned as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskAssigned
   mutation notificationsRead as shape Reply refreshes notifications
-  mutation taskToggled as shape Reply queue refreshes tasksNow, sections, boardSubtasksNow, recentTasksNow, view, recentEvents
-  mutation taskPatched as shape Reply queue refreshes tasksNow, sections, boardSubtasksNow, recentTasksNow, view, recentEvents
-  mutation taskMoved as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow
-  mutation ctxDeleted as shape Reply queue refreshes tasksNow, sections, subtasksNow, boardSubtasksNow, recentTasksNow
-  mutation eventAdded as shape Reply refreshes view, recentEvents then afterEventAdd
-  mutation eventSaved as shape Reply queue refreshes view, recentEvents then afterEventSave
-  mutation eventDeleted as shape Reply refreshes view, recentEvents then afterEventDelete
-  mutation calendarCreated as shape Reply refreshes calendars then afterCalendarCreate
-  mutation calendarToggled as shape Reply refreshes calendars
-  mutation calendarSaved as shape Reply refreshes calendars then afterCalendarSave
-  mutation calendarDeleted as shape Reply refreshes calendars, view, recentEvents then afterCalendarDelete
+  mutation taskToggled as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskToggled
+  mutation taskPatched as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskPatched
+  mutation taskMoved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskMoved
+  mutation ctxDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidCtxDeleted
+  mutation eventAdded as shape Reply queue refreshes viewNow, recentEventsNow then afterEventAdd
+  mutation eventSaved as shape Reply queue refreshes viewNow, recentEventsNow then afterEventSave
+  mutation eventDeleted as shape Reply queue refreshes viewNow, recentEventsNow then afterEventDelete
+  mutation calendarCreated as shape Reply queue refreshes calendarsNow then afterCalendarCreate
+  mutation calendarToggled as shape Reply queue refreshes calendarsNow then saidCalendarToggled
+  mutation calendarSaved as shape Reply queue refreshes calendarsNow then afterCalendarSave
+  mutation calendarDeleted as shape Reply queue refreshes calendarsNow, viewNow, recentEventsNow then afterCalendarDelete
+  action saidTaskToggled:
+    match taskToggled:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskPatched:
+    match taskPatched:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskDropped:
+    match taskDropped:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskDeleted:
+    match taskDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidCtxDeleted:
+    match ctxDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskMoved:
+    match taskMoved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskAssigned:
+    match taskAssigned:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidSubtaskDone:
+    match subtaskDone:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidNotePatched:
+    match notePatched:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidNoteFate:
+    match noteFate:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidNoteDeleted:
+    match noteDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidSectionMoved:
+    match sectionMoved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidSectionStyled:
+    match sectionStyled:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidBoardsSaved:
+    match boardsSaved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidListDeleted:
+    match listDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidSubtaskAdded:
+    match subtaskAdded:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidSubtaskRenamed:
+    match subtaskRenamed:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidCtxEventDeleted:
+    match ctxEventDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidCalendarToggled:
+    match calendarToggled:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   // A copied code block flashes for a moment: its key (blocksId-index) until `clearCopied` runs.
   state codeCopied = ""
   action copyBlock(code: string, key: string):
@@ -1294,23 +1514,23 @@ component App:
         refresh libNow
       refresh shared
     elif liveKind == "calendar":
-      refresh view
-      refresh recentEvents
+      refresh viewNow
+      refresh recentEventsNow
     elif liveKind == "notifications":
       refresh notifications
     elif liveKind == "tasks":
       refresh recentTasksNow
-      refresh view
-      refresh recentEvents
+      refresh viewNow
+      refresh recentEventsNow
       refresh sharedLists
-      refresh lists
+      refresh listsNow
       if top(nav).name == "taskList" && openList != "":
         refresh tasksNow
-        refresh sections
+        refresh sectionsNow
   action livePollNow:
-    if session.signedIn && top(nav).name == "taskList" && openList != "" && sectionAdding == "" && sectionRenaming == "" && !listQuickOpen && !pending(tasksNow) && !pending(sections) && !pending(taskReordered) && !pending(taskDropped):
+    if session.signedIn && top(nav).name == "taskList" && openList != "" && sectionAdding == "" && sectionRenaming == "" && !listQuickOpen && !pending(tasksNow) && !pending(sectionsNow) && !pending(taskReordered) && !pending(taskDropped):
       refresh tasksNow
-      refresh sections
+      refresh sectionsNow
       refresh recentTasksNow
     if session.signedIn && !pending(sharedLists):
       refresh sharedLists
@@ -1384,11 +1604,11 @@ component App:
   action pullShared:
     refresh shared
   action pullLists:
-    refresh lists
+    refresh listsNow
   action pullTasks:
     refresh tasksNow
   action pullEvents:
-    refresh view
+    refresh viewNow
   action doSignIn(email: string, password: string):
     send authReply = signIn(email, password)
   action doRegister(name: string, email: string, password: string):
@@ -1686,7 +1906,9 @@ component App:
   action openPublic(slug: string):
     nav = push(nav, path("publicNote", slug))
   action openTaskDetail(id: string):
-    if wide:
+    if isNew(id):
+      drawerTask = ""
+    elif wide:
       drawerTask = id
     else:
       nav = push(nav, path("taskDetail", id))
@@ -1696,6 +1918,8 @@ component App:
     sheetArg = arg
     sheet = name
   action closeSheet:
+    eventFormError = ""
+    again = again.filter(c => !(sheet == "newTask" && c.kind == "add" || sheet == "newEvent" && c.kind == "event" && isNew(c.id) || sheet == "event" && c.id == sheetArg))
     sheet = sheetBack
     sheetBack = ""
     sheetArg = ""
@@ -1715,7 +1939,7 @@ component App:
   // A task from the sidebar: its list opens under the Tasks tab (the detail reads that list), then the task.
   action openSideList(id: string):
     drawerTask = ""
-    nav = top(nav).name == "taskList" ? replace(nav, path("taskList", id)) : open(nav, path("taskList", id))
+    nav = isNew(id) ? nav : top(nav).name == "taskList" ? replace(nav, path("taskList", id)) : open(nav, path("taskList", id))
   action toggleSideNotes:
     sideNotesOpen = !sideNotesOpen
   action toggleSideNotesTall:
@@ -1761,16 +1985,17 @@ component App:
     styleSectionId = id
     styleNameDraft = boardName(sections.sections, noneName, id)
     iconQuery = ""
+  action styleSectionNow(icon: string, color: string):
+    if styleSectionId != "" && !isNew(styleSectionId):
+      send sectionStyled = updateSection(openList, styleSectionId, icon, color)
+      changes = changes.concat([change("section", styleSectionId) with { sections: [styleSection with { icon: icon, color: color }] }])
   action pickSectionIcon(name: string):
     iconProbe = name
-    if styleSectionId != "":
-      send sectionStyled = updateSection(openList, styleSectionId, name, styleSection.color)
+    styleSectionNow(name, styleSection.color)
   action pickSectionColor(hex: string):
-    if styleSectionId != "":
-      send sectionStyled = updateSection(openList, styleSectionId, styleSection.icon, hex)
+    styleSectionNow(styleSection.icon, hex)
   action clearSectionStyle:
-    if styleSectionId != "":
-      send sectionStyled = updateSection(openList, styleSectionId, "", "")
+    styleSectionNow("", "")
   action openShareList(id: string):
     nav = push(nav, path("shareList", id))
   action openNewSection:
@@ -1780,13 +2005,21 @@ component App:
     else:
       nav = push(nav, "/new-section")
   action createSectionNow(name: string, icon: string, color: string):
-    if name.trim() != "" && openList != "" && !pending(sectionAdded):
+    if name.trim() != "" && openList != "":
       send sectionAdded = createSection(openList, name.trim(), icon, color)
+      changes = changes.concat([change("section-add", `new:${newCount}`) with { list: openList, sections: [Section(id=`new:${newCount}`, name=name.trim(), icon=icon, color=color, tasks=[])] }])
+      newCount = newCount + 1
+      if sheet == "newSection":
+        closeSheet()
+      if top(nav).name == "newSection":
+        nav = back(nav)
   action afterSectionAdd:
-    if sectionError == "" && sheet == "newSection":
-      closeSheet()
-    if sectionError == "" && top(nav).name == "newSection":
-      nav = back(nav)
+    match sectionAdded:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action editFolderDraft(v: string):
     folderDraft = v
   action addFolder:
@@ -1798,7 +2031,7 @@ component App:
       hidePopover("new-folder-pop")
       hidePopover("side-folder-pop")
   action openNewTask:
-    newTaskList = ""
+    newTaskList = match again.filter(c => c.kind == "add").at(-1) { case some(c) => c.list, case none => "" }
     if wide:
       openSheet("newTask", "")
     else:
@@ -1811,16 +2044,34 @@ component App:
       nav = push(nav, "/new-task")
   // The modal's TaskEditor passes its id ("" while creating); the new task has none yet.
   action createNewTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
-    if title.trim() != "" && listId != "" && !pending(newTaskAdded):
+    if title.trim() != "" && listId != "":
+      let made = change("add", `new:${newCount}`) with { list: listId, title: title.trim(), tasks: [taskFrom(blankTask with { id: `new:${newCount}` }, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
       send newTaskAdded = createTaskFull(listId, sectionId, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags)
+      changes = changes.concat([made])
+      sent = sent.concat([made])
+      newCount = newCount + 1
+      if sheet == "newTask":
+        closeSheet()
+      else:
+        again = again.filter(c => c.kind != "add")
+      if top(nav).name == "newTask":
+        nav = back(nav)
   action afterNewTaskAdd:
-    if newTaskError == "" && sheet == "newTask":
-      closeSheet()
-    if newTaskError == "" && top(nav).name == "newTask":
-      nav = back(nav)
+    match newTaskAdded:
+      some(r):
+        answered("add", true, r.ok, r.error)
+      none:
+        newCount = newCount
+  action sendTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
+    if title.trim() != "" && !isNew(id):
+      let made = change("edit", id) with { title: title.trim(), tasks: [taskFrom(findTask(tasks.tasks.concat(subtasks.tasks), id, blankTask with { id: id }), title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
+      send taskSaved = updateTask(id, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      changes = changes.concat([listId == openList ? made : change("gone", id)])
+      sent = sent.concat([made])
+      again = again.filter(c => c.id != id)
   action saveTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
     if title.trim() != "":
-      send taskSaved = updateTask(id, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      sendTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       // The task moved to another list: it no longer belongs to this list's screen.
       let movedAway = listId != openList
       if movedAway && top(nav).name == "taskDetail":
@@ -1828,18 +2079,18 @@ component App:
       if movedAway:
         drawerTask = ""
   // The sheet's Save saves and closes it (the image picker saves too, but keeps the sheet).
-  state closeTaskOnSave = false
   action saveTaskClose(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
-    if title.trim() != "" && !pending(taskSaved):
-      closeTaskOnSave = true
-      saveTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
-  action afterTaskSaved:
-    if closeTaskOnSave:
-      closeTaskOnSave = false
-      if taskSaveError == "":
-        drawerTask = ""
-      if taskSaveError == "" && top(nav).name == "taskDetail":
+    if title.trim() != "":
+      sendTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      drawerTask = ""
+      if top(nav).name == "taskDetail":
         nav = back(nav)
+  action afterTaskSaved:
+    match taskSaved:
+      some(r):
+        answered("edit", false, r.ok, r.error)
+      none:
+        newCount = newCount
   action askDeleteTask:
     showModal("delete-task")
   action removeTaskNow:
@@ -1849,18 +2100,22 @@ component App:
     if top(nav).name == "taskDetail":
       nav = back(nav)
   action addSubtask(listId: string, parentId: string, draft: string):
-    if draft.trim() != "" && !pending(subtaskAdded):
+    if draft.trim() != "":
       send subtaskAdded = createSubtask(listId, parentId, draft.trim())
+      changes = changes.concat([change("sub", `new:${newCount}`) with { list: listId, before: parentId, title: draft.trim() }])
+      newCount = newCount + 1
   action assignTaskNow(id: string, assigneeId: string):
     send taskAssigned = assignTask(id, assigneeId)
     changes = changes.concat([change("task", id) with { who: assigneeId }])
   action toggleSubtask(id: string, done: bool):
-    send subtaskDone = setTaskDone(id, done)
-    changes = changes.concat([change("task", id) with { done: `${done}` }])
+    if !isNew(id):
+      send subtaskDone = setTaskDone(id, done)
+      changes = changes.concat([change("task", id) with { done: `${done}` }])
   // A subtask's rename PATCHes the same task fields the editor saves; listId is the parent's list.
   action renameSubtask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string):
-    if !pending(subtaskRenamed):
+    if !isNew(id):
       send subtaskRenamed = updateTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, openList, sectionId)
+      changes = changes.concat([change("edit", id) with { tasks: [findTask(subtasks.tasks.concat(boardSubtasks.tasks), id, blankTask with { id: id }) with { title: title }] }])
   action deleteSubtask(id: string):
     subDelete = id
     showModal("delete-subtask")
@@ -1896,30 +2151,40 @@ component App:
     let from = match first(tasks.tasks.filter(x => x.id == key)) { case some(x) => x.isDone && doneSectionId != "" ? doneSectionId : x.sectionId, case none => "?" }
     let to = col == "none" ? "" : col
     dropAt = ""
-    if from != "?" && key != before && (doneSectionId == "" || from != doneSectionId || to != doneSectionId):
+    if from != "?" && !isNew(key) && !isNew(before) && !isNew(to) && key != before && (doneSectionId == "" || from != doneSectionId || to != doneSectionId):
       if from != to:
         droppedCol = col
       send taskDropped = placeTask(openList, key, to, before, doneSectionId == "" ? "" : to == doneSectionId ? "done" : "open")
       changes = changes.concat([change("place", key) with { to: to, before: before, done: doneSectionId == "" ? "" : `${to == doneSectionId}` }])
   action dropSection(key: string, before: string?):
-    send sectionMoved = placeSection(openList, key, orEmpty(before))
+    if !isNew(key) && !isNew(orEmpty(before)):
+      send sectionMoved = placeSection(openList, key, orEmpty(before))
+      changes = changes.concat([change("section-place", key) with { before: orEmpty(before) }])
   action openSectionOrder:
     hidePopover("list-menu-pop")
     reorderingSections = true
   action closeSectionOrder:
     reorderingSections = false
   action saveListNow(id: string, name: string, folderId: string, icon: string, color: string, grocery: bool):
-    if name.trim() != "" && !pending(listSaved):
+    if name.trim() != "" && !isNew(id):
       send listSaved = updateList(id, name.trim(), folderId, icon, color, grocery)
+      changes = changes.concat([change("list", id) with { lists: [listOf(lists.lists, id) with { name: name.trim(), folderId: folderId == "-" ? "" : folderId, icon: icon, color: color, grocery: grocery }] }])
+      if sheet == "editList":
+        closeSheet()
+      if top(nav).name == "editList":
+        nav = back(nav)
   action afterListSave:
-    if listSaveError == "" && sheet == "editList":
-      closeSheet()
-    if listSaveError == "" && top(nav).name == "editList":
-      nav = back(nav)
+    match listSaved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action askDeleteList:
     showModal("delete-list")
   action removeListNow:
     send listDeleted = deleteList(editListId)
+    changes = changes.concat([change("gone", editListId)])
     if sheet == "editList":
       closeSheet()
     if top(nav).name == "editList":
@@ -1939,7 +2204,7 @@ component App:
   derive tplAll = nav.tab == "tasks" ? templates.lists : templates.notes
   derive tplShown = tplAll.filter(t => tplQuery.trim() == "" || t.name.toLowerCase().includes(tplQuery.trim().toLowerCase()))
   task templateNoticeShown when templateNotice != "" key=templateNotice:
-    after(4000, clearTemplateNotice)
+    after(templateNotice.startsWith("Couldn’t") ? 9000 : 4000, clearTemplateNotice)
   action clearTemplateNotice:
     templateNotice = ""
   action openNoteFromTemplate(title: string, body: string):
@@ -2076,13 +2341,21 @@ component App:
     else:
       nav = push(nav, "/new-list")
   action createListNow(id: string, name: string, folderId: string, icon: string, color: string, grocery: bool):
-    if name.trim() != "" && !pending(listAdded):
+    if name.trim() != "":
       send listAdded = createList(name.trim(), folderId, icon, color, grocery)
+      changes = changes.concat([change("list-add", `new:${newCount}`) with { lists: [TaskList(id=`new:${newCount}`, name=name.trim(), folderId=(folderId == "-" ? "" : folderId), icon=icon, color=color, uncategorizedName="", grocery=grocery, viewMode="")] }])
+      newCount = newCount + 1
+      if sheet == "newList":
+        closeSheet()
+      if top(nav).name == "newList":
+        nav = back(nav)
   action afterListAdd:
-    if listError == "" && sheet == "newList":
-      closeSheet()
-    if listError == "" && top(nav).name == "newList":
-      nav = back(nav)
+    match listAdded:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action openListQuick:
     listQuickOpen = true
   // The keyboard's own checkmark/Return can resign the field right after it submits: that blur is not a cancel.
@@ -2098,31 +2371,41 @@ component App:
   action editListQuickTitle(v: string):
     listQuickDraft = v
   action addListQuickTask:
-    if listQuickDraft.trim() != "" && openList != "" && !pending(listQuickAdded):
+    if listQuickDraft.trim() != "" && openList != "":
       listQuickSubmitting = true
       send listQuickAdded = createTask(openList, "", listQuickDraft.trim())
-      changes = changes.concat([change("add", `new-${newCount}`) with { to: "", title: listQuickDraft.trim() }])
+      changes = changes.concat([change("add", `new:${newCount}`) with { list: openList, to: "", title: listQuickDraft.trim() }])
       newCount = newCount + 1
       listQuickDraft = ""
   action afterListQuickAdd:
     listQuickSubmitting = false
-    listQuickDraft = ""
     let next = listQuickGen + 1
     listQuickGen = next
+    match listQuickAdded:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action openSectionAdd(key: string):
     sectionAdding = key
     sectionTaskDraft = ""
   action editSectionTaskDraft(v: string):
     sectionTaskDraft = v
   action addSectionTask:
-    if sectionTaskDraft.trim() != "" && openList != "" && sectionAdding != "" && !pending(sectionTaskAdded):
+    if sectionTaskDraft.trim() != "" && openList != "" && sectionAdding != "" && !isNew(sectionAdding):
       send sectionTaskAdded = createTask(openList, sectionAdding == "none" ? "" : sectionAdding, sectionTaskDraft.trim())
-      changes = changes.concat([change("add", `new-${newCount}`) with { to: sectionAdding == "none" ? "" : sectionAdding, title: sectionTaskDraft.trim() }])
+      changes = changes.concat([change("add", `new:${newCount}`) with { list: openList, to: sectionAdding == "none" ? "" : sectionAdding, title: sectionTaskDraft.trim() }])
       newCount = newCount + 1
-  action afterSectionTaskAdd:
-    if sectionTaskError == "":
       sectionTaskDraft = ""
       focus("section-add-input")
+  action afterSectionTaskAdd:
+    match sectionTaskAdded:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action cancelSectionAdd:
     sectionAdding = ""
     sectionTaskDraft = ""
@@ -2131,33 +2414,36 @@ component App:
     sectionRenameDraft = name
   action editSectionRename(v: string):
     sectionRenameDraft = v
+  action renameSectionNow(id: string, name: string):
+    if id == "none" && name != noneName:
+      send noneRenamed = renameUncategorized(openList, name == "Uncategorized" ? "" : name)
+      changes = changes.concat([change("list", openList) with { lists: [listOf(allLists, openList) with { uncategorizedName: name == "Uncategorized" ? "" : name }] }])
+    elif id != "none" && id != "" && !isNew(id) && name != "" && name != boardName(sections.sections, noneName, id):
+      send sectionRenamed = renameSection(openList, id, name)
+      changes = changes.concat([change("section", id) with { sections: [sectionOf(sections.sections, id) with { name: name }] }])
   action submitSectionRename:
-    let name = sectionRenameDraft.trim()
-    if sectionRenaming == "none":
-      if name == noneName || pending(noneRenamed):
-        sectionRenaming = ""
-      else:
-        send noneRenamed = renameUncategorized(openList, name == "Uncategorized" ? "" : name)
-    elif name == "" || name == boardName(sections.sections, noneName, sectionRenaming):
-      sectionRenaming = ""
-    elif !pending(sectionRenamed):
-      send sectionRenamed = renameSection(openList, sectionRenaming, name)
-  action afterSectionRename:
-    if sectionRenameError == "":
-      sectionRenaming = ""
-  action afterNoneRename:
+    renameSectionNow(sectionRenaming, sectionRenameDraft.trim())
     sectionRenaming = ""
+  action afterSectionRename:
+    match sectionRenamed:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action afterNoneRename:
+    match noneRenamed:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action cancelSectionRename:
     sectionRenaming = ""
   action editStyleName(v: string):
     styleNameDraft = v
   action submitStyleName:
-    let name = styleNameDraft.trim()
-    if styleSectionId == "none":
-      if name != noneName && !pending(noneRenamed):
-        send noneRenamed = renameUncategorized(openList, name == "Uncategorized" ? "" : name)
-    elif name != "" && name != boardName(sections.sections, noneName, styleSectionId) && !pending(sectionRenamed):
-      send sectionRenamed = renameSection(openList, styleSectionId, name)
+    renameSectionNow(styleSectionId, styleNameDraft.trim())
   action aiInput(v: string):
     aiValue = v
     if v.startsWith("ai:ready:"):
@@ -2184,12 +2470,15 @@ component App:
   action toggleCompleted:
     showCompleted = !showCompleted
   action toggleListView:
-    if openList != "" && !pending(boardsSaved):
-      send boardsSaved = setListView(openList, listView == "list" ? "board" : "list")
+    if openList != "":
+      let mode = listView == "list" ? "board" : "list"
+      send boardsSaved = setListView(openList, mode)
+      changes = changes.concat([change("list", openList) with { lists: [listOf(allLists, openList) with { viewMode: mode }] }])
   action toggleTask(id: string, done: bool):
     let to = doneSectionId == "" ? "" : done ? doneSectionId : tasks.tasks.filter(x => x.id == id && x.sectionId == doneSectionId).length > 0 ? "-" : ""
-    send taskToggled = setTaskDoneIn(id, done, to)
-    changes = changes.concat([change("task", id) with { done: `${done}`, to: to == "" ? "=" : to == "-" ? "" : to }])
+    if !isNew(id):
+      send taskToggled = setTaskDoneIn(id, done, to)
+      changes = changes.concat([change("task", id) with { done: `${done}`, to: to == "" ? "=" : to == "-" ? "" : to }])
   // Task context menu: contextmenu on a row sets ctxTask, then one popover (`task-menu`) serves every row.
   action toggleGroup(g: string):
     if folded(openGroups, g):
@@ -2243,6 +2532,7 @@ component App:
     nav = push(nav, path("eventDetail", ctxEvent))
   action ctxEventDelete:
     send ctxEventDeleted = deleteEvent(ctxEvent)
+    changes = changes.concat([change("gone", ctxEvent)])
   action openFolderMenu(f: string):
     ctxFolder = f
   action ctxFolderDelete:
@@ -2260,6 +2550,7 @@ component App:
     showModal("delete-list-ctx")
   action ctxListDelete:
     send listDeleted = deleteList(ctxList)
+    changes = changes.concat([change("gone", ctxList)])
   action openSectionMenu(id: string):
     ctxSection = id
   action ctxSectionFold:
@@ -2289,15 +2580,31 @@ component App:
       nav = push(nav, "/new-event")
   // One save for the editor: a new event (id "") is one POST with every field, an edit one PATCH.
   action saveEvent(id: string, cal: string, title: string, notes: string, url: string, location: string, allDay: bool, startDay: string, startTime: string, endDay: string, endTime: string, repeat: string, alert: string, attendees: string[]):
-    if title.trim() != "" && id == "" && cal != "" && !pending(eventAdded):
-      send eventAdded = createEvent(cal, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees)
-    elif title.trim() != "" && id != "" && !pending(eventSaved):
-      send eventSaved = updateEvent(id, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees)
+    let fresh = id == ""
+    let row = eventFrom(fresh ? `new:${newCount}` : id, cal, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees, time.utcOffset)
+    eventFormError = endDay < startDay || row.endTime < row.startTime ? "The event ends before it starts." : isNew(id) ? "This event is still being saved. Try again in a moment." : ""
+    if title.trim() != "" && (cal != "" || !fresh) && !isNew(id) && endDay >= startDay && row.endTime >= row.startTime:
+      if fresh:
+        send eventAdded = createEvent(cal, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees)
+      else:
+        send eventSaved = updateEvent(id, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees)
+      changes = changes.concat([change("event", row.id) with { title: row.title, events: [row] }])
+      sent = sent.concat([change("event", row.id) with { title: row.title, events: [row] }])
+      newCount = newCount + 1
+      if sheet == "newEvent" || sheet == "event":
+        closeSheet()
+      else:
+        again = again.filter(c => c.kind != "event" || (fresh ? !isNew(c.id) : c.id != id))
+      if top(nav).name == "newEvent" || top(nav).name == "eventDetail":
+        nav = back(nav)
+  // What is wrong with the event form as typed; the server's own refusals come as a notice.
+  state eventFormError = ""
   action afterEventAdd:
-    if eventError == "" && sheet == "newEvent":
-      closeSheet()
-    if eventError == "" && top(nav).name == "newEvent":
-      nav = back(nav)
+    match eventAdded:
+      some(r):
+        answered("event", true, r.ok, r.error)
+      none:
+        newCount = newCount
   action prevPeriod:
     periodOffset = periodOffset - 1
     selectedDay = ""
@@ -2345,8 +2652,12 @@ component App:
   action editCalDraft(v: string):
     calDraft = v
   action createCalendarNow:
-    if calDraft.trim() != "" && !pending(calendarCreated):
+    if calDraft.trim() != "":
       send calendarCreated = createCalendar(calDraft.trim())
+      changes = changes.concat([change("calendar-add", `new:${newCount}`) with { calendars: [calOf([], "") with { id: `new:${newCount}`, name: calDraft.trim(), color: "#007AFF" }] }])
+      newCount = newCount + 1
+      calDraft = ""
+      hidePopover("new-calendar-pop")
   action openNewCalendar:
     hidePopover("cal-menu-pop")
     showPopover("new-calendar-pop")
@@ -2391,13 +2702,18 @@ component App:
     else:
       nav = push(nav, "/manage-calendars")
   action afterCalendarCreate:
-    if calendarError == "":
-      calDraft = ""
-      hidePopover("new-calendar-pop")
+    match calendarCreated:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   // Visibility is a full PATCH too: the calendar's name and color go back unchanged.
   action toggleCalVisible(id: string, on: bool):
     let c = calOf(calendars.calendars, id)
-    send calendarToggled = updateCalendar(id, c.name, c.color, on)
+    if !isNew(id):
+      send calendarToggled = updateCalendar(id, c.name, c.color, on)
+      changes = changes.concat([change("calendar", id) with { calendars: [c with { isActive: on }] }])
   action openCalEdit(id: string, name: string, color: string):
     calEditId = calEditId == id ? "" : id
     calEditName = name
@@ -2407,32 +2723,50 @@ component App:
   action pickCalColor(hex: string):
     calEditColor = hex
   action saveCalNow:
-    if calEditName.trim() != "" && calEditId != "" && !pending(calendarSaved):
-      send calendarSaved = updateCalendar(calEditId, calEditName.trim(), calEditColor, calOf(calendars.calendars, calEditId).isActive)
-  action afterCalendarSave:
-    if calendarSaveError == "":
+    let c = calOf(calendars.calendars, calEditId)
+    if calEditName.trim() != "" && calEditId != "" && !isNew(calEditId):
+      send calendarSaved = updateCalendar(calEditId, calEditName.trim(), calEditColor, c.isActive)
+      changes = changes.concat([change("calendar", calEditId) with { calendars: [c with { name: calEditName.trim(), color: calEditColor }] }])
       calEditId = ""
+  action afterCalendarSave:
+    match calendarSaved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action askDeleteCal:
     showModal("delete-calendar")
   action removeCalNow:
     send calendarDeleted = deleteCalendar(calEditId)
+    changes = changes.concat([change("gone", calEditId)])
+    calEditId = ""
   action afterCalendarDelete:
-    if calendarDeleteError == "":
-      calEditId = ""
+    match calendarDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action afterEventSave:
-    if eventSaveError == "" && sheet == "event":
-      closeSheet()
-    if eventSaveError == "" && top(nav).name == "eventDetail":
-      nav = back(nav)
+    match eventSaved:
+      some(r):
+        answered("event", false, r.ok, r.error)
+      none:
+        newCount = newCount
   action afterEventDelete:
-    if sheet == "event":
-      closeSheet()
-    if top(nav).name == "eventDetail":
-      nav = back(nav)
+    match eventDeleted:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action askDeleteEvent:
     showModal("delete-event")
   action removeEventNow:
-    send eventDeleted = deleteEvent(openEvent)
+    let id = sheet == "event" ? sheetArg : openEvent
+    send eventDeleted = deleteEvent(id)
+    changes = changes.concat([change("gone", id)])
     if sheet == "event":
       closeSheet()
     if top(nav).name == "eventDetail":
@@ -2451,6 +2785,11 @@ component App:
       position="relative"
       display="flex"
       flex-direction=(wide && session.signedIn ? "row" : "column")
+      // A word on what just happened, over everything at the foot of the page. The bar above has no room for a sentence.
+      if templateNotice != "":
+        row position="absolute" left=(wide && sideOpen ? "23rem" : 0) right=0 bottom=(wide ? 20 : 96) z-index=70 justify-content="center" padding="0 20px" box-sizing="border-box" pointer-events="none":
+          row role="status" max-width="36rem" padding="10px 16px" box-sizing="border-box" border-radius=12 background-color="light-dark(#ffffff, #3a3a3c)" border="1px solid light-dark(#0000001f, #ffffff2e)" box-shadow="0 6px 20px #00000040":
+            text templateNotice color=(templateNotice.startsWith("Couldn’t") ? "-exact-system-red" : "-exact-label") font="-exact-subheadline" testId="template-notice"
       if dropOver && wide && session.signedIn:
         column position="absolute" inset=12 z-index=60 align-items="center" justify-content="center" gap=6 border="3px dashed AccentColor" border-radius=18 background-color="light-dark(#ffffffd9, #000000d9)" pointer-events="none" testId="drop-overlay":
           text "Drop to import" font="-exact-title2" font-weight=600
@@ -2482,11 +2821,6 @@ component App:
               )
             text "Notient" font="-exact-headline"
           row flex=1 min-width=0 height=44 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left=12 padding-right=12 testId="crumbs-row":
-            if templateNotice != "":
-              text templateNotice color="-exact-system-green"
-                font="-exact-subheadline"
-                testId="template-notice"
-                line-clamp=1
             if nav.tab == "tasks":
               button press=crumbHome appearance="none" pointer-events="auto" testId="crumb-section" padding="2px 8px" border-radius=6 background-color=(crumbOnList ? "transparent" : "light-dark(#e3ecfb, #2a3a55)"):
                 text "Tasks" color="AccentColor" font="-exact-subheadline"
@@ -3293,7 +3627,7 @@ component App:
                       button popovertarget="new-folder-pop" aria-label="New folder" testId="new-folder-button":
                         image "symbol:layers"
                     if !listsSame:
-                      if pending(lists):
+                      if pending(listsNow):
                         column flex=1 justify-content="center" align-items="center":
                           progress aria-label="Loading" testId="lists-loading"
                       else:
@@ -3804,7 +4138,7 @@ component App:
                               background-color="light-dark(#c7c7cc, #48484a)"
                           TaskEditor(
                             route=e.id,
-                            task=tk,
+                            task=unsaved(again, tk),
                             creating=false,
                             listId=openList,
                             lists=lists.lists,
@@ -3870,8 +4204,8 @@ component App:
                         remove=askDeleteList,
                         share=openShareList,
                         cancel=back,
-                        error=listSaveError,
-                        saving=(pending(listSaved))
+                        error="",
+                        saving=false
                       )
                 else:
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
@@ -3893,8 +4227,8 @@ component App:
                     remove=askDeleteList,
                     share=openShareList,
                     cancel=back,
-                    error=listError,
-                    saving=(pending(listAdded))
+                    error="",
+                    saving=false
                   )
               if e.name == "newSection":
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-section" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
@@ -3907,8 +4241,8 @@ component App:
                     probe=probeIcon,
                     save=createSectionNow,
                     cancel=back,
-                    error=sectionError,
-                    saving=(pending(sectionAdded))
+                    error="",
+                    saving=false
                   )
               if e.name == "taskDetail":
                 if tasks.owner == session.email:
@@ -3916,7 +4250,7 @@ component App:
                     column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="task-edit" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                       TaskEditor(
                         route=e.id,
-                        task=tk,
+                        task=unsaved(again, tk),
                         creating=false,
                         listId=openList,
                         lists=lists.lists,
@@ -4105,7 +4439,7 @@ component App:
                               text c.name font="-exact-footnote"
                                 color=(c.isActive ? "-exact-label" : "-exact-tertiary-label")
                       if !viewSame:
-                        if pending(view):
+                        if pending(viewNow):
                           column flex=1 justify-content="center" align-items="center":
                             progress aria-label="Loading" testId="events-loading"
                         else:
@@ -4342,12 +4676,12 @@ component App:
                     done=back,
                     addSub=openAddCalendar,
                     syncNow=syncNow,
-                    error=calendarSaveError,
-                    saving=(pending(calendarSaved))
+                    error="",
+                    saving=false
                   )
               if e.name == "eventDetail":
                 if eventsSame:
-                  for ev in detailEvents.filter(x => x.id == e.params.id) key=`${ev.id}-${ev.startTime}`:
+                  for ev in detailShown.filter(x => x.id == e.params.id) key=`${ev.id}-${ev.startTime}`:
                     column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll="event-edit" position="absolute" inset=0 display="flex" flex-direction="column":
                       EventEditor(
                         route=e.id,
@@ -4361,10 +4695,10 @@ component App:
                         save=saveEvent,
                         remove=askDeleteEvent,
                         cancel=back,
-                        error=eventSaveError,
-                        saving=(pending(eventSaved))
+                        error=eventFormError,
+                        saving=false
                       )
-                elif pending(view):
+                elif pending(viewNow):
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
                     column flex=1 justify-content="center" align-items="center":
                       progress aria-label="Loading" testId="event-loading"
@@ -4381,7 +4715,7 @@ component App:
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-event" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   EventEditor(
                     route=e.id,
-                    ev=blankEvent,
+                    ev=eventAgain,
                     creating=true,
                     initialDay=activeDay,
                     today=today,
@@ -4391,14 +4725,14 @@ component App:
                     save=saveEvent,
                     remove=askDeleteEvent,
                     cancel=back,
-                    error=eventError,
-                    saving=(pending(eventAdded))
+                    error=eventFormError,
+                    saving=false
                   )
               if e.name == "newTask":
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-task" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   TaskEditor(
                     route=e.id,
-                    task=blankTask,
+                    task=taskAgain,
                     creating=true,
                     listId=newTaskListId,
                     lists=lists.lists,
@@ -4419,8 +4753,8 @@ component App:
                     renameSubtask=renameSubtask,
                     removeSubtask=deleteSubtask,
                     addImage=addTaskImage,
-                    error=newTaskError,
-                    saving=(pending(newTaskAdded)),
+                    error="",
+                    saving=false,
                     offset=time.utcOffset,
                     today=today,
                     noteRows=[],
@@ -4502,8 +4836,8 @@ component App:
                   remove=askDeleteList,
                   share=openShareList,
                   cancel=closeSheet,
-                  error=listSaveError,
-                  saving=(pending(listSaved))
+                  error="",
+                  saving=false
                 )
             if sheet == "newList":
               EditListSheet(
@@ -4520,8 +4854,8 @@ component App:
                 remove=askDeleteList,
                 share=openShareList,
                 cancel=closeSheet,
-                error=listError,
-                saving=(pending(listAdded))
+                error="",
+                saving=false
               )
             if sheet == "newSection":
               NewSectionSheet(
@@ -4533,8 +4867,8 @@ component App:
                 probe=probeIcon,
                 save=createSectionNow,
                 cancel=closeSheet,
-                error=sectionError,
-                saving=(pending(sectionAdded))
+                error="",
+                saving=false
               )
             if sheet == "manageCalendars":
               ManageCalendars(
@@ -4553,8 +4887,8 @@ component App:
                 done=closeSheet,
                 addSub=openAddCalendar,
                 syncNow=syncNow,
-                error=calendarSaveError,
-                saving=(pending(calendarSaved))
+                error="",
+                saving=false
               )
             if sheet == "addCalendar":
               AddCalendar(
@@ -4573,7 +4907,7 @@ component App:
                 connectError=connectError
               )
             if sheet == "event":
-              for ev in detailEvents.filter(x => x.id == sheetArg) key=`${ev.id}-${ev.startTime}`:
+              for ev in detailShown.filter(x => x.id == sheetArg) key=`${ev.id}-${ev.startTime}`:
                 EventEditor(
                   route=0,
                   ev=ev,
@@ -4586,13 +4920,13 @@ component App:
                   save=saveEvent,
                   remove=askDeleteEvent,
                   cancel=closeSheet,
-                  error=eventSaveError,
-                  saving=(pending(eventSaved))
+                  error=eventFormError,
+                  saving=false
                 )
             if sheet == "newEvent":
               EventEditor(
                 route=0,
-                ev=blankEvent,
+                ev=eventAgain,
                 creating=true,
                 initialDay=activeDay,
                 today=today,
@@ -4602,13 +4936,13 @@ component App:
                 save=saveEvent,
                 remove=askDeleteEvent,
                 cancel=closeSheet,
-                error=eventError,
-                saving=(pending(eventAdded))
+                error=eventFormError,
+                saving=false
               )
             if sheet == "newTask":
               TaskEditor(
                 route=0,
-                task=blankTask,
+                task=taskAgain,
                 creating=true,
                 listId=newTaskListId,
                 lists=lists.lists,
@@ -4629,8 +4963,8 @@ component App:
                 renameSubtask=renameSubtask,
                 removeSubtask=deleteSubtask,
                 addImage=addTaskImage,
-                error=newTaskError,
-                saving=(pending(newTaskAdded)),
+                error="",
+                saving=false,
                 offset=time.utcOffset,
                 today=today,
                 noteRows=[],
@@ -7544,14 +7878,14 @@ component EventEditor:
   state url = ev.url
   state location = ev.location
   state allDay = ev.allDay
-  state startDay = creating ? (initialDay == today ? formatDate(nextHour(nowMs, offset), offset, "iso") : initialDay) : ev.startDay
-  state startTime = creating ? hhmm(nextHour(nowMs, offset), offset) : ev.startClock
-  state endDay = creating ? (initialDay == today ? formatDate(nextHour(nowMs, offset) + 3600000, offset, "iso") : initialDay) : ev.endDay
-  state endTime = creating ? hhmm(nextHour(nowMs, offset) + 3600000, offset) : ev.endClock
+  state startDay = creating && ev.startDay == "" ? (initialDay == today ? formatDate(nextHour(nowMs, offset), offset, "iso") : initialDay) : ev.startDay
+  state startTime = creating && ev.startDay == "" ? hhmm(nextHour(nowMs, offset), offset) : ev.startClock
+  state endDay = creating && ev.startDay == "" ? (initialDay == today ? formatDate(nextHour(nowMs, offset) + 3600000, offset, "iso") : initialDay) : ev.endDay
+  state endTime = creating && ev.startDay == "" ? hhmm(nextHour(nowMs, offset) + 3600000, offset) : ev.endClock
   state repeatSel = repeatOf(ev.recurrence)
   state alertSel = alertOf(ev.alertMinutes)
   state attendeesText = ev.attendees.join(", ")
-  state calSel = ""
+  state calSel = creating ? ev.calendarId : ""
   derive choices = calendars.filter(c => c.type != "tasks" && c.isActive && c.syncKind == "")
   derive readOnly = !creating && calOf(calendars, ev.calendarId).syncKind != ""
   derive firstChoice = match first(choices) { case some(c) => c.id, case none => "" }

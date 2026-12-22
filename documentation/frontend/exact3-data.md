@@ -27,9 +27,12 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - Drop: `FileDropArea`, a click-through view over the window that takes `.fileURL` only, so the page's own drags are untouched. `takeDrop` (contract) sends images to the open note or task, the rest to `importNotes`.
 
 ## Instant updates (`app.contract`, App)
-- `changes: Change[]` holds writes the server has not confirmed; `tasks`, `boardSubtasks`, `subtasks`, `recentTasks`, `lib` are the answers (`tasksNow`, `libNow`, …) with those applied (`tasksAfter`, `notesAfter`).
-- A write's action sends, then adds its `change(...)`. `changesLanded` empties the list 120ms after every write and re-read is done, so a refused write undoes itself.
-- A new write to tasks or notes: add its mutation to `writing`, and `refreshes` the `…Now` resources.
+- `changes: Change[]` holds writes the server has not confirmed. Resources are named `…Now` (`tasksNow`, `sectionsNow`, `listsNow`, `viewNow`, `recentEventsNow`, `calendarsNow`, `libNow`, …); the plain names (`tasks`, `sections`, `lists`, `view`, …) are those with `changes` applied (`tasksAfter`, `sectionsAfter`, `listsAfter`, `cellsAfter`, …).
+- A write's action sends, then adds its `change(...)`. Kinds that carry a whole row (`edit`, `section`, `list`, `event`, `calendar`, and `…-add`) put it in the matching one-item list. Rows are built in the contract (`taskFrom`, `eventFrom`, `dayMs`).
+- Added rows have the id `new:<n>` until the server answers: guard actions with `isNew(id)`.
+- `changesLanded` empties the list 120ms after every write and re-read is done, so a refused write undoes itself. Each mutation's `then` calls `refused(error)`, shown as the notice at the foot of the page (`template-notice`).
+- The task and event forms close as they send. `sent` (oldest first) matches answers to forms; a refused one moves to `again`, which refills the form when it is next opened (`taskAgain`, `eventAgain`, `detailShown`, `unsaved`).
+- A new write: `queue`, add its mutation to `writing`, `refreshes` the `…Now` resources, and end in a `then` that calls `refused`.
 
 ## Build and test (macOS)
 - `exact check macos app.contract`; `exact build macos --out <dir>`
@@ -39,6 +42,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 ## Critical Issues (macOS rules `exact check` does not catch or explain)
 - **`failure(x).code` = `error`, message `layout.fragmentation`:** a button's text sits in a clipped or positioned box; the answer that showed it is rejected whole. No `overflow="hidden"` or `position="absolute"` around text in a button.
 - **`style-binding.computed` without a line:** a grouped-list button with a changing `disabled` needs its own `color`.
+- An invalid colour (`"-exact-system-blue" + "1f"`) refuses the whole page (`CommitRefused`): add an alpha suffix to hex only (`tintOf`).
 - A closed `popover` in a flex row still takes room: keep menus in a `position="absolute"` 0x0 box.
 - A closed `dialog` with its own `display` takes room: put the flex box inside.
 - A route without `navigationBar="none"` loses its `header` from the page.
@@ -47,7 +51,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - `image` with `width` and `height` stretches a symbol to them: use `object-fit="none"` and `font-size` (`Chevron`, `SideIcon`).
 
 ## To Do
-- Instant updates for sections, lists, new subtasks and calendar events (they show after the server answers); say so when a change is undone
+- Instant updates for task comments, task folders, sharing and subscriptions (they show after the server answers)
 - `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for web, Android, Linux; CI and `.github/exact-ref`
 
 ## Related: [notes](pages/notes/rich-text.md), [exact-migration](../exact-migration.md)
