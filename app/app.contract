@@ -674,8 +674,6 @@ fn boardName(sections: Section[], noneName: string, col: string) -> string = col
 // The Done column is newest-finished first (by completedAt) and can be searched by title; the others keep their order.
 fn colTasks(all: Task[], col: string, doneId: string, q: string) -> Task[] = doneId != "" && col == doneId ? sortBy(all.filter(x => x.isDone && x.sectionId == col && (q.trim() == "" || x.title.toLowerCase().includes(q.trim().toLowerCase()))), x => x.completedAt, "desc") : boardTasks(all, col)
 fn boardTasks(all: Task[], col: string) -> Task[] = all.filter(x => !x.isDone && x.sectionId == (col == "none" ? "" : col))
-fn laneKey(listId: string) -> string = listId.startsWith("tasklist-") ? listId.slice(9) : listId.slice(11)
-fn boardSection(listId: string) -> string = laneKey(listId) == "none" ? "" : laneKey(listId)
 fn doneTasks(all: Task[], col: string) -> Task[] = all.filter(x => x.isDone && x.sectionId == (col == "none" ? "" : col))
 // List-view rows: 44px for a title alone, +18px per extra line (notes, meta);
 // an empty section keeps a 36px drop zone.
@@ -874,7 +872,6 @@ component App:
   // The list's sections shown as a short draggable list (reached from the list menu) until Done.
   state reorderingSections = false
   // The board column a card being dragged would land in (Exact reports it with reordertargetchange); "" when none.
-  state dropCol = ""
   // The column a card was just dropped into (changed column only): it keeps the highlight for a moment, so a drop into a collapsed column visibly lands.
   state droppedCol = ""
   action clearDropped:
@@ -1316,6 +1313,10 @@ component App:
   action follow(url: string):
     if wide && url.startsWith("/event/"):
       openSheet("event", url.slice(7))
+    elif url.startsWith("/task/"):
+      openTaskDetail(url.slice(6))
+    elif wide && url.startsWith("/note/"):
+      openSideNote(url.slice(6))
     else:
       nav = top(nav).name == "note" && url.startsWith("/note/") ? replace(nav, url) : top(nav).name == "taskList" && url.startsWith("/tasks/") ? replace(nav, url) : url.startsWith("/event/") ? open(nav, url) : go(nav, url)
   action pullNotes:
@@ -1811,16 +1812,26 @@ component App:
     send taskImageR = uploadTaskImage(taskId, name, path, mime)
   // Done is ordered by completion time, so a card dropped back inside Done has nowhere new to go: nothing is sent and
   // the host returns it to where it was (a placeTask would only write a sort order the column ignores).
-  action dropTask(key: string, before: string?, e: ReorderEvent):
-    if e.from != e.to:
-      droppedCol = laneKey(e.to)
-    if doneSectionId == "" || boardSection(e.from) != doneSectionId || boardSection(e.to) != doneSectionId:
-      send taskDropped = placeTask(openList, key, boardSection(e.to), orEmpty(before), doneSectionId == "" ? "" : boardSection(e.to) == doneSectionId ? "done" : "open")
-  action targetCol(col: string, on: bool):
-    if on:
-      dropCol = col
-    elif dropCol == col:
-      dropCol = ""
+  // Dragging a task: a card is a `draggable` link carrying its id, and cards, lists and collapsed columns take it (`dropAccept`).
+  // A reorder group would do this too, but macOS on Exact 3 reorders within one list only.
+  // `dropAt` is what the drag is over: a task (it lands before it) or "col:<section>" (it lands last there).
+  state dropAt = ""
+  action dragOver(at: string):
+    dropAt = at
+  action dragOut(at: string):
+    if dropAt == at:
+      dropAt = ""
+  action dragDone:
+    dropAt = ""
+  action dropTask(col: string, before: string, e: DragEvent):
+    let key = match e.items.at(0) { case some(x) => x.data, case none => "" }
+    let from = match first(tasks.tasks.filter(x => x.id == key)) { case some(x) => x.isDone && doneSectionId != "" ? doneSectionId : x.sectionId, case none => "?" }
+    let to = col == "none" ? "" : col
+    dropAt = ""
+    if from != "?" && key != before && (doneSectionId == "" || from != doneSectionId || to != doneSectionId):
+      if from != to:
+        droppedCol = col
+      send taskDropped = placeTask(openList, key, to, before, doneSectionId == "" ? "" : to == doneSectionId ? "done" : "open")
   action dropSection(key: string, before: string?):
     send sectionMoved = placeSection(openList, key, orEmpty(before))
   action openSectionOrder:
@@ -3473,13 +3484,9 @@ component App:
                         row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
                           for col in boardIds key=col:
                             if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
-                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropCol == col || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column" align-items="center" gap=4:
-                                // The whole collapsed column is a drop zone: an empty list in the board's group (no rows, so nothing is drawn) laid under the name and the plus.
-                                view position="absolute" top=0 left=0 width="100%" height="100%":
-                                  list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask listStyle="none" virtualized=true width="100%" height="100%" testId=`board-drop-${col}`:
-                                    for tk in colTasks(tasks.tasks, col, doneSectionId, "").filter(x => false) key=tk.id:
-                                      column width="100%":
-                                        text tk.title
+                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column" align-items="center" gap=4:
+                                // The whole collapsed column takes a card, under the name and the plus.
+                                view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
                                 button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
                                   if sectionOf(sections.sections, col).icon != "":
                                     LucideIcon(
@@ -3497,7 +3504,7 @@ component App:
                                 button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
                                   image "symbol:add" width=16 height=16
                             else:
-                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropCol == col || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column":
+                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column":
                                 row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
                                   button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex=1 min-width=0 text-align="start":
                                     row gap=6 align-items="center":
@@ -3528,12 +3535,14 @@ component App:
                                     box-sizing="border-box"
                                     appearance="none"
                                     outline="none"
-                                list id=`board-list-${col}` reorderGroup="board" reorderdrop=dropTask listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
+                                list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
                                   for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
-                                    column padding-bottom=6 width="100%" box-sizing="border-box":
+                                    column padding-bottom=4 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
+                                      // Where the card would land.
+                                      view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
                                       // The whole card is the grip and opens on a click, so nothing inside it but the checkboxes takes a press.
                                       if touch:
-                                        column role="button" reorderFor=`board-list-${col}` press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}`:
+                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}`:
                                           BoardCardBody(
                                             tk=tk,
                                             todayMs=todayMs,
@@ -3544,7 +3553,7 @@ component App:
                                             toggle=toggleTask
                                           )
                                       else:
-                                        column role="button" reorderFor=`board-list-${col}` press=openTaskDetail(tk.id) gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" width="100%" box-sizing="border-box" aria-label=`Hold and drag ${tk.title} to reorder` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
+                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
                                           BoardCardBody(
                                             tk=tk,
                                             todayMs=todayMs,
@@ -3607,18 +3616,20 @@ component App:
                                       color="-exact-system-red"
                                       testId="section-rename-error"
                                 if !folded(foldedCols, col):
-                                  list id=`tasklist-${col}` reorderGroup="tasks" reorderdrop=dropTask listStyle="none" virtualized=true height=rowsHeight(boardTasks(tasks.tasks, col)) width="100%":
+                                  list id=`tasklist-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true height=rowsHeight(boardTasks(tasks.tasks, col)) width="100%":
                                     for tk in boardTasks(tasks.tasks, col) key=tk.id:
-                                      column height=rowHeight(tk) box-sizing="border-box" width="100%" overflow="hidden":
+                                      column height=rowHeight(tk) box-sizing="border-box" width="100%" overflow="hidden" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
                                         if touch:
-                                          row reorderFor=`tasklist-${col}` gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}`:
+                                          row position="relative" gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" testId=`list-grip-${tk.id}`:
+                                            // Where the task would land.
+                                            view position="absolute" top=0 left=0 right=0 height=2 pointer-events="none" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
                                             input type="checkbox"
                                               checked=tk.isDone
                                               change=toggleTask(tk.id)
                                               aria-label=`Check off ${tk.title}`
                                               testId=`task-${tk.id}`
                                               outline="none"
-                                            view testId=`task-title-${tk.id}` flex=1 min-width=0:
+                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
                                               TaskLabel(
                                                 tk=tk,
                                                 todayMs=todayMs,
@@ -3629,14 +3640,16 @@ component App:
                                             button appearance="none" press=openTaskDetail(tk.id) aria-label=`Open ${tk.title}` testId=`task-open-${tk.id}` min-width=44 min-height=44 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                                               image "symbol:info"
                                         else:
-                                          row reorderFor=`tasklist-${col}` gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" aria-label=`Hold and drag ${tk.title} to reorder` testId=`list-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
+                                          row position="relative" gap=6 align-items="center" padding="4px 10px" height="100%" box-sizing="border-box" width="100%" testId=`list-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
+                                            // Where the task would land.
+                                            view position="absolute" top=0 left=0 right=0 height=2 pointer-events="none" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
                                             input type="checkbox"
                                               checked=tk.isDone
                                               change=toggleTask(tk.id)
                                               aria-label=`Check off ${tk.title}`
                                               testId=`task-${tk.id}`
                                               outline="none"
-                                            view testId=`task-title-${tk.id}` flex=1 min-width=0:
+                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
                                               TaskLabel(
                                                 tk=tk,
                                                 todayMs=todayMs,
@@ -8047,9 +8060,23 @@ component DesktopSidebar:
     noteToFolder: action
     touch: bool
   // Within one folder the notes keep the sort setting's order, so only a move to another folder is saved.
-  action dropNote(key: string, before: string?, e: ReorderEvent):
-    if e.from != e.to:
-      noteToFolder(key, e.to.replaceAll("side-notes:", ""))
+  // A note is dragged by its row, a link carrying its id, onto a folder's rows.
+  state noteOver = "?"
+  action noteOnto(f: string):
+    noteOver = f
+  action noteOff(f: string):
+    if noteOver == f:
+      noteOver = "?"
+  action noteDone:
+    noteOver = "?"
+  action dropNote(f: string, e: DragEvent):
+    noteOver = "?"
+    match e.items.at(0):
+      some(x):
+        if notes.filter(n => n.id == x.data && n.folder != f).length > 0:
+          noteToFolder(x.data, f)
+      none:
+        noteOver = "?"
   derive noteRows = notesOpen ? sideNoteRows(notes, noteFolders, openedRows, query, selected) : 0
   derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
@@ -8085,12 +8112,12 @@ component DesktopSidebar:
                     color="-exact-secondary-label"
                     padding="4px 8px"
                     testId="side-notes-empty"
-                // Each folder is a list in one reorder group, so a note drags between folders as a board card does between columns.
+                // Each folder takes a dragged note, as a board column takes a card.
                 for f in noteFolders key=f:
                   if sideNoteFolderShown(notes, noteFolders, openedRows, f):
                     // Keyed by its rows, so a folder is built afresh after a move: a kept list left a row undrawn.
                     for rows in [sideNoteKeys(notes, noteFolders, openedRows, query, selected, f).join(" ")] key=rows:
-                      list id=`side-notes:${f}` reorderGroup="side-notes" reorderdrop=dropNote listStyle="none" virtualized=true width="100%" flex-shrink=0 height=(sideNoteKeys(notes, noteFolders, openedRows, query, selected, f).length * 29) testId=`side-folder-list-${f}`:
+                      list id=`side-notes:${f}` dropAccept="x-exact/notient-note" drop=dropNote(f) dragenter=noteOnto(f) dragleave=noteOff(f) border-radius=6 background-color=(noteOver == f ? "light-dark(#dde4f0, #2e3441)" : "transparent") listStyle="none" virtualized=true width="100%" flex-shrink=0 height=(sideNoteKeys(notes, noteFolders, openedRows, query, selected, f).length * 29) testId=`side-folder-list-${f}`:
                         for k in sideNoteKeys(notes, noteFolders, openedRows, query, selected, f) key=k:
                           column height=29 width="100%":
                             if k.startsWith("h:"):
@@ -8108,7 +8135,7 @@ component DesktopSidebar:
                               for n in notes.filter(x => x.id == k) key=n.id:
                                 // The whole row is the grip and still opens on a click.
                                 if touch:
-                                  row role="button" reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
+                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote"
                                       font-weight=600
                                       line-clamp=1
@@ -8117,7 +8144,7 @@ component DesktopSidebar:
                                       min-width=0
                                       user-select="none"
                                 else:
-                                  row role="button" reorderFor=`side-notes:${f}` press=openNote(n.id) testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
+                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote"
                                       font-weight=600
                                       line-clamp=1

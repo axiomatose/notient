@@ -21,7 +21,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 ## Build and test (macOS)
 - `exact check macos app.contract`; `exact build macos --out <dir>`
 - Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
-- A copy built at another path is another app to the Keychain and blocks on its prompt.
+- `exact build` signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt. Re-sign with a certificate: `codesign --force --deep --sign <Apple Development id> --preserve-metadata=entitlements,flags <app>`.
 
 ## Critical Issues (macOS rules `exact check` does not catch or explain)
 - **`failure(x).code` = `error`, message `layout.fragmentation`:** a button's text sits in a clipped or positioned box; the answer that showed it is rejected whole. No `overflow="hidden"` or `position="absolute"` around text in a button.
@@ -29,6 +29,9 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - A closed `popover` in a flex row still takes room: keep menus in a `position="absolute"` 0x0 box.
 - A closed `dialog` with its own `display` takes room: put the flex box inside.
 - A route without `navigationBar="none"` loses its `header` from the page.
+
+- `reorderGroup` (dragging between lists) does nothing on macOS. Cards, task rows and sidebar notes are instead `link draggable=true dataTransfer=DataTransfer(type="x-exact/notient-…", data=<id>)`, dropped on elements with `dropAccept` + `drop`. `dropAt` marks where it lands. Section order still uses `reorderdrop` (one list).
+- Exact installs its own toolbar (Back button) when a page opens; `titlebar` in `Notient.swift` puts the empty one back.
 
 ## To Do
 - Optimistic updates (Exact 2 `overlay`): writes now show after the server answers

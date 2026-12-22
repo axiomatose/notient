@@ -31,6 +31,7 @@ final class NotientModule: ExactModule {
   private static var reading: [String: Task<HttpReply, Never>] = [:]
   private static var live: (server: String, ticket: String)?
   private static var liveTicks = 0.0
+  private static var toolbarWatch: NSKeyValueObservation?
 
   /// `status` is 0 when the server could not be reached; any answer it gave, errors included, comes back as it is.
   func request(context: CallContext, args: LocalNotient_RequestArgs) async throws -> HttpReply {
@@ -189,9 +190,18 @@ final class NotientModule: ExactModule {
           }
           guard let window = found else { return }
           window.titleVisibility = .hidden
-          if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "notient") }
+          // Exact puts up a toolbar with a Back button when a page opens and takes it down again after. The page has its own
+          // way back (the crumbs), and the window's buttons would jump, so the empty one goes straight back.
+          let bar = NSToolbar(identifier: "notient")
+          window.toolbar = bar
           window.toolbarStyle = .unified
           window.titlebarSeparatorStyle = .none
+          Self.toolbarWatch = window.observe(\.toolbar) { window, _ in
+            MainActor.assumeIsolated {
+              if window.toolbar !== bar { window.toolbar = bar }
+              if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+            }
+          }
           let report: @MainActor @Sendable () -> Void = {
             let zoom = window.standardWindowButton(.zoomButton)
             let full = window.styleMask.contains(.fullScreen)
