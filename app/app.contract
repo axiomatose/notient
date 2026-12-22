@@ -3,7 +3,7 @@
 // tab bar and a wide window's sidebar; a list whose rows push shows its detail
 // beside it when wide. Who is signed in is the bar button the menu opens.
 use EmptyState from "exact:content"
-use liveEvents, LiveEvent from "local/notient"
+use liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"
 
 routes nav:
   tab notes "/":
@@ -1091,6 +1091,8 @@ component App:
   derive selectedCell = match first(cells.filter(c => c.day == activeDay)) { case some(c) => c, case none => Cell(day="", label="", heading="", inPeriod=false, isToday=false, events=[]) }
   resource time = exactTime() as shape Time
   resource session = loadSession() as shape Session else empty()
+  // The room the window's own buttons take at the left of the page's title bar (macOS).
+  resource chrome = titlebar() as shape Titlebar else empty()
   resource lib = loadNotes() as shape Notes else empty()
   resource codeHl = highlightCode(hlBody) as shape CodeHighlights else empty()
   resource lists = loadLists() as shape TaskLists else empty()
@@ -2376,7 +2378,7 @@ component App:
             background-color="light-dark(#00000040, #00000099)"
         // The title bar: our own row under the window controls (display_override window-controls-overlay, wide routes say navigationBar="none").
         row position="absolute" top=0 left=0 right=0 height=44 z-index=10 align-items="center" box-sizing="border-box" border-bottom="1px solid light-dark(#e5e5ea, #2c2c2e)" pointer-events="none" testId="titlebar":
-          row width=(sideOpen ? "23rem" : "auto") height=44 flex-shrink=0 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left="calc(env(titlebar-area-x, 0px) + 8px)" padding-right=12 background-color=(sideOpen && !hasBackdrop ? "light-dark(#eef1f6, #1a1c21)" : "transparent") testId="titlebar-left":
+          row width=(sideOpen ? "23rem" : "auto") height=44 flex-shrink=0 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left=(chrome.left + 8) padding-right=12 background-color=(sideOpen && !hasBackdrop ? "light-dark(#eef1f6, #1a1c21)" : "transparent") testId="titlebar-left":
             button press=toggleSidebar appearance="none" pointer-events="auto" aria-label="Toggle the sidebar" testId="sidebar-toggle" width=28 height=28 display="flex" align-items="center" justify-content="center":
               LucideIcon(
                 paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M9 3v18"],

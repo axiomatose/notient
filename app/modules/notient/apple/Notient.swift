@@ -6,6 +6,9 @@
 import ExactAppModules
 import Foundation
 import Security
+#if os(macOS)
+  import AppKit
+#endif
 
 import struct ExactModules.CallContext
 import enum ExactModules.ModuleCallError
@@ -168,6 +171,48 @@ final class NotientModule: ExactModule {
         reader.cancel()
         socket.cancel(with: .goingAway, reason: nil)
       }
+    }
+  }
+
+  /// Where the page's own title bar may start, clear of the close, minimize and zoom buttons (0 in full screen, and on iOS).
+  /// Exact 3 leaves env(titlebar-area-x) empty on macOS and shows the window's title over the page. An empty unified toolbar
+  /// makes the bar 52pt tall, which centres the buttons on the page's bar.
+  func titlebar(context: CallContext) -> AsyncStream<Titlebar> {
+    AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+      #if os(macOS)
+        let watcher = Task { @MainActor [weak self] in
+          var found = self?.context.displayView?.window
+          while found == nil {
+            guard !Task.isCancelled else { return }
+            found = self?.context.displayView?.window ?? NSApp.windows.first { $0.standardWindowButton(.zoomButton) != nil }
+            if found == nil { try? await Task.sleep(for: .milliseconds(30)) }
+          }
+          guard let window = found else { return }
+          window.titleVisibility = .hidden
+          if window.toolbar == nil { window.toolbar = NSToolbar(identifier: "notient") }
+          window.toolbarStyle = .unified
+          window.titlebarSeparatorStyle = .none
+          let report: @MainActor @Sendable () -> Void = {
+            let zoom = window.standardWindowButton(.zoomButton)
+            let full = window.styleMask.contains(.fullScreen)
+            let edge = zoom.map { $0.convert($0.bounds, to: nil).maxX } ?? 0
+            continuation.yield(Titlebar(left: full ? 0 : Double(edge) + 4))
+          }
+          report()
+          try? await Task.sleep(for: .milliseconds(300))
+          report()
+          for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            Task { @MainActor in
+              for await _ in NotificationCenter.default.notifications(named: name, object: window).map({ _ in () }) {
+                report()
+              }
+            }
+          }
+        }
+        continuation.onTermination = { _ in watcher.cancel() }
+      #else
+        continuation.yield(Titlebar(left: 0))
+      #endif
     }
   }
 

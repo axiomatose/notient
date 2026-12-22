@@ -9,6 +9,10 @@ type LiveEvent = {
   text: string,
 }
 
+type Titlebar = {
+  left: number,
+}
+
 module:
   async request(server: string, method: string, path: string, body: string) -> HttpReply
   async settings() -> string
@@ -19,3 +23,4 @@ module:
   async loadCache(name: string) -> string
   async prepareLive(server: string, ticket: string) -> bool
   stream liveEvents: LiveEvent lossless(64)
+  stream titlebar: Titlebar latest-value

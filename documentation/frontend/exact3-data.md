@@ -14,6 +14,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
   - `saveCache(name, text)`, `loadCache(name)`: Application Support
   - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
+  - `titlebar: Titlebar {left}` (stream): room for the window buttons, 0 in full screen; also hides the window title and adds an empty unified toolbar so the buttons centre on the 44px page bar (Exact 3 reports no `env(titlebar-area-x)` on macOS). Needs a visible window: background runs report nothing
 - **Token:** never returned to `app.ts` (reads as `"kept"`); sent only to the server that issued it; redirects to another scheme, host or port are not followed.
 - **Why not declared `source` requests:** their server is fixed at build; Notient's is the person's choice.
 
