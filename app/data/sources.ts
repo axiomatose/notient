@@ -103,6 +103,13 @@ const folderOf = (parts: string[]): string => {
   return joined.length > 120 ? joined.slice(joined.length - 120).replace(/^[^/]*\//, '') : joined;
 };
 
+// Boards linked to a Forgejo repo.
+type RepoPerson = { login: string; name: string; avatarUrl: string; isBot: boolean; onBoard: boolean };
+const repoPeople = (v: unknown) =>
+  (Array.isArray(v) ? (v as RepoPerson[]) : []).map((p) => ({ login: p.login, name: p.name, photo: p.avatarUrl ?? '', isBot: p.isBot === true, onBoard: p.onBoard === true }));
+const repoPath = (name: string): string => name.split('/').map(encodeURIComponent).join('/');
+const chosenPeople = (people: string[], bots: string[]) => people.map((login) => ({ login, isBot: bots.includes(login) }));
+
 const boardOf = (store: Store, listId: string): Promise<Answered> => callWith(store, `/tasks/board?listId=${encodeURIComponent(listId)}`);
 
 const friendly = (code: string): string => {
@@ -624,6 +631,52 @@ export const sources: Sources = {
     const error = r.saved || r.status === 200 ? '' : r.status === 0 ? OFFLINE : r.status === -1 ? 'The file could not be saved there.' : r.status === 401 ? 'Sign in again.' : `The server answered ${r.status}.`;
     return { ok: r.saved, error, count: r.count, skipped: r.skipped };
   },
+  // `supported` is false on a server without Forgejo boards: the menu leaves them out.
+  loadForgejo: async (_args, store): Promise<Result<'loadForgejo'>> => {
+    const owner = who(store);
+    const r = owner === '' ? null : await callWith(store, '/forgejo/integrations');
+    if (!r?.ok) return { owner, supported: false, providers: [], accounts: [] };
+    const b = r.body as Partial<Result<'loadForgejo'>>;
+    return { owner, supported: true, providers: b.providers ?? [], accounts: b.accounts ?? [] };
+  },
+  loadForgejoLink: async ([listId], store): Promise<Result<'loadForgejoLink'>> => {
+    const none = { listId, linked: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '' };
+    if (listId === '') return none;
+    const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`);
+    const link = r.ok ? (r.body as { link: null | { baseUrl: string; owner: string; repo: string; url: string; syncedAt: number | null; error: string | null; canEdit: boolean; isOwner: boolean; webhook?: { url: string; secret: string } } }).link : null;
+    if (!link) return none;
+    return { listId, linked: true, baseUrl: link.baseUrl, name: `${link.owner}/${link.repo}`, url: link.url, synced: link.syncedAt ?? 0, error: link.error ?? '', canEdit: link.canEdit, isOwner: link.isOwner, hookUrl: link.webhook?.url ?? '', hookSecret: link.webhook?.secret ?? '' };
+  },
+  loadForgejoRepos: async ([accountId], store): Promise<Result<'loadForgejoRepos'>> => {
+    if (accountId === '') return { accountId, repos: [], error: '' };
+    const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos`);
+    if (!r.ok) return { accountId, repos: [], error: r.error };
+    const rows = (r.body as { repos?: { fullName: string; canWrite: boolean; openIssues: number }[] }).repos ?? [];
+    return { accountId, repos: rows.filter((x) => x.canWrite).map((x) => ({ name: x.fullName, open: x.openIssues })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())), error: '' };
+  },
+  loadForgejoRepo: async ([accountId, name], store): Promise<Result<'loadForgejoRepo'>> => {
+    if (accountId === '' || name === '') return { name, labels: [], people: [], error: '' };
+    const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos/${repoPath(name)}`);
+    if (!r.ok) return { name, labels: [], people: [], error: r.error };
+    const b = r.body as { labels?: { id: number; name: string; color: string; column: boolean }[]; people?: unknown };
+    return { name, labels: (b.labels ?? []).map((l) => ({ id: String(l.id), name: l.name, color: l.color, column: l.column })), people: repoPeople(b.people), error: '' };
+  },
+  loadForgejoPeople: async ([listId], store): Promise<Result<'loadForgejoPeople'>> => {
+    if (listId === '') return { listId, people: [], error: '' };
+    const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`);
+    return r.ok ? { listId, people: repoPeople((r.body as { people?: unknown }).people), error: '' } : { listId, people: [], error: r.error };
+  },
+  connectForgejo: async ([address, token], store) => reply(await callWith(store, '/forgejo/accounts', { method: 'POST', body: JSON.stringify({ baseUrl: address.trim(), token: token.trim() }) })),
+  disconnectForgejo: async ([accountId], store) => reply(await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' })),
+  linkForgejo: async ([listId, accountId, name, labelIds, people, bots], store) => {
+    const [owner = '', repo = ''] = name.split('/');
+    const r = await callWith(store, '/forgejo/links', { method: 'POST', body: JSON.stringify({ ...(listId === '' ? {} : { listId }), accountId, owner, repo, labelIds: labelIds.map(Number), people: chosenPeople(people, bots) }) });
+    return r.ok ? { ok: true, error: '', id: (r.body as { link: { listId: string } }).link.listId } : { ok: false, error: r.error, id: '' };
+  },
+  saveForgejoPeople: async ([listId, people, bots], store) =>
+    reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`, { method: 'PUT', body: JSON.stringify({ people: chosenPeople(people, bots) }) })),
+  syncForgejo: async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/sync`, { method: 'POST' })),
+  unlinkForgejo: async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`, { method: 'DELETE' })),
   loadLists: async (_args, store): Promise<Result<'loadLists'>> => {
     const owner = who(store);
     if (owner === '') return { owner, lists: [] };

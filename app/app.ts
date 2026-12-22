@@ -325,3 +325,37 @@ export function sortTasks(listId: string, spec: string): Promise<Result<'sortTas
 export function placeSection(listId: string, id: string, before: string): Promise<Result<'placeSection'>> {
   return run(sources.placeSection, [listId, id, before]);
 }
+// Boards linked to a Forgejo repo (documentation/backend/services/forgejo.md).
+export function loadForgejo(): Promise<Result<'loadForgejo'>> {
+  return run(sources.loadForgejo, []);
+}
+export function loadForgejoLink(listId: string): Promise<Result<'loadForgejoLink'>> {
+  return run(sources.loadForgejoLink, [listId]);
+}
+export function loadForgejoRepos(accountId: string): Promise<Result<'loadForgejoRepos'>> {
+  return run(sources.loadForgejoRepos, [accountId]);
+}
+export function loadForgejoRepo(accountId: string, name: string): Promise<Result<'loadForgejoRepo'>> {
+  return run(sources.loadForgejoRepo, [accountId, name]);
+}
+export function loadForgejoPeople(listId: string): Promise<Result<'loadForgejoPeople'>> {
+  return run(sources.loadForgejoPeople, [listId]);
+}
+export function connectForgejo(address: string, token: string): Promise<Result<'connectForgejo'>> {
+  return run(sources.connectForgejo, [address, token]);
+}
+export function disconnectForgejo(accountId: string): Promise<Result<'disconnectForgejo'>> {
+  return run(sources.disconnectForgejo, [accountId]);
+}
+export function linkForgejo(listId: string, accountId: string, name: string, labelIds: string[], people: string[], bots: string[]): Promise<Result<'linkForgejo'>> {
+  return run(sources.linkForgejo, [listId, accountId, name, labelIds, people, bots]);
+}
+export function saveForgejoPeople(listId: string, people: string[], bots: string[]): Promise<Result<'saveForgejoPeople'>> {
+  return run(sources.saveForgejoPeople, [listId, people, bots]);
+}
+export function syncForgejo(listId: string): Promise<Result<'syncForgejo'>> {
+  return run(sources.syncForgejo, [listId]);
+}
+export function unlinkForgejo(listId: string): Promise<Result<'unlinkForgejo'>> {
+  return run(sources.unlinkForgejo, [listId]);
+}

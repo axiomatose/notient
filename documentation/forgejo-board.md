@@ -1,6 +1,8 @@
 # Forgejo issues as a Notient board
 
-**Status:** ❌ Proposal, not built
+**Status:** ⏳ Built, not deployed. Server: branch `feat/forgejo-boards` (`documentation/backend/services/forgejo.md` there says how it works); app: Exact 3 Mac
+
+**Changed from this plan:** each person acts with their own token (no bot, no shared token); writes go to Forgejo before they are kept, so there is no outbox; comments, assignees and collaborators are in; polling is every minute, so the webhook is optional. One repo per board; issues without a column label go to Uncategorized.
 
 ## Goal
 

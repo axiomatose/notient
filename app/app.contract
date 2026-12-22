@@ -277,6 +277,81 @@ type ListMade = {
   id: string,
 }
 
+// Boards linked to a Forgejo repo (documentation/backend/services/forgejo.md).
+type ForgejoAccount = {
+  id: string,
+  provider: string,
+  baseUrl: string,
+  login: string,
+}
+
+// A service boards can be linked to; `available` false is one to come.
+type Provider = {
+  id: string,
+  name: string,
+  available: bool,
+}
+
+type Forgejo = {
+  owner: string,
+  supported: bool,
+  providers: Provider[],
+  accounts: ForgejoAccount[],
+}
+
+type ForgejoLink = {
+  listId: string,
+  linked: bool,
+  baseUrl: string,
+  name: string,
+  url: string,
+  synced: number,
+  error: string,
+  canEdit: bool,
+  isOwner: bool,
+  hookUrl: string,
+  hookSecret: string,
+}
+
+type RepoChoice = {
+  name: string,
+  open: number,
+}
+
+type ForgejoRepos = {
+  accountId: string,
+  repos: RepoChoice[],
+  error: string,
+}
+
+type ForgejoLabel = {
+  id: string,
+  name: string,
+  color: string,
+  column: bool,
+}
+
+type ForgejoPerson = {
+  login: string,
+  name: string,
+  photo: string,
+  isBot: bool,
+  onBoard: bool,
+}
+
+type ForgejoRepo = {
+  name: string,
+  labels: ForgejoLabel[],
+  people: ForgejoPerson[],
+  error: string,
+}
+
+type ForgejoPeople = {
+  listId: string,
+  people: ForgejoPerson[],
+  error: string,
+}
+
 type Members = {
   owner: string,
   listId: string,
@@ -682,6 +757,8 @@ fn iconPathsOf(name: string, fetched: IconPaths[]) -> string[] = name == "" ? []
 fn colorPalette() -> string[] = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#00C7BE", "#30B0C7", "#32ADE6", "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93", "#3A3A3C", "#7A8F3A"]
 // Text takes the label color until a color is set; a board column takes its color at 12% opacity.
 fn colorOr(c: string) -> string = c == "" ? "-exact-label" : c
+// "https://forge.example.com/x" as "forge.example.com/x".
+fn hostOf(url: string) -> string = url.replaceAll("https://", "").replaceAll("http://", "")
 fn dotOf(c: string) -> string = c == "" ? "-exact-system-blue" : c
 fn calOf(calendars: CalendarItem[], id: string) -> CalendarItem = match first(calendars.filter(c => c.id == id)) { case some(c) => c, case none => CalendarItem(id="", name="", color="", isActive=true, type="internal", syncKind="", syncError="") }
 fn calColor(calendars: CalendarItem[], id: string) -> string = dotOf(calOf(calendars, id).color)
@@ -971,6 +1048,7 @@ component App:
   state sheet = ""
   state sheetArg = ""
   state sheetBack = ""
+  state sheetBackArg = ""
   // An attached image shown at full size over everything (tap it again, tap outside, or Escape to close).
   state lightboxUrl = ""
   state lightboxSet = ""
@@ -1210,6 +1288,21 @@ component App:
   resource subtasksNow = loadSubtasks(openTask) as shape Subtasks else empty()
   resource taskFolders = loadTaskFolders() as shape TaskFolders else empty()
   resource listShares = loadListShares(shareListId) as shape ListShares else empty()
+  // Forgejo: what this server and person can do, the open board's repo, and what the setup sheet shows.
+  resource forgejo = loadForgejo() as shape Forgejo else empty()
+  resource forgejoLink = loadForgejoLink(forgejo.supported ? openList : "") as shape ForgejoLink else empty()
+  resource forgejoRepos = loadForgejoRepos(forgejoOpen && !boardLinked ? forgejoAccount.id : "") as shape ForgejoRepos else empty()
+  resource forgejoRepo = loadForgejoRepo(forgejoOpen && !boardLinked ? forgejoAccount.id : "", forgejoPick) as shape ForgejoRepo else empty()
+  resource forgejoPeople = loadForgejoPeople(forgejoOpen && boardLinked && forgejoLink.isOwner && forgejoLink.canEdit ? openList : "") as shape ForgejoPeople else empty()
+  state forgejoPick = ""
+  derive forgejoOpen = sheet == "forgejo"
+  derive onRepo = forgejoLink.linked && forgejoLink.listId == openList
+  derive boardLinked = onRepo && sheetArg != ""
+  state forgejoFrom = ""
+  derive forgejoAccounts = forgejo.accounts.filter(a => !boardLinked || a.baseUrl == forgejoLink.baseUrl)
+  derive forgejoAccount = match first(forgejoAccounts.filter(a => forgejoFrom == "" || a.id == forgejoFrom)) { case some(a) => a, case none => ForgejoAccount(id="", provider="", baseUrl="", login="") }
+  derive accountError = match forgejoConnected { case some(r) => r.error, case none => "" }
+  derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
   resource sharedLists = loadSharedLists() as shape SharedLists else empty()
   resource notifications = loadNotifications() as shape Notifications else empty()
   resource taskNotes = loadTaskNotes(openTask) as shape TaskNotes else empty()
@@ -1301,8 +1394,8 @@ component App:
   mutation personShared as shape Reply refreshes noteSharesRes
   mutation personUnshared as shape Reply refreshes noteSharesRes
   mutation taskSaved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterTaskSaved
-  mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow
-  mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow
+  mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteAdded
+  mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
   mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskDeleted
   mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionAdd
   mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow then saidSubtaskAdded
@@ -1315,6 +1408,11 @@ component App:
   mutation listDeleted as shape Reply queue refreshes listsNow, recentTasksNow then saidListDeleted
   mutation listSharedR as shape Reply refreshes listShares
   mutation listUnsharedR as shape Reply refreshes listShares
+  mutation forgejoConnected as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
+  mutation forgejoLinked as shape ListMade refreshes forgejoLink, listsNow, sectionsNow, tasksNow, members then afterForgejoLinked
+  mutation forgejoSynced as shape Reply refreshes forgejoLink, sectionsNow, tasksNow, members
+  mutation forgejoPeopleSaved as shape Reply refreshes members then afterForgejoSent
+  mutation forgejoUnlinked as shape Reply refreshes forgejoLink, members then afterForgejoSent
   mutation taskImageR as shape ImageReply refreshes attachments
   mutation listAdded as shape Reply queue refreshes listsNow then afterListAdd
   mutation templateSaved as shape Reply refreshes templates then afterTemplateSaved
@@ -1343,6 +1441,25 @@ component App:
   mutation calendarToggled as shape Reply queue refreshes calendarsNow then saidCalendarToggled
   mutation calendarSaved as shape Reply queue refreshes calendarsNow then afterCalendarSave
   mutation calendarDeleted as shape Reply queue refreshes calendarsNow, viewNow, recentEventsNow then afterCalendarDelete
+  // A comment the server refused is offered again under the thread.
+  state unsentNote = ""
+  state unsentTask = ""
+  action saidTaskNoteAdded:
+    match taskNoteAdded:
+      some(r):
+        if r.ok:
+          unsentNote = ""
+        else:
+          templateNotice = `Couldn’t add that note. (${r.error})`
+      none:
+        newCount = newCount
+  action saidTaskNoteRemoved:
+    match taskNoteRemoved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action saidTaskToggled:
     match taskToggled:
       some(r):
@@ -1642,7 +1759,17 @@ component App:
   action pickDarkBackdrop(v: string):
     pickedDarkBackdrop = v
     send backdropSaved = saveBackground("dark", v)
+  state settingsTab = "general"
+  action pickSettingsTab(t: string):
+    settingsTab = t
+  // From a board's repo sheet, which comes back when Settings closes.
+  action openIntegrations:
+    settingsTab = "integrations"
+    sheetBack = sheet
+    sheetBackArg = sheetArg
+    openSheet("settings", "")
   action openSettings:
+    settingsTab = "general"
     iconQuery = ""
     if wide:
       openSheet("settings", "")
@@ -1922,7 +2049,8 @@ component App:
     again = again.filter(c => !(sheet == "newTask" && c.kind == "add" || sheet == "newEvent" && c.kind == "event" && isNew(c.id) || sheet == "event" && c.id == sheetArg))
     sheet = sheetBack
     sheetBack = ""
-    sheetArg = ""
+    sheetArg = sheetBackArg
+    sheetBackArg = ""
   action openLightbox(url: string, set: string):
     lightboxUrl = url
     lightboxSet = set
@@ -1996,6 +2124,46 @@ component App:
     styleSectionNow(styleSection.icon, hex)
   action clearSectionStyle:
     styleSectionNow("", "")
+  action openForgejo:
+    forgejoPick = ""
+    forgejoFrom = ""
+    openSheet("forgejo", openList)
+  action openForgejoNew:
+    forgejoPick = ""
+    forgejoFrom = ""
+    openSheet("forgejo", "")
+  action pickForgejoAccount(id: string):
+    forgejoFrom = id
+    forgejoPick = ""
+  action pickRepo(name: string):
+    forgejoPick = name
+  action connectForgejoNow(address: string, token: string):
+    if address.trim() != "" && token.trim() != "" && !pending(forgejoConnected):
+      send forgejoConnected = connectForgejo(address, token)
+  action disconnectForgejoNow(id: string):
+    send forgejoConnected = disconnectForgejo(id)
+  action linkForgejoNow(labels: string[], people: string[], bots: string[]):
+    if forgejoPick != "" && !pending(forgejoLinked):
+      send forgejoLinked = linkForgejo(sheetArg, forgejoAccount.id, forgejoPick, labels, people, bots)
+  action syncForgejoNow:
+    if !pending(forgejoSynced):
+      send forgejoSynced = syncForgejo(openList)
+  action saveForgejoPeopleNow(people: string[], bots: string[]):
+    send forgejoPeopleSaved = saveForgejoPeople(openList, people, bots)
+  action unlinkForgejoNow:
+    send forgejoUnlinked = unlinkForgejo(openList)
+  action afterForgejoLinked:
+    match forgejoLinked:
+      some(r):
+        if r.ok && sheet == "forgejo":
+          closeSheet()
+        if r.ok && r.id != openList:
+          openSideList(r.id)
+      none:
+        newCount = newCount
+  action afterForgejoSent:
+    if forgejoError == "" && sheet == "forgejo":
+      closeSheet()
   action openShareList(id: string):
     nav = push(nav, path("shareList", id))
   action openNewSection:
@@ -2128,6 +2296,8 @@ component App:
   action postTaskNote(taskId: string, body: string):
     if body.trim() != "":
       send taskNoteAdded = addTaskNote(taskId, body.trim())
+      unsentNote = body.trim()
+      unsentTask = taskId
   action dropTaskNote(taskId: string, noteId: string):
     send taskNoteRemoved = removeTaskNote(taskId, noteId)
   action addTaskImage(taskId: string):
@@ -3738,6 +3908,8 @@ component App:
                       opacity=0
                       pointer-events="none"
                       outline="none"
+                    if onRepo && forgejoLink.error != "":
+                      text `Not in step with ${forgejoLink.name}: ${forgejoLink.error}` color="-exact-system-red" font="-exact-footnote" padding="4px 16px" testId="forgejo-notice"
                     if aiNotice != "":
                       text aiNotice color="-exact-system-red"
                         font="-exact-footnote"
@@ -3765,6 +3937,10 @@ component App:
                       button press=openShareList(e.params.id) popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-share":
                         image "symbol:sf/square.and.arrow.up"
                         text "Share"
+                      if wide && forgejo.supported:
+                        button press=openForgejo popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-forgejo":
+                          image "symbol:sf/arrow.triangle.2.circlepath"
+                          text (onRepo ? forgejoLink.name : "Link to a repo…")
                       button press=openEditList(e.params.id) popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-edit":
                         image "symbol:sf/pencil"
                         text "Edit"
@@ -3808,7 +3984,7 @@ component App:
                               text "Unassigned"
                             for m in memberList.slice(0, 8) key=m.id:
                               button press=ctxAssign(m.id) aria-checked=(ctxRow.assigneeId == m.id) popovertarget="task-menu" popovertargetaction="hide" testId=`ctx-assign-${m.id}`:
-                                text `Assign to ${m.name}`
+                                text (m.role == "bot" ? `Assign to ${m.name} (bot)` : `Assign to ${m.name}`)
                       hr
                       column role="group" aria-label="Move to section":
                         button press=toggleGroup("section") role="menuitem" aria-expanded=folded(openGroups, "section") aria-label="Move to section" testId="grp-section":
@@ -4164,6 +4340,7 @@ component App:
                             offset=time.utcOffset,
                             today=today,
                             noteRows=(taskNotes.taskId == tk.id ? taskNotes.notes : []),
+                            unsent=(unsentTask == tk.id && !pending(taskNoteAdded) ? unsentNote : ""),
                             me=session.email,
                             todayMs=todayMs,
                             fetched=fetchedIcons,
@@ -4191,6 +4368,8 @@ component App:
                   for l in lists.lists.filter(x => x.id == e.params.id) key=l.id:
                     column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="edit-list" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                       EditListSheet(
+                        fromRepo=openForgejoNew,
+                        repos=(wide && forgejo.supported),
                         route=e.id,
                         list=l,
                         creating=false,
@@ -4214,6 +4393,8 @@ component App:
               if e.name == "newList":
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="edit-list" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   EditListSheet(
+                    fromRepo=openForgejoNew,
+                    repos=(wide && forgejo.supported),
                     route=e.id,
                     list=blankList,
                     creating=true,
@@ -4276,6 +4457,7 @@ component App:
                         offset=time.utcOffset,
                         today=today,
                         noteRows=(taskNotes.taskId == tk.id ? taskNotes.notes : []),
+                        unsent=(unsentTask == tk.id && !pending(taskNoteAdded) ? unsentNote : ""),
                         me=session.email,
                         todayMs=todayMs,
                         fetched=fetchedIcons,
@@ -4623,6 +4805,13 @@ component App:
                     saveStyle=saveStyle,
                     pickPhoto=pickPhoto,
                     removePhoto=removePhoto,
+                    tab=settingsTab,
+                    setTab=pickSettingsTab,
+                    integrations=forgejo,
+                    connect=connectForgejoNow,
+                    disconnect=disconnectForgejoNow,
+                    linking=pending(forgejoConnected),
+                    linkError=accountError,
                     changePasswordNow=changePasswordNow,
                     nameError=nameError,
                     nameSaving=(pending(profileNamed)),
@@ -4757,7 +4946,7 @@ component App:
                     saving=false,
                     offset=time.utcOffset,
                     today=today,
-                    noteRows=[],
+                    noteRows=[], unsent="",
                     me=session.email,
                     todayMs=todayMs,
                     fetched=fetchedIcons,
@@ -4803,6 +4992,13 @@ component App:
                 saveStyle=saveStyle,
                 pickPhoto=pickPhoto,
                 removePhoto=removePhoto,
+                tab=settingsTab,
+                setTab=pickSettingsTab,
+                integrations=forgejo,
+                connect=connectForgejoNow,
+                disconnect=disconnectForgejoNow,
+                linking=pending(forgejoConnected),
+                linkError=accountError,
                 changePasswordNow=changePasswordNow,
                 nameError=nameError,
                 nameSaving=(pending(profileNamed)),
@@ -4823,6 +5019,8 @@ component App:
             if sheet == "editList":
               for l in lists.lists.filter(x => x.id == sheetArg) key=l.id:
                 EditListSheet(
+                  fromRepo=openForgejoNew,
+                  repos=(wide && forgejo.supported),
                   route=0,
                   list=l,
                   creating=false,
@@ -4841,6 +5039,8 @@ component App:
                 )
             if sheet == "newList":
               EditListSheet(
+                fromRepo=openForgejoNew,
+                repos=(wide && forgejo.supported),
                 route=0,
                 list=blankList,
                 creating=true,
@@ -4869,6 +5069,32 @@ component App:
                 cancel=closeSheet,
                 error="",
                 saving=false
+              )
+            if sheet == "forgejo":
+              ForgejoSheet(
+                link=forgejoLink,
+                linked=boardLinked,
+                fresh=(sheetArg == ""),
+                accounts=forgejoAccounts,
+                account=forgejoAccount,
+                pickAccount=pickForgejoAccount,
+                settings=openIntegrations,
+                repos=forgejoRepos,
+                loadingRepos=pending(forgejoRepos),
+                repo=forgejoRepo,
+                loadingRepo=pending(forgejoRepo),
+                people=(boardLinked ? forgejoPeople.people : forgejoRepo.people),
+                peopleError=forgejoPeople.error,
+                picked=forgejoPick,
+                pick=pickRepo,
+                make=linkForgejoNow,
+                sync=syncForgejoNow,
+                savePeople=saveForgejoPeopleNow,
+                unlink=unlinkForgejoNow,
+                copy=copyUrl,
+                close=closeSheet,
+                busy=(pending(forgejoLinked) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
+                error=forgejoError
               )
             if sheet == "manageCalendars":
               ManageCalendars(
@@ -4967,7 +5193,7 @@ component App:
                 saving=false,
                 offset=time.utcOffset,
                 today=today,
-                noteRows=[],
+                noteRows=[], unsent="",
                 me=session.email,
                 todayMs=todayMs,
                 fetched=fetchedIcons,
@@ -5285,6 +5511,8 @@ component EditListSheet:
     remove: action
     share: action
     cancel: action
+    fromRepo: action
+    repos: bool
     error: string
     saving: bool
     creating: bool
@@ -5319,6 +5547,10 @@ component EditListSheet:
         testId="edit-list-save"
         image "symbol:checkmark"
     list id="edit-list" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+      if creating && repos:
+        section:
+          button press=fromRepo testId="list-from-repo":
+            text "Make a board from a repo…"
       section:
         row:
           input value=name
@@ -5530,7 +5762,29 @@ component Settings:
     pwError: string
     pwDone: bool
     pwSaving: bool
+    tab: string
+    setTab: action
+    integrations: Forgejo
+    connect: action
+    disconnect: action
+    linking: bool
+    linkError: string
     done: action
+  // Each person connects their own account once, for all their boards: what they do in Notient is under their name there.
+  state address = ""
+  state token = ""
+  state adding = false
+  state had = 0
+  derive showForm = adding && integrations.accounts.length == had
+  derive cannotConnect = address.trim() == "" || token.trim() == "" || linking
+  action toggleAdding:
+    adding = !showForm
+    had = integrations.accounts.length
+    token = ""
+  action editAddress(v: string):
+    address = v
+  action editToken(v: string):
+    token = v
   state picking = false
   state nameDraft = shown
   state icon = avatarIcon
@@ -5572,120 +5826,155 @@ component Settings:
       button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="settings-done":
         text "Done"
     list id="settings" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
-      section:
-        row gap=14 align-items="center":
-          Avatar(
-            size=56,
-            name=shown,
-            icon=avatarIcon,
-            color=avatarColor,
-            photoUrl=avatarUrl,
-            fetched=fetched,
-            testId="settings-avatar-preview",
-            show=true
-          )
-          column flex=1 min-width=0 gap=0:
-            text shown font="-exact-headline" line-clamp=1
-            text email color="-exact-secondary-label"
+      if integrations.supported:
+        section:
+          row role="tablist" aria-label="Settings" gap=0:
+            for t in ["general", "integrations"] key=t:
+              button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
+                text (t == "general" ? "General" : "Integrations")
+      if tab == "integrations" && integrations.supported:
+        section:
+          text "Connect an account once, then link boards to its repos. What you do on them is done there as you." color="-exact-secondary-label" font="-exact-footnote"
+          for a in integrations.accounts key=a.id:
+            row gap=8 align-items="center" testId=`account-${a.login}`:
+              column flex=1 min-width=0:
+                text a.login line-clamp=1
+                text `${integrations.providers.filter(p => p.id == a.provider).map(p => p.name).join("")} at ${hostOf(a.baseUrl)}` color="-exact-secondary-label" font="-exact-footnote" line-clamp=1
+              button press=disconnect(a.id) disabled=linking buttonStyle="bordered" color=(linking ? "-exact-tertiary-label" : "-exact-system-red") aria-label=`Disconnect ${a.login}` testId=`disconnect-${a.login}`:
+                text "Disconnect"
+          for p in integrations.providers key=p.id:
+            if p.available:
+              button press=toggleAdding testId=`connect-${p.id}`:
+                text (showForm ? "Cancel" : `Connect ${p.name}…`)
+              if showForm:
+                row:
+                  input value=address input=editAddress type="url" placeholder="https://forgejo.example.com" aria-label="Forgejo address" autocapitalize="none" autocorrect="off" testId="forgejo-address" flex=1 min-width=0 appearance="none" outline="none"
+                row:
+                  input value=token input=editToken type="password" placeholder="Access token" aria-label="Access token" testId="forgejo-token" flex=1 min-width=0 appearance="none" outline="none"
+                text "In Forgejo: Settings, Applications, Generate new token. It needs read for user and repository, and write for issue." font="-exact-footnote" color="-exact-secondary-label"
+                button press=connect(address, token) disabled=cannotConnect color=(cannotConnect ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-connect":
+                  text (linking ? "Connecting…" : "Connect")
+            else:
+              row gap=8 align-items="center" testId=`later-${p.id}`:
+                text p.name flex=1 min-width=0 color="-exact-tertiary-label"
+                text "Coming later" color="-exact-tertiary-label" font="-exact-footnote"
+          if linkError != "" && !linking:
+            text linkError color="-exact-system-red" font="-exact-footnote" testId="connect-error"
+      else:
+        section:
+          row gap=14 align-items="center":
+            Avatar(
+              size=56,
+              name=shown,
+              icon=avatarIcon,
+              color=avatarColor,
+              photoUrl=avatarUrl,
+              fetched=fetched,
+              testId="settings-avatar-preview",
+              show=true
+            )
+            column flex=1 min-width=0 gap=0:
+              text shown font="-exact-headline" line-clamp=1
+              text email color="-exact-secondary-label"
+                font="-exact-footnote"
+                line-clamp=1
+                testId="settings-email"
+              ServerLine(host=serverHost, state=serverState)
+          button press=togglePicking testId="avatar-style":
+            text "Choose icon & color"
+          if picking:
+            IconColorPicker(
+              icon=icon,
+              color=color,
+              paths=iconPathsOf(icon, fetched),
+              query=query,
+              hits=hits,
+              queryEdit=queryEdit,
+              onIcon=pickIcon,
+              onColor=pickColor,
+              onNone=clearStyle
+            )
+          button press=pickPhoto testId="avatar-upload":
+            text "Upload photo"
+          button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
+            text "Remove photo"
+          button press=clearStyle testId="avatar-initials":
+            text "Use initials"
+          if photoError != "" && !photoSaving:
+            text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
+        section:
+          row gap=8 align-items="center":
+            input value=nameDraft
+              input=editName
+              placeholder="Display name"
+              aria-label="Display name"
+              enterkeyhint="done"
+              testId="settings-name"
+              flex=1
+              min-width=0
+              appearance="none"
+              outline="none"
+          if nameError != "" && !nameSaving:
+            text nameError color="-exact-system-red"
               font="-exact-footnote"
-              line-clamp=1
-              testId="settings-email"
-            ServerLine(host=serverHost, state=serverState)
-        button press=togglePicking testId="avatar-style":
-          text "Choose icon & color"
-        if picking:
-          IconColorPicker(
-            icon=icon,
-            color=color,
-            paths=iconPathsOf(icon, fetched),
-            query=query,
-            hits=hits,
-            queryEdit=queryEdit,
-            onIcon=pickIcon,
-            onColor=pickColor,
-            onNone=clearStyle
+              testId="settings-name-error"
+          button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
+            text "Save Name"
+        section:
+          text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
+          row role="radiogroup" aria-label="Appearance" gap=0:
+            for m in ["auto", "light", "dark"] key=m:
+              button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
+                text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
+        section:
+          text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
+          Swatches(
+            choices=["none", "arc-bands", "aurora", "cherry-petal", "coral-glow", "frost-mesh", "halftone-pop", "honey-ember", "ink-wash", "linen-weave", "mint-lagoon", "paper-fold", "rain-prism", "sand-drift", "soft-spotlight", "sunrise-horizon", "sunset-bloom", "terrazzo-fragment", "tropical-tide"],
+            chosen=lightBackdrop,
+            scheme="light",
+            pick=pickBackdrop
           )
-        button press=pickPhoto testId="avatar-upload":
-          text "Upload photo"
-        button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
-          text "Remove photo"
-        button press=clearStyle testId="avatar-initials":
-          text "Use initials"
-        if photoError != "" && !photoSaving:
-          text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
-      section:
-        row gap=8 align-items="center":
-          input value=nameDraft
-            input=editName
-            placeholder="Display name"
-            aria-label="Display name"
-            enterkeyhint="done"
-            testId="settings-name"
-            flex=1
-            min-width=0
+        section:
+          text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
+          Swatches(
+            choices=["none", "dark-arc-bands", "dark-aurora", "dark-carbon-spotlight", "dark-ember", "dark-ink-field", "dark-midnight-mesh", "dark-rose-noir", "dark-teal-depth"],
+            chosen=darkBackdrop,
+            scheme="dark",
+            pick=pickDarkBackdrop
+          )
+        section:
+          input type="password"
+            value=pwCurrent
+            input=editCurrent
+            placeholder="Current password"
+            aria-label="Current password"
+            testId="pw-current"
             appearance="none"
             outline="none"
-        if nameError != "" && !nameSaving:
-          text nameError color="-exact-system-red"
-            font="-exact-footnote"
-            testId="settings-name-error"
-        button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
-          text "Save Name"
-      section:
-        text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
-        row role="radiogroup" aria-label="Appearance" gap=0:
-          for m in ["auto", "light", "dark"] key=m:
-            button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #3a3a3c)" : "transparent"):
-              text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
-      section:
-        text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
-        Swatches(
-          choices=["none", "arc-bands", "aurora", "cherry-petal", "coral-glow", "frost-mesh", "halftone-pop", "honey-ember", "ink-wash", "linen-weave", "mint-lagoon", "paper-fold", "rain-prism", "sand-drift", "soft-spotlight", "sunrise-horizon", "sunset-bloom", "terrazzo-fragment", "tropical-tide"],
-          chosen=lightBackdrop,
-          scheme="light",
-          pick=pickBackdrop
-        )
-      section:
-        text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
-        Swatches(
-          choices=["none", "dark-arc-bands", "dark-aurora", "dark-carbon-spotlight", "dark-ember", "dark-ink-field", "dark-midnight-mesh", "dark-rose-noir", "dark-teal-depth"],
-          chosen=darkBackdrop,
-          scheme="dark",
-          pick=pickDarkBackdrop
-        )
-      section:
-        input type="password"
-          value=pwCurrent
-          input=editCurrent
-          placeholder="Current password"
-          aria-label="Current password"
-          testId="pw-current"
-          appearance="none"
-          outline="none"
-        input type="password"
-          value=pwNew
-          input=editNew
-          placeholder="New password (8+ characters)"
-          aria-label="New password"
-          testId="pw-new"
-          appearance="none"
-          outline="none"
-        input type="password"
-          value=pwConfirm
-          input=editConfirm
-          placeholder="Confirm new password"
-          aria-label="Confirm new password"
-          testId="pw-confirm"
-          appearance="none"
-          outline="none"
-        if pwError != "" && !pwSaving:
-          text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
-        if pwDone && !pwSaving:
-          text "Password changed" color="-exact-secondary-label"
-            font="-exact-footnote"
-            testId="pw-done"
-        button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
-          text "Change Password"
+          input type="password"
+            value=pwNew
+            input=editNew
+            placeholder="New password (8+ characters)"
+            aria-label="New password"
+            testId="pw-new"
+            appearance="none"
+            outline="none"
+          input type="password"
+            value=pwConfirm
+            input=editConfirm
+            placeholder="Confirm new password"
+            aria-label="Confirm new password"
+            testId="pw-confirm"
+            appearance="none"
+            outline="none"
+          if pwError != "" && !pwSaving:
+            text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
+          if pwDone && !pwSaving:
+            text "Password changed" color="-exact-secondary-label"
+              font="-exact-footnote"
+              testId="pw-done"
+          button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
+            text "Change Password"
 
 // A sidebar section's symbol at its own size, centred, so the wide list and the tall page weigh the same.
 component SideIcon:
@@ -5792,12 +6081,16 @@ component Assignee:
   props:
     name: string
     color: string
+    photo: string
     size: number
   view:
-    view width=size height=size border-radius="50%" flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color=(color == "" ? "AccentColor" : color) aria-label=`Assigned to ${name}` testId="assignee-mark":
-      text (name.trim() == "" ? "?" : name.trim().slice(0, 1).toUpperCase()) color=(color == "" ? "AccentColorText" : "#ffffff")
-        font-size=size * 0.6
-        font-weight=600
+    if photo != "":
+      image photo width=size height=size border-radius="50%" flex-shrink=0 object-fit="cover" aria-label=`Assigned to ${name}` testId="assignee-mark"
+    else:
+      view width=size height=size border-radius="50%" flex-shrink=0 display="flex" align-items="center" justify-content="center" background-color=(color == "" ? "AccentColor" : color) aria-label=`Assigned to ${name}` testId="assignee-mark":
+        text (name.trim() == "" ? "?" : name.trim().slice(0, 1).toUpperCase()) color=(color == "" ? "AccentColorText" : "#ffffff")
+          font-size=size * 0.6
+          font-weight=600
 
 // A row of templates (the built-ins, then the person's own, which have a delete): a card starts a new note or list from one.
 component TemplateRow:
@@ -5836,11 +6129,12 @@ component TaskLabel:
     members: Member[]
   view:
     column gap=2 flex=1 min-width=0:
-      row gap=4 align-items="baseline":
-        if tk.assigneeId != "":
+      row gap=4 align-items="center":
+        if tk.assigneeId != "" && memberOf(members, tk.assigneeId).id != "":
           Assignee(
             name=memberOf(members, tk.assigneeId).name,
             color=memberOf(members, tk.assigneeId).color,
+            photo=memberOf(members, tk.assigneeId).photo,
             size=18
           )
         text tk.title font-weight=600 flex=1 min-width=0 line-clamp=1
@@ -5908,6 +6202,7 @@ component TaskEditor:
     offset: number
     today: string
     noteRows: TaskNote[]
+    unsent: string
     me: string
     todayMs: number
     fetched: IconPaths[]
@@ -6224,6 +6519,11 @@ component TaskEditor:
                     if n.name == "" || n.email == me:
                       button press=dropNote(task.id, n.id) appearance="none" aria-label="Delete note" testId=`task-note-delete-${n.id}`:
                         image "symbol:delete"
+                if unsent != "":
+                  row gap=8 align-items="center" testId="task-note-unsent":
+                    text `Not sent: ${unsent}` color="-exact-system-red" font="-exact-footnote" flex=1 min-width=0 overflow-wrap="anywhere"
+                    button press=postNote(task.id, unsent) testId="task-note-resend":
+                      text "Try Again"
                 row role="button" aria-label="Add a comment" press=focusNoteDraft gap=8 align-items="flex-end" width="100%" min-width=0:
                   textarea id="task-note-draft"
                     value=noteDraft
@@ -6357,7 +6657,7 @@ component TaskEditor:
                   select value=task.assigneeId change=assign(task.id) aria-label="Assigned to" testId="task-assignee" flex=1 min-width=0:
                     option "Nobody" value=""
                     for m in members key=m.id:
-                      option m.name value=m.id
+                      option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
               row gap=8 align-items="center":
                 text "List" flex=1 min-width=0
                 select value=listSel change=pickList aria-label="List" testId="task-list" flex=1 min-width=0:
@@ -6415,7 +6715,7 @@ component TaskEditor:
                         select value=s.assigneeId change=assign(s.id) aria-label=`Assign ${s.title}` testId=`subtask-assignee-${s.id}` flex-shrink=0 max-width="7rem":
                           option "Nobody" value=""
                           for m in members key=m.id:
-                            option m.name value=m.id
+                            option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
                       button press=removeSubtask(s.id) aria-label=`Delete ${s.title}` testId=`subtask-delete-${s.id}`:
                         image "symbol:delete"
                   if doneSubtasks.length > 0:
@@ -7687,6 +7987,130 @@ component ManageCalendars:
 // hour on the day the calendar opened on, and lasts an hour.
 // Add a subscription: a web calendar link (iCloud public calendar, Google's secret iCal address, Outlook, any .ics)
 // or a CalDAV account (iCloud, Fastmail, Nextcloud, ...): sign in, find its calendars, pick which to add.
+// A board's repo: choose it with its columns and people, for this board or a new one, and then keep it in step. Accounts are
+// connected in Settings (Integrations).
+component ForgejoSheet:
+  props:
+    link: ForgejoLink
+    linked: bool
+    fresh: bool
+    accounts: ForgejoAccount[]
+    account: ForgejoAccount
+    pickAccount: action
+    settings: action
+    repos: ForgejoRepos
+    loadingRepos: bool
+    repo: ForgejoRepo
+    loadingRepo: bool
+    people: ForgejoPerson[]
+    peopleError: string
+    picked: string
+    pick: action
+    make: action
+    sync: action
+    savePeople: action
+    unlink: action
+    copy: action
+    close: action
+    busy: bool
+    error: string
+  // What the person switched from what it was, by name: the lists arrive after the sheet opens.
+  state flips: string[] = []
+  derive columns = repo.labels.filter(l => l.column != flips.includes(`label:${l.id}`))
+  derive chosen = people.filter(p => (linked ? p.onBoard : true) != flips.includes(`on:${p.login}`))
+  derive bots = chosen.filter(p => p.isBot != flips.includes(`bot:${p.login}`))
+  action flip(key: string, checked: bool):
+    flips = flips.includes(key) ? flips.filter(x => x != key) : flips.concat([key])
+  action choose(v: string):
+    flips = []
+    pick(v)
+  view:
+    header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
+      button press=close aria-label="Close" testId="forgejo-close":
+        image "symbol:close"
+      text (linked ? link.name : fresh ? "New Board from a Repo" : "Link to a Repo") role="heading"
+      view width=40
+    list id="forgejo" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+      if account.id == "":
+        section:
+          text (linked ? `This board is ${link.name} in Forgejo. Connect your own account there to change it.` : "Connect your Forgejo account first. It is used for all your boards.") color="-exact-secondary-label" font="-exact-footnote"
+          button press=settings testId="forgejo-settings":
+            text "Open Settings"
+      elif !linked:
+        section:
+          if accounts.length > 1:
+            row gap=8 align-items="center":
+              text "Account" flex=1 min-width=0
+              select value=account.id change=pickAccount aria-label="Account" testId="forgejo-account" flex=2 min-width=0:
+                for a in accounts key=a.id:
+                  option `${a.login} at ${hostOf(a.baseUrl)}` value=a.id
+          row gap=8 align-items="center":
+            text "Repo" flex=1 min-width=0
+            select value=picked change=choose aria-label="Repo" testId="forgejo-repo" flex=2 min-width=0:
+              option (loadingRepos ? "Loading…" : "Choose a repo") value=""
+              for r in repos.repos key=r.name:
+                option (r.open == 0 ? r.name : `${r.name} (${r.open} open)`) value=r.name
+          if repos.error != "":
+            text repos.error color="-exact-system-red" font="-exact-footnote"
+          if repo.error != "" && picked != "":
+            text repo.error color="-exact-system-red" font="-exact-footnote"
+        if picked != "" && loadingRepo:
+          section:
+            row:
+              progress aria-label="Loading" testId="forgejo-loading"
+        if picked != "" && repo.name == picked && repo.labels.length > 0:
+          section:
+            text "A column for each of these labels" color="-exact-secondary-label" font="-exact-footnote"
+            for l in repo.labels key=l.id:
+              row gap=10 align-items="center":
+                view width=12 height=12 border-radius=6 flex-shrink=0 background-color=dotOf(l.color)
+                text l.name flex=1 min-width=0
+                input type="checkbox" checked=(l.column != flips.includes(`label:${l.id}`)) change=flip(`label:${l.id}`) aria-label=`Column for ${l.name}` testId=`forgejo-label-${l.name}` outline="none"
+            text "Issues without one go to Uncategorized, and closed ones to Done." color="-exact-secondary-label" font="-exact-footnote"
+      else:
+        section:
+          row gap=8:
+            text (link.synced == 0 ? "Bringing the issues in…" : "Notient checks for changes every minute.") flex=1 min-width=0 color="-exact-secondary-label" font="-exact-footnote"
+          if link.error != "":
+            text link.error color="-exact-system-red" font="-exact-footnote" testId="forgejo-link-error"
+          button press=sync disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-sync":
+            text (busy ? "Working…" : "Sync Now")
+          link href=`${link.url}/issues` testId="forgejo-open":
+            text "Open in Forgejo"
+      if account.id != "" && (linked ? link.isOwner : picked != "" && repo.name == picked) && people.length > 0:
+        section:
+          text "People to assign. Bots can be given issues, but get no notifications." color="-exact-secondary-label" font="-exact-footnote"
+          for p in people key=p.login:
+            row gap=10 align-items="center":
+              input type="checkbox" checked=((linked ? p.onBoard : true) != flips.includes(`on:${p.login}`)) change=flip(`on:${p.login}`) aria-label=`${p.name} can be assigned` testId=`forgejo-on-${p.login}` outline="none"
+              text p.name flex=1 min-width=0 line-clamp=1
+              text "Bot" color="-exact-secondary-label" font="-exact-footnote"
+              input type="checkbox" checked=(p.isBot != flips.includes(`bot:${p.login}`)) change=flip(`bot:${p.login}`) aria-label=`${p.name} is a bot` testId=`forgejo-bot-${p.login}` outline="none"
+          if linked:
+            button press=savePeople(chosen.map(p => p.login), bots.map(p => p.login)) color="AccentColor" testId="forgejo-save-people":
+              text "Save People"
+      if linked && peopleError != "":
+        section:
+          text peopleError color="-exact-system-red" font="-exact-footnote"
+      if error != "" && !busy:
+        section:
+          text error color="-exact-system-red" testId="forgejo-error"
+      if account.id != "" && !linked && picked != "" && repo.name == picked:
+        section:
+          button press=make(columns.map(l => l.id), chosen.map(p => p.login), bots.map(p => p.login)) disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-link":
+            text (busy ? "Linking…" : fresh ? "Create Board" : `Link to ${picked}`)
+      if linked && link.hookUrl != "":
+        section:
+          text "Optional: a webhook makes changes show at once. In the repo’s Settings, Webhooks, add a Forgejo one for issue events with this address and secret." color="-exact-secondary-label" font="-exact-footnote"
+          button press=copy(link.hookUrl) testId="forgejo-copy-hook":
+            text "Copy Address"
+          button press=copy(link.hookSecret) testId="forgejo-copy-secret":
+            text "Copy Secret"
+      if linked && link.isOwner && account.id != "":
+        section:
+          button press=unlink disabled=busy color=(busy ? "-exact-tertiary-label" : "-exact-system-red") testId="forgejo-unlink":
+            text "Unlink Board (the cards stay)"
+
 component AddCalendar:
   props:
     route: number

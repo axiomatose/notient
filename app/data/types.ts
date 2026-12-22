@@ -4,7 +4,20 @@
  */
 import type { Store } from './platform';
 
+type ForgejoPerson = { login: string; name: string; photo: string; isBot: boolean; onBoard: boolean };
+
 export type SourceMap = {
+  loadForgejo: { args: []; result: { owner: string; supported: boolean; providers: { id: string; name: string; available: boolean }[]; accounts: { id: string; provider: string; baseUrl: string; login: string }[] } };
+  loadForgejoLink: { args: [string]; result: { listId: string; linked: boolean; baseUrl: string; name: string; url: string; synced: number; error: string; canEdit: boolean; isOwner: boolean; hookUrl: string; hookSecret: string } };
+  loadForgejoRepos: { args: [string]; result: { accountId: string; repos: { name: string; open: number }[]; error: string } };
+  loadForgejoRepo: { args: [string, string]; result: { name: string; labels: { id: string; name: string; color: string; column: boolean }[]; people: ForgejoPerson[]; error: string } };
+  loadForgejoPeople: { args: [string]; result: { listId: string; people: ForgejoPerson[]; error: string } };
+  connectForgejo: { args: [string, string]; result: { ok: boolean; error: string } };
+  disconnectForgejo: { args: [string]; result: { ok: boolean; error: string } };
+  linkForgejo: { args: [string, string, string, string[], string[], string[]]; result: { ok: boolean; error: string; id: string } };
+  saveForgejoPeople: { args: [string, string[], string[]]; result: { ok: boolean; error: string } };
+  syncForgejo: { args: [string]; result: { ok: boolean; error: string } };
+  unlinkForgejo: { args: [string]; result: { ok: boolean; error: string } };
   loadSession: { args: []; result: { signedIn: boolean; name: string; email: string } };
   signIn: { args: [string, string]; result: { ok: boolean; error: string } };
   register: { args: [string, string, string]; result: { ok: boolean; error: string } };
