@@ -33,6 +33,8 @@ import { createNoteFoldersRouter } from "./routes/noteFolders.js";
 import { createSearchRouter } from "./routes/search.js";
 import { createCalendarsRouter } from "./routes/calendars.js";
 import { createNotificationsRouter } from "./routes/notifications.js";
+import { createForgejoRouter, createForgejoWebhookRouter } from "./routes/forgejo.js";
+import { createForgejoSync } from "./lib/forgejoSync.js";
 import { createSharesRouter } from "./routes/shares.js";
 import { createNotificationService } from "./services/notificationService.js";
 import { startScheduler } from "./scheduler.js";
@@ -164,10 +166,14 @@ export async function buildApp({ config, db }) {
 
   app.use(cors(corsConfig));
 
+  const storage = createFileStorage(config);
+  const liveHub = createLiveHub({ repos, logger: app.locals.logger });
+  const forgejo = createForgejoSync({ repos, storage, liveHub, logger: app.locals.logger });
+  app.locals.forgejo = forgejo;
+  app.use("/forgejo/webhook", apiLimiter(config), createForgejoWebhookRouter({ repos, forgejo }));
+
   app.use(express.json({ limit: "3mb" }));
   app.use(express.urlencoded({ extended: false }));
-
-  const storage = createFileStorage(config);
 
   // Serve uploaded images. Keys are unique per upload, so responses are
   // immutable; the unguessable key is the access control (see
@@ -200,7 +206,6 @@ export async function buildApp({ config, db }) {
   });
 
   // Live changes: after a write to a watched path, everyone who can see the list hears of it over a WebSocket.
-  const liveHub = createLiveHub({ repos, logger: app.locals.logger });
   app.locals.liveHub = liveHub;
   app.use(liveHub.middleware);
   app.post("/live/ticket", requireAuth, (req, res) => {
@@ -253,6 +258,7 @@ export async function buildApp({ config, db }) {
       requireAuth,
       liveHub,
       notificationService,
+      forgejo,
     }),
   );
   app.use(
@@ -282,7 +288,7 @@ export async function buildApp({ config, db }) {
 
 
   // Start background scheduler
-  startScheduler({ repos, notificationService });
+  startScheduler({ repos, notificationService, forgejo });
 
   app.use(
     "/push",
@@ -323,6 +329,7 @@ export async function buildApp({ config, db }) {
       notificationService,
     }),
   );
+  app.use("/forgejo", createForgejoRouter({ repos, requireAuth, forgejo, config }));
   app.use("/templates", createTemplatesRouter({ repos, requireAuth }));
   app.use("/note-folders", createNoteFoldersRouter({ repos, requireAuth }));
   app.use("/search", createSearchRouter({ repos, requireAuth }));

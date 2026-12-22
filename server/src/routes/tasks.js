@@ -76,13 +76,13 @@ const updateSchema = z
     },
   );
 
-export function createTasksRouter({ repos, requireAuth, liveHub = null, notificationService = null }) {
+export function createTasksRouter({ repos, requireAuth, liveHub = null, notificationService = null, forgejo = null }) {
   const router = Router();
   const access = createListAccess(repos);
 
   // Tell someone they were given a task: a notification row (the bell lists it) and a live nudge to refresh it.
   function notifyAssignee(task, actorId) {
-    if (!task?.assigneeId || task.assigneeId === actorId) return;
+    if (!task?.assigneeId || task.assigneeId === actorId || repos.forgejo.isStandIn(task.assigneeId)) return;
     const actor = repos.users.getProfile(actorId);
     const list = repos.taskLists.findByIdOnly(task.listId);
     const now = Date.now();
@@ -199,6 +199,14 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         version: 1,
       };
 
+      // On a board linked to a repo the card is an issue first (forgejoSync), and only then a task here.
+      const linked = await forgejo?.create({ listId: input.listId, data, notes: firstNote, userId: req.auth.userId });
+      if (linked) {
+        notifyAssignee(linked, req.auth.userId);
+        res.status(201).json({ task: linked });
+        return;
+      }
+
       const task = repos.tasks.create({
         userId,
         deviceId,
@@ -236,11 +244,15 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     }
   });
 
-  router.post("/:id/notes", (req, res, next) => {
+  router.post("/:id/notes", async (req, res, next) => {
     try {
       const { body } = z.object({ body: z.string().trim().min(1).max(20000) }).parse(req.body ?? {});
       noteAccess(req.params.id, req.auth.userId, true);
-      const note = repos.taskNotes.create({ taskId: req.params.id, userId: req.auth.userId, body });
+      const externalId = (await forgejo?.comment(req.params.id, body, req.auth.userId)) ?? null;
+      // The comment may have been read back already, by a sync that ran meanwhile.
+      const note =
+        (externalId && repos.taskNotes.list(req.params.id).find((n) => n.externalId === externalId)) ||
+        repos.taskNotes.create({ taskId: req.params.id, userId: req.auth.userId, body, externalId });
       res.status(201).json({ note });
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -251,7 +263,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     }
   });
 
-  router.delete("/:id/notes/:noteId", (req, res, next) => {
+  router.delete("/:id/notes/:noteId", async (req, res, next) => {
     try {
       const ownerId = noteAccess(req.params.id, req.auth.userId, true);
       const note = repos.taskNotes.find(req.params.noteId);
@@ -259,6 +271,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       if (note.userId !== req.auth.userId && ownerId !== req.auth.userId) {
         throw new HttpError(403, "Only the author can remove this note", "access_denied");
       }
+      await forgejo?.removeComment(req.params.id, note, req.auth.userId);
       repos.taskNotes.remove(note.id);
       res.json({ ok: true });
     } catch (error) {
@@ -301,13 +314,20 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         }
       }
 
-      const previousAssignee = repos.tasks.findAnyById(req.params.id)?.assigneeId ?? null;
-      const task = repos.tasks.update({
+      const before = repos.tasks.findAnyById(req.params.id);
+      const previousAssignee = before?.assigneeId ?? null;
+      // An issue's card changes in its repo first; a refusal there ends the request with nothing changed here.
+      const settle = before && before.userId === userId ? await forgejo?.push(before, data, req.auth.userId) : null;
+      let task = repos.tasks.update({
         userId,
         id: req.params.id,
         deviceId,
         data,
       });
+      if (task && settle) {
+        await settle();
+        task = repos.tasks.findById({ userId, id: task.id });
+      }
       if (task && task.assigneeId !== previousAssignee) notifyAssignee(task, req.auth.userId);
 
       if (!task) {

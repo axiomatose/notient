@@ -1,0 +1,301 @@
+/**
+ * Boards linked to a Forgejo repo. Runs against a stand-in for its API, or a real server:
+ * FORGEJO_TEST_URL, with tokens FORGEJO_TEST_MIKE, FORGEJO_TEST_DANA and FORGEJO_TEST_ADMIN (mike's, all scopes),
+ * and users mike, dana and helper-bot.
+ */
+import { createHmac } from "node:crypto";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import request from "supertest";
+import { nanoid } from "nanoid";
+import { createTestContext } from "./helpers/testUtils.js";
+import { startFakeForgejo } from "./helpers/fakeForgejo.js";
+
+process.env.NOTIENT_ALLOW_LOCAL_FEEDS = "1";
+const real = process.env.FORGEJO_TEST_URL;
+
+describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
+  let forge, context, agent, me, listId, repo, labels, account;
+
+  beforeAll(async () => {
+    forge = real
+      ? { url: real, token: (l) => process.env[`FORGEJO_TEST_${l.toUpperCase()}`], admin: process.env.FORGEJO_TEST_ADMIN, stop() {} }
+      : await startFakeForgejo();
+  });
+  afterAll(() => forge.stop());
+
+  const api = async (method, path, body, token = forge.admin) => {
+    const res = await fetch(`${forge.url}/api/v1${path}`, {
+      method,
+      headers: { authorization: `token ${token}`, "content-type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 200)}`);
+    return text ? JSON.parse(text) : null;
+  };
+  const issue = (n) => api("GET", `${repo}/issues/${n}`);
+  const names = (i) => (i.labels ?? []).map((l) => l.name).sort();
+  const board = async (who = me) => (await agent.get("/tasks/board").query({ listId }).set(who.auth)).body;
+  const card = async (title) => (await board()).tasks.find((t) => t.title === title);
+  const section = async (name) => (await board()).sections.find((s) => s.name === name)?.id;
+  const sync = async () => {
+    const res = await agent.post(`/forgejo/links/${listId}/sync`).set(me.auth);
+    expect(res.body.message ?? "").toBe("");
+    expect(res.status).toBe(200);
+  };
+  const patch = (id, data, who = me) => agent.patch(`/tasks/${id}`).set(who.auth).send(data);
+  async function signUp(tag) {
+    const res = await agent.post("/auth/register").send({ email: `${tag}-${nanoid(6)}@example.com`.toLowerCase(), password: "Passw0rd!23", name: tag });
+    return { email: res.body.user.email, id: res.body.user.id, auth: { Authorization: `Bearer ${res.body.token}` } };
+  }
+
+  beforeEach(async () => {
+    context = await createTestContext();
+    agent = request(context.app);
+    me = await signUp("Mike");
+    const name = `r${nanoid(8).replace(/[^a-z0-9]/gi, "x")}`;
+    await api("POST", "/user/repos", { name });
+    repo = `/repos/mike/${name}`;
+    for (const c of ["dana", "helper-bot"]) await api("PUT", `${repo}/collaborators/${c}`, { permission: "write" });
+    labels = {};
+    for (const l of ["status/planned", "status/in-progress", "priority/1", "priority/3", "bug"]) {
+      labels[l] = (await api("POST", `${repo}/labels`, { name: l, color: "#0e8a16", exclusive: l.includes("/") })).id;
+    }
+    await api("POST", `${repo}/issues`, { title: "One", body: "What it is", labels: [labels["status/planned"], labels.bug, labels["priority/1"]], assignees: ["dana"], due_date: "2027-03-04T12:00:00Z" });
+    await api("POST", `${repo}/issues`, { title: "Two" });
+    await api("POST", `${repo}/issues`, { title: "Three", labels: [labels["status/planned"]] });
+    await api("PATCH", `${repo}/issues/3`, { state: "closed" });
+    await api("POST", `${repo}/issues/1/comments`, { body: "From dana" }, forge.token("dana"));
+
+    listId = (await agent.post("/task-lists").set(me.auth).send({ name: "Fleet" })).body.list.id;
+    const connected = await agent.post("/forgejo/accounts").set(me.auth).send({ baseUrl: `${forge.url}/`, token: forge.token("mike") });
+    expect(connected.status).toBe(201);
+    account = connected.body.account;
+    expect(JSON.stringify(connected.body)).not.toContain(forge.token("mike"));
+    const linked = await agent.post("/forgejo/links").set(me.auth).send({
+      listId,
+      accountId: account.id,
+      owner: "mike",
+      repo: name,
+      labelIds: [labels["status/planned"], labels["status/in-progress"]],
+      people: [{ login: "dana", isBot: false }, { login: "helper-bot", isBot: true }],
+    });
+    expect(linked.body.message ?? "").toBe("");
+    expect(linked.status).toBe(201);
+    await sync();
+  });
+  afterEach(() => context.cleanup());
+
+  it("brings issues in as cards", async () => {
+    const b = await board();
+    expect(b.sections.map((s) => s.name)).toEqual(["Planned", "In Progress", "Done"]);
+    const one = await card("One");
+    expect(one).toMatchObject({ isDone: false, sectionId: await section("Planned"), tags: ["bug"], priority: 3, dueHasTime: false });
+    expect(new Date(one.dueAt).toISOString().slice(0, 10)).toBe("2027-03-04");
+    expect(one.url).toContain("/issues/1");
+    expect((await card("Two")).sectionId).toBe(null);
+    expect(await card("Three")).toMatchObject({ isDone: true, sectionId: await section("Done") });
+    const thread = (await agent.get(`/tasks/${one.id}/notes`).set(me.auth)).body.notes;
+    expect(thread.map((n) => [n.author.id === me.id, n.body])).toEqual([[true, "What it is"], [false, "From dana"]]);
+    const dana = b.members.find((m) => m.login === "dana");
+    expect(dana).toMatchObject({ role: "collaborator" });
+    expect(dana.avatarUrl).toContain("/files/profiles/");
+    expect(one.assigneeId).toBe(dana.id);
+    expect(b.members.find((m) => m.login === "helper-bot").role).toBe("bot");
+  });
+
+  it("sends what is changed here to the issue", async () => {
+    const one = await card("One");
+    const b = await board();
+    const bot = b.members.find((m) => m.login === "helper-bot");
+    expect((await patch(one.id, { sectionId: await section("In Progress"), title: "One!" })).status).toBe(200);
+    expect(await issue(1)).toMatchObject({ title: "One!", state: "open" });
+    expect(names(await issue(1))).toEqual(["bug", "priority/1", "status/in-progress"]);
+
+    expect((await patch(one.id, { priority: 1, tags: ["new tag"], assigneeId: bot.id, dueAt: Date.parse("2027-05-06T13:00:00Z"), dueHasTime: false })).status).toBe(200);
+    let i = await issue(1);
+    expect(names(i)).toEqual(["new tag", "priority/3", "status/in-progress"]);
+    expect(i.assignees.map((a) => a.login)).toEqual(["helper-bot"]);
+    expect(new Date(i.due_date).toISOString().slice(0, 10)).toBe("2027-05-06");
+
+    expect((await patch(one.id, { sectionId: await section("Done"), isDone: true })).status).toBe(200);
+    i = await issue(1);
+    expect(i.state).toBe("closed");
+    expect(names(i)).toContain("status/in-progress"); // closing is enough; the label says where it was
+    expect((await patch(one.id, { isDone: false, sectionId: null, assigneeId: null, dueAt: null })).status).toBe(200);
+    i = await issue(1);
+    expect(i.state).toBe("open");
+    expect(names(i)).toEqual(["new tag", "priority/3"]);
+    expect(i.assignees ?? []).toEqual([]);
+    expect(i.due_date).toBe(null);
+    await sync();
+    expect(await card("One!")).toMatchObject({ isDone: false, sectionId: null, assigneeId: null, dueAt: null, priority: 1, tags: ["new tag"] });
+  });
+
+  it("makes an issue for a new card, once", async () => {
+    const made = await agent.post("/tasks").set(me.auth).send({ listId, title: "Four", notes: "Body", sectionId: await section("Planned"), priority: 3, flagged: true, dueAt: Date.parse("2027-01-02T20:15:00Z"), dueHasTime: true });
+    expect(made.status).toBe(201);
+    expect(made.body.task).toMatchObject({ title: "Four", flagged: true, dueAt: Date.parse("2027-01-02T20:15:00Z") });
+    const i = await issue(4);
+    expect(i).toMatchObject({ title: "Four", body: "Body" });
+    expect(i.user.login).toBe("mike");
+    expect(names(i)).toEqual(["priority/1", "status/planned"]);
+    await sync();
+    const four = (await board()).tasks.filter((t) => t.title === "Four");
+    expect(four).toHaveLength(1);
+    expect(four[0].dueAt).toBe(Date.parse("2027-01-02T20:15:00Z")); // the time of day is Notient's own
+    expect(four[0].flagged).toBe(true);
+    await agent.post("/tasks").set(me.auth).send({ listId, title: "Plain", priority: null });
+    expect(names(await issue(5))).toEqual([]);
+    expect((await patch((await card("One")).id, { priority: null })).status).toBe(200);
+    expect(names(await issue(1))).toEqual(["bug", "status/planned"]);
+  });
+
+  it("follows what changes in the repo", async () => {
+    await api("PUT", `${repo}/issues/2/labels`, { labels: [labels["status/in-progress"]] });
+    await api("PATCH", `${repo}/issues/1`, { state: "closed" });
+    await api("PATCH", `${repo}/issues/3`, { state: "open" });
+    await api("POST", `${repo}/issues`, { title: "Five" }, forge.token("dana"));
+    const said = await api("POST", `${repo}/issues/2/comments`, { body: "Hm" });
+    await sync();
+    expect((await card("Two")).sectionId).toBe(await section("In Progress"));
+    expect(await card("One")).toMatchObject({ isDone: true, sectionId: await section("Done") });
+    expect(await card("Three")).toMatchObject({ isDone: false, sectionId: await section("Planned") });
+    expect(await card("Five")).toBeTruthy();
+    const two = await card("Two");
+    const notes = async () => (await agent.get(`/tasks/${two.id}/notes`).set(me.auth)).body.notes.map((n) => n.body);
+    expect(await notes()).toEqual(["Hm"]);
+    await api("PATCH", `${repo}/issues/comments/${said.id}`, { body: "Hm!" });
+    await sync();
+    expect(await notes()).toEqual(["Hm!"]);
+    await api("DELETE", `${repo}/issues/comments/${said.id}`);
+    await api("POST", `${repo}/issues/2/comments`, { body: "Later" });
+    await sync();
+    expect(await notes()).toEqual(["Later"]);
+  });
+
+  it("carries comments both ways", async () => {
+    const two = await card("Two");
+    const note = await agent.post(`/tasks/${two.id}/notes`).set(me.auth).send({ body: "Looks right" });
+    expect(note.status).toBe(201);
+    const [c] = await api("GET", `${repo}/issues/2/comments`);
+    expect([c.body, c.user.login]).toEqual(["Looks right", "mike"]);
+    await sync();
+    expect((await agent.get(`/tasks/${two.id}/notes`).set(me.auth)).body.notes).toHaveLength(1);
+    expect((await agent.delete(`/tasks/${two.id}/notes/${note.body.note.id}`).set(me.auth)).status).toBe(200);
+    expect(await api("GET", `${repo}/issues/2/comments`)).toEqual([]);
+    const one = await card("One");
+    const [body] = (await agent.get(`/tasks/${one.id}/notes`).set(me.auth)).body.notes;
+    expect((await agent.delete(`/tasks/${one.id}/notes/${body.id}`).set(me.auth)).status).toBe(409);
+  });
+
+  it("closes the issue of a deleted card, and brings it back when reopened there", async () => {
+    const two = await card("Two");
+    expect((await patch(two.id, { deletedAt: Date.now() })).status).toBe(200);
+    expect((await issue(2)).state).toBe("closed");
+    await sync();
+    expect(await card("Two")).toBeUndefined();
+    await api("PATCH", `${repo}/issues/2`, { state: "open" });
+    await sync();
+    expect((await card("Two")).id).toBe(two.id);
+  });
+
+  it("acts as the person who made the change, and only as them", async () => {
+    const dana = await signUp("Dana");
+    await agent.post("/task-list-shares").set(me.auth).send({ listId, sharedWithUserEmail: dana.email, permission: "edit" });
+    const two = await card("Two");
+    const refused = await patch(two.id, { title: "Mine" }, dana);
+    expect([refused.status, refused.body.error]).toEqual([409, "forgejo_account_needed"]);
+    expect((await card("Two")).id).toBe(two.id);
+    expect((await issue(2)).title).toBe("Two");
+
+    // Connecting makes the stand-in her: its comments and cards are hers, and she is on the board once.
+    expect((await agent.post("/forgejo/accounts").set(dana.auth).send({ baseUrl: forge.url, token: forge.token("dana") })).status).toBe(201);
+    expect((await card("One")).assigneeId).toBe(dana.id);
+    expect((await board()).members.filter((m) => m.id === dana.id)).toHaveLength(1);
+    expect((await board()).members).toHaveLength(3);
+    expect((await agent.post(`/tasks/${two.id}/notes`).set(dana.auth).send({ body: "Me" })).status).toBe(201);
+    expect((await api("GET", `${repo}/issues/2/comments`))[0].user.login).toBe("dana");
+    // Someone else cannot take the same Forgejo account.
+    expect((await agent.post("/forgejo/accounts").set(me.auth).send({ baseUrl: forge.url, token: forge.token("dana") })).status).toBe(409);
+  });
+
+  it("never lets a stand-in sign in or be shared with", async () => {
+    const { email } = context.db.prepare("SELECT email FROM users WHERE kind = 'forgejo' LIMIT 1").get();
+    expect((await agent.post("/auth/login").send({ email, password: "!!!!!!!!" })).status).toBe(401);
+    expect((await agent.post("/task-list-shares").set(me.auth).send({ listId, sharedWithUserEmail: email, permission: "edit" })).status).toBe(404);
+  });
+
+  it("changes nothing here when Forgejo refuses", async () => {
+    const one = await card("One");
+    const other = (await agent.post("/task-lists").set(me.auth).send({ name: "Other" })).body.list.id;
+    expect((await patch(one.id, { listId: other })).status).toBe(409);
+    context.db.prepare("UPDATE forgejo_links SET repo = 'gone'").run();
+    const res = await patch(one.id, { title: "Nope" });
+    expect(res.status).toBe(409);
+    expect(await card("One")).toBeTruthy();
+  });
+
+  it("lists services and accounts, and makes a board from a repo", async () => {
+    const { providers, accounts } = (await agent.get("/forgejo/integrations").set(me.auth)).body;
+    expect(providers.filter((p) => p.available).map((p) => p.id)).toEqual(["forgejo"]);
+    expect(accounts).toEqual([{ id: account.id, provider: "forgejo", baseUrl: forge.url, login: "mike" }]);
+    const name = repo.split("/").at(-1);
+    const seen = (await agent.get(`/forgejo/accounts/${account.id}/repos`).set(me.auth)).body.repos.find((r) => r.name === name);
+    expect(seen.openIssues).toBe(2);
+    const made = await agent.post("/forgejo/links").set(me.auth).send({ accountId: account.id, owner: "mike", repo: name, labelIds: [] });
+    expect(made.status).toBe(201);
+    const lists = (await agent.get("/task-lists").set(me.auth)).body.lists;
+    expect(lists.find((l) => l.id === made.body.link.listId)).toMatchObject({ name, viewMode: "board" });
+    expect((await agent.post("/forgejo/links").set(me.auth).send({ accountId: account.id, owner: "mike", repo: "nope", labelIds: [] })).status).toBe(409);
+    expect((await agent.get("/task-lists").set(me.auth)).body.lists).toHaveLength(lists.length);
+  });
+
+  it("answers a webhook only with the right signature", async () => {
+    const { webhook } = (await agent.get(`/forgejo/links/${listId}`).set(me.auth)).body.link;
+    const path = new URL(webhook.url).pathname;
+    const text = JSON.stringify({ action: "opened" });
+    const signed = (secret) => createHmac("sha256", secret).update(text).digest("hex");
+    const send = (signature) => agent.post(path).set("content-type", "application/json").set("x-forgejo-signature", signature).send(text);
+    expect((await send(signed("wrong"))).status).toBe(404);
+    expect((await agent.post(path).send({})).status).toBe(404);
+    expect((await agent.post("/forgejo/webhook/nope").send({})).status).toBe(404);
+    await api("PATCH", `${repo}/issues/2`, { title: "Renamed" });
+    expect((await send(signed(webhook.secret))).status).toBe(202);
+    await expect.poll(() => card("Renamed"), { timeout: 4000 }).toBeTruthy();
+
+    // A deleted comment leaves no trace on the issue: the webhook's number is what finds it.
+    const one = await card("One");
+    const [said] = await api("GET", `${repo}/issues/1/comments`);
+    await api("DELETE", `${repo}/issues/comments/${said.id}`);
+    const deleted = JSON.stringify({ action: "deleted", issue: { number: 1 } });
+    const signature = createHmac("sha256", webhook.secret).update(deleted).digest("hex");
+    await agent.post(path).set("content-type", "application/json").set("x-forgejo-signature", signature).send(deleted);
+    await expect.poll(async () => (await agent.get(`/tasks/${one.id}/notes`).set(me.auth)).body.notes.length, { timeout: 4000 }).toBe(1);
+  });
+
+  it("keeps the people list and the link to the owner", async () => {
+    const people = (await agent.get(`/forgejo/links/${listId}/people`).set(me.auth)).body.people;
+    expect(people.find((p) => p.login === "helper-bot")).toMatchObject({ isBot: true, onBoard: true });
+    const put = await agent.put(`/forgejo/links/${listId}/people`).set(me.auth).send({ people: [{ login: "helper-bot", isBot: false }] });
+    expect(put.body.members.map((m) => [m.login ?? "me", m.role])).toEqual([["me", "owner"], ["helper-bot", "collaborator"]]);
+    const other = await signUp("Other");
+    for (const res of [
+      await agent.get(`/forgejo/links/${listId}`).set(other.auth),
+      await agent.delete(`/forgejo/links/${listId}`).set(other.auth),
+      await agent.get(`/forgejo/accounts/${account.id}/repos`).set(other.auth),
+      await agent.delete(`/forgejo/accounts/${account.id}`).set(other.auth),
+    ]) expect(res.status).toBe(404);
+    expect((await agent.delete(`/forgejo/links/${listId}`).set(me.auth)).status).toBe(200);
+    expect((await patch((await card("One")).id, { title: "Local now" })).status).toBe(200);
+    expect((await issue(1)).title).toBe("One");
+
+    const again = await agent.post("/forgejo/links").set(me.auth).send({ listId, accountId: account.id, owner: "mike", repo: repo.split("/").at(-1), labelIds: [labels["status/planned"]] });
+    expect(again.status).toBe(201);
+    await sync();
+    const { tasks, sections } = await board();
+    expect(tasks.map((t) => t.title).sort()).toEqual(["One", "Three", "Two"]); // the same cards, as the repo has them
+    expect(sections).toHaveLength(3);
+    expect((await agent.get(`/tasks/${(await card("One")).id}/notes`).set(me.auth)).body.notes).toHaveLength(2);
+  });
+});

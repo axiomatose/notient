@@ -273,6 +273,11 @@ export function createSyncRouter({ config, repos, requireAuth, db }) {
       }
 
       for (const task of body.tasks) {
+        // A card that is a repo's issue changes through /tasks only, which asks the repo first.
+        if (repos.forgejo.issueOfTask(task.id)) {
+          results.tasks.skipped += 1;
+          continue;
+        }
         const outcome = repos.tasks.applySync({
           userId,
           deviceId,

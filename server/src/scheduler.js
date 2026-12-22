@@ -1,7 +1,7 @@
 import logger from "./utils/logger.js";
 import { syncCalendarById } from "./lib/calendarSync.js";
 
-export function startScheduler({ repos, notificationService }) {
+export function startScheduler({ repos, notificationService, forgejo = null }) {
   logger.info("Starting task notification scheduler...");
 
   // Subscribed calendars (ICS links, CalDAV accounts) refresh every 30 minutes.
@@ -17,6 +17,9 @@ export function startScheduler({ repos, notificationService }) {
   }
   setTimeout(syncSubscribedCalendars, 60 * 1000).unref?.();
   setInterval(syncSubscribedCalendars, SYNC_INTERVAL).unref?.();
+
+  // Boards linked to a Forgejo repo: what changed there, every minute (webhooks make it sooner).
+  if (forgejo) setInterval(() => forgejo.syncAll().catch((error) => logger.error({ err: error }, "Forgejo sync failed")), 60 * 1000).unref?.();
 
   // Check every minute
   const INTERVAL = 60 * 1000;
