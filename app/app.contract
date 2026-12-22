@@ -3,6 +3,7 @@
 // tab bar and a wide window's sidebar; a list whose rows push shows its detail
 // beside it when wide. Who is signed in is the bar button the menu opens.
 use EmptyState from "exact:content"
+use liveEvents, LiveEvent from "local/notient"
 
 routes nav:
   tab notes "/":
@@ -31,11 +32,11 @@ routes nav:
     addCalendar "/add-calendar"
   tab search "/search"
 
+// A blink, not a pop: macOS animates no scale in keyframes.
 keyframes DropPop:
-  0% scale=1
-  25% scale=1.12
-  60% scale=0.97
-  100% scale=1
+  0% opacity=1
+  30% opacity=0.45
+  100% opacity=1
 
 type Time = {
   epochAtZero: number,
@@ -384,12 +385,6 @@ type TaskFolders = {
 type ListShares = {
   owner: string,
   shares: Share[],
-}
-
-type Live = {
-  status: string,
-  ticks: number,
-  text: string,
 }
 
 type SharedList = {
@@ -1121,7 +1116,7 @@ component App:
   // The live channel: a ticket for each attempt, then the socket it opens (see documentation/backend/collaboration.md).
   state liveAttempt = 0
   resource liveReady = liveTicket(liveAttempt) when liveAttempt > 0 && session.signedIn as shape number else empty()
-  resource live = liveEvents(liveReady) when liveReady == liveAttempt && liveReady > 0 as shape Live else empty()
+  resource live = liveEvents() when liveReady == liveAttempt && liveReady > 0 as shape LiveEvent else empty()
   resource recentTasks = loadRecentTasks() as shape RecentTasks else empty()
   resource recentEvents = loadRecentEvents(today, hiddenCals) as shape RecentEvents else empty()
   resource profile = loadProfile() as shape Profile else empty()
@@ -6332,6 +6327,10 @@ component Settings:
   action savePassword:
     if pwCurrent != "" && pwNew.length >= 8 && pwNew == pwConfirm && !pwSaving:
       changePasswordNow(pwCurrent, pwNew)
+  // These buttons name their colour: macOS cannot dim a grouped row's own colour while `disabled` changes.
+  derive noPhoto = avatarUrl == "" || photoSaving
+  derive noName = nameDraft.trim() == "" || nameSaving
+  derive noPassword = pwCurrent == "" || pwNew.length < 8 || pwNew != pwConfirm || pwSaving
   view:
     header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
       text "Settings" role="heading"
@@ -6373,7 +6372,7 @@ component Settings:
           )
         button press=chooseFile disabled=true testId="avatar-upload":
           text "Upload photo"
-        button press=removePhoto disabled=(avatarUrl == "" || photoSaving) destructive=true testId="avatar-remove":
+        button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
           text "Remove photo"
         button press=clearStyle testId="avatar-initials":
           text "Use initials"
@@ -6403,7 +6402,7 @@ component Settings:
           text nameError color="-exact-system-red"
             font="-exact-footnote"
             testId="settings-name-error"
-        button press=saveName(nameDraft.trim()) disabled=(nameDraft.trim() == "" || nameSaving) testId="settings-name-save":
+        button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
           text "Save Name"
       section:
         text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
@@ -6458,7 +6457,7 @@ component Settings:
           text "Password changed" color="-exact-secondary-label"
             font="-exact-footnote"
             testId="pw-done"
-        button press=savePassword disabled=(pwCurrent == "" || pwNew.length < 8 || pwNew != pwConfirm || pwSaving) testId="pw-save":
+        button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
           text "Change Password"
 
 // A fold arrow: right when shut, down when open. Two branches, since macOS takes only a fixed angle inside a row.

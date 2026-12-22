@@ -3,11 +3,19 @@ type HttpReply = {
   body: string,
 }
 
+type LiveEvent = {
+  status: string,
+  ticks: number,
+  text: string,
+}
+
 module:
   async request(server: string, method: string, path: string, body: string) -> HttpReply
+  async settings() -> string
+  async saveSettings(changes: string) -> bool
   async signedIn(server: string, token: string) -> bool
   async signedOut() -> bool
-  async keep(key: string, value: string) -> bool
-  async kept(key: string) -> string
   async saveCache(name: string, text: string) -> bool
   async loadCache(name: string) -> string
+  async prepareLive(server: string, ticket: string) -> bool
+  stream liveEvents: LiveEvent lossless(64)

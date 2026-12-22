@@ -1,9 +1,10 @@
 {
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "env": [
-    "API_BASE_URL",
-    "SOCKET_URL"
+    "API_BASE_URL"
   ],
+  "packages": ["local/notient"],
+  "grants": ["clipboard.write"],
   "name": "Notient",
   "short_name": "Notient",
   "id": "cc.notient.app-2f9d41",
