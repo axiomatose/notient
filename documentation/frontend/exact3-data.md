@@ -1,27 +1,37 @@
 # Exact 3 Data Layer
 
-**Status:** ⏳ In Progress | Notes read path proven in a separate macOS test app (branch `chore/exact3`); `app/app.ts` is still the Exact 2 module
+**Status:** ⏳ In Progress | Whole app builds and runs on macOS (branch `chore/exact3`); file actions stubbed; other platforms not started
 
 ## Overview
-Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets or module state between calls. Requests go through an app-owned module, `local/notient`; `app.ts` functions await it.
+Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between calls or dynamic `obj[key]`. The Exact 2 functions are kept and run on a small stand-in layer over an app-owned Swift module.
 
 ## Key Details
-- **Why not declared `source` requests:** their origin is fixed at build (Notient's server is the person's choice), and `{secret:…}` headers are filled from OAuth sign-in or iOS only.
-- **`app/modules/notient/module.contract`** (Swift: `apple/Notient.swift`, macOS and iOS):
-  - `request(server, method, path, body) -> HttpReply {status, body}`; `status` 0 = unreachable
-  - `signedIn(server, token)`, `signedOut()`, `keep(key, value)`, `kept(key)` (Keychain, service `<bundle id>.store`)
-  - `saveCache(name, text)`, `loadCache(name)` (Application Support)
-- **Token:** never returned to `app.ts`; sent only to the server that issued it (`token-server`); redirects to another scheme, host or port are not followed.
-- **`app/data/api.ts`:** `call(method, path, body?) -> Answered`, `serverAddress()`, `failure(message)`. A 401 clears the login (Exact 2 mistook `invalid_token` for a wrong password and stayed signed in).
-- **`app/data/notes.ts`:** `readNotes() -> Notes`: same rules as Exact 2's `loadNotes`, offline copy included.
-- **Build notes:** operations without arguments take `args:` in Swift but none in TypeScript; import `ExactModules.ModuleCallError`.
+- **`app/app.ts`:** one named export per source the contract calls; each runs its function in `data/sources.ts` through `run` (opens the kept settings, saves changes after, also on failure). `grants` = `clock`.
+- **`app/data/sources.ts`:** the Exact 2 functions, `(args, store)`. **`data/types.ts`:** each source's arguments and answer; must match `app.contract`.
+- **`app/data/platform.ts`:** `Store` (settings snapshot, `get`/`set` at once, `finish()` saves), `send`, `label` (English date words, 12-hour clock, device zone).
+- **`app/modules/notient/`** (Swift, macOS; iOS untested):
+  - `request(server, method, path, body) -> HttpReply {status, body}`; `status` 0 = unreachable; same-address reads share one request; reads retry twice
+  - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
+  - `saveCache(name, text)`, `loadCache(name)`: Application Support
+  - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
+- **Token:** never returned to `app.ts` (reads as `"kept"`); sent only to the server that issued it; redirects to another scheme, host or port are not followed.
+- **Why not declared `source` requests:** their server is fixed at build; Notient's is the person's choice.
 
-## Checked (test app, local server, 2026-12-22)
-Sign-in, wrong password, relaunch, unreachable server (offline copy), another server (no token sent), expired login.
+## Build and test (macOS)
+- `exact check macos app.contract`; `exact build macos --out <dir>`
+- Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
+- A copy built at another path is another app to the Keychain and blocks on its prompt.
+
+## Critical Issues (macOS rules `exact check` does not catch or explain)
+- **`failure(x).code` = `error`, message `layout.fragmentation`:** a button's text sits in a clipped or positioned box; the answer that showed it is rejected whole. No `overflow="hidden"` or `position="absolute"` around text in a button.
+- **`style-binding.computed` without a line:** a grouped-list button with a changing `disabled` needs its own `color`.
+- A closed `popover` in a flex row still takes room: keep menus in a `position="absolute"` 0x0 box.
+- A closed `dialog` with its own `display` takes room: put the flex box inside.
+- A route without `navigationBar="none"` loses its `header` from the page.
 
 ## To Do
-- One named export per source, replacing `answer` / `overlay`: 36 resources, 71 mutations. Optimistic updates (`overlay`) move to Contract `derive`s
-- Live updates (WebSocket) as a module `stream`; date formatting without `Intl`; uploads; file picker, save and drop (`EXACT3-STUB`)
-- Providers for web, Android, Linux
+- Optimistic updates (Exact 2 `overlay`): writes now show after the server answers
+- Files: picker, upload, import, export, drop (`EXACT3-STUB`), as module operations
+- `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for web, Android, Linux; CI and `.github/exact-ref`
 
 ## Related: [notes](pages/notes/rich-text.md), [exact-migration](../exact-migration.md)
