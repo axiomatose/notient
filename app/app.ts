@@ -195,7 +195,8 @@ async function requestOnce(store: unknown, path: string, init: RequestInit = {})
     if (res.ok) return { ok: true, body };
     const message = (body as { error?: unknown; message?: unknown });
     const code = typeof message.error === 'string' ? message.error : '';
-    if (code === 'invalid_credentials' || code === 'user_not_found' || code === 'invalid_token') return { ok: false, error: 'Wrong email or password.' };
+    // With a login already kept, `invalid_token` and `user_not_found` mean that login is no longer good: see the 401 below.
+    if (code === 'invalid_credentials' || (code === 'user_not_found' && !token)) return { ok: false, error: 'Wrong email or password.' };
     if (res.status === 401) {
       // The server does not know this login any more (account removed, token expired, database reset): forget it, and the
       // session read after the next live retry puts the app back on sign-in.
