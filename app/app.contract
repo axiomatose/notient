@@ -6472,16 +6472,23 @@ component Settings:
         button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
           text "Change Password"
 
-// A fold arrow: right when shut, down when open. Two branches, since macOS takes only a fixed angle inside a row.
+// A sidebar section's symbol at its own size, centred, so the wide list and the tall page weigh the same.
+component SideIcon:
+  props:
+    symbol: string
+  view:
+    view width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+      image symbol alt="" object-fit="none" font-size=16 font-weight=500
+
+// A fold arrow: right when shut, down when open. Its own size in a box of `size`: a symbol given a width and height is
+// stretched to them.
 component Chevron:
   props:
     open: bool
     size: number
   view:
-    if open:
-      image "symbol:forward-chevron" alt="" width=size height=size flex-shrink=0 rotate="90deg"
-    else:
-      image "symbol:forward-chevron" alt="" width=size height=size flex-shrink=0
+    view width=size height=size flex-shrink=0 display="flex" align-items="center" justify-content="center":
+      image (open ? "symbol:icon.chevron-down" : "symbol:icon.chevron-right") alt="" object-fit="none" font-size=10 font-weight=600 color="-exact-secondary-label"
 
 // A lucide icon: its paths (24x24, stroke 2, round caps and joins). An empty color draws in the current text color.
 component LucideIcon:
@@ -8090,7 +8097,7 @@ component DesktopSidebar:
               button press=toggleNotes aria-label=(notesOpen ? "Collapse Notes" : "Expand Notes") testId="side-notes-fold" appearance="none" width=28 height=36 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                 Chevron(open=notesOpen, size=12)
               button press=pick("notes") testId="side-tab-notes" appearance="none" color=(current == "notes" ? "AccentColor" : "-exact-label") flex=1 min-width=0 height=36 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8 background-color=(current == "notes" ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
-                image "symbol:document" width=22 height=22
+                SideIcon(symbol="symbol:document")
                 text "Notes" font="-exact-headline"
               button press=newNote aria-label="New Note" testId="side-new-note" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
                 image "symbol:compose" width=16 height=16
@@ -8160,7 +8167,7 @@ component DesktopSidebar:
               button press=toggleTasks aria-label=(tasksOpen ? "Collapse Tasks" : "Expand Tasks") testId="side-tasks-fold" appearance="none" width=28 height=36 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                 Chevron(open=tasksOpen, size=12)
               button press=pick("tasks") testId="side-tab-tasks" appearance="none" color=(current == "tasks" ? "AccentColor" : "-exact-label") flex=1 min-width=0 height=36 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8 background-color=(current == "tasks" ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
-                image "symbol:list" width=22 height=22
+                SideIcon(symbol="symbol:icon.tasks")
                 text "Tasks" font="-exact-headline"
               button press=newList aria-label="New list" testId="side-new-list" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
                 image "symbol:add" width=16 height=16
@@ -8223,7 +8230,7 @@ component DesktopSidebar:
                   text (tasksTall ? "Show less" : "Show more") font="-exact-footnote"
           column gap=2:
             button press=pick("calendar") testId="side-tab-calendar" appearance="none" color=(current == "calendar" ? "AccentColor" : "-exact-label") width="100%" height=36 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8 background-color=(current == "calendar" ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
-              image "symbol:calendar" width=22 height=22
+              SideIcon(symbol="symbol:calendar")
               text "Calendar" font="-exact-headline"
             column padding-left=38:
               for ev in events key=ev.id:

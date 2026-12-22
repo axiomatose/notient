@@ -31,7 +31,9 @@ final class NotientModule: ExactModule {
   private static var reading: [String: Task<HttpReply, Never>] = [:]
   private static var live: (server: String, ticket: String)?
   private static var liveTicks = 0.0
-  private static var toolbarWatch: NSKeyValueObservation?
+  #if os(macOS)
+    private static var windowButtons: WindowButtons?
+  #endif
 
   /// `status` is 0 when the server could not be reached; any answer it gave, errors included, comes back as it is.
   func request(context: CallContext, args: LocalNotient_RequestArgs) async throws -> HttpReply {
@@ -176,8 +178,7 @@ final class NotientModule: ExactModule {
   }
 
   /// Where the page's own title bar may start, clear of the close, minimize and zoom buttons (0 in full screen, and on iOS).
-  /// Exact 3 leaves env(titlebar-area-x) empty on macOS and shows the window's title over the page. An empty unified toolbar
-  /// makes the bar 52pt tall, which centres the buttons on the page's bar.
+  /// Exact 3 leaves env(titlebar-area-x) empty on macOS and shows the window's title over the page.
   func titlebar(context: CallContext) -> AsyncStream<Titlebar> {
     AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
       #if os(macOS)
@@ -189,35 +190,7 @@ final class NotientModule: ExactModule {
             if found == nil { try? await Task.sleep(for: .milliseconds(30)) }
           }
           guard let window = found else { return }
-          window.titleVisibility = .hidden
-          // Exact puts up a toolbar with a Back button when a page opens and takes it down again after. The page has its own
-          // way back (the crumbs), and the window's buttons would jump, so the empty one goes straight back.
-          let bar = NSToolbar(identifier: "notient")
-          window.toolbar = bar
-          window.toolbarStyle = .unified
-          window.titlebarSeparatorStyle = .none
-          Self.toolbarWatch = window.observe(\.toolbar) { window, _ in
-            MainActor.assumeIsolated {
-              if window.toolbar !== bar { window.toolbar = bar }
-              if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
-            }
-          }
-          let report: @MainActor @Sendable () -> Void = {
-            let zoom = window.standardWindowButton(.zoomButton)
-            let full = window.styleMask.contains(.fullScreen)
-            let edge = zoom.map { $0.convert($0.bounds, to: nil).maxX } ?? 0
-            continuation.yield(Titlebar(left: full ? 0 : Double(edge) + 4))
-          }
-          report()
-          try? await Task.sleep(for: .milliseconds(300))
-          report()
-          for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
-            Task { @MainActor in
-              for await _ in NotificationCenter.default.notifications(named: name, object: window).map({ _ in () }) {
-                report()
-              }
-            }
-          }
+          Self.windowButtons = WindowButtons(window) { continuation.yield(Titlebar(left: $0)) }
         }
         continuation.onTermination = { _ in watcher.cancel() }
       #else
@@ -286,3 +259,55 @@ private final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
     return old?.host == new?.host && old?.port == new?.port && old?.scheme == new?.scheme ? request : nil
   }
 }
+
+#if os(macOS)
+  /// Centres the window's buttons on the page's own bar and reports the room they take. A toolbar would centre them too, but
+  /// it takes every click in the bar.
+  @MainActor
+  private final class WindowButtons {
+    private static let bar = 52.0  // the page's bar: 44pt, its contents 8pt down
+    private weak var window: NSWindow?
+    private let report: (Double) -> Void
+    private var watches: [Any] = []
+
+    init(_ window: NSWindow, report: @escaping (Double) -> Void) {
+      (self.window, self.report) = (window, report)
+      window.titleVisibility = .hidden
+      // Exact puts up a toolbar with a Back button when a page opens; the page has its own way back (the crumbs).
+      watches.append(
+        window.observe(\.toolbar) { [weak self] window, _ in
+          MainActor.assumeIsolated {
+            if window.toolbar != nil { window.toolbar = nil }
+            self?.place()
+          }
+        })
+      if window.toolbar != nil { window.toolbar = nil }
+      // AppKit puts the buttons back where it wants them after each of these.
+      for name in [
+        NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+        NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification,
+      ] {
+        watches.append(
+          NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.place() }
+          })
+      }
+      place()
+    }
+
+    private func place() {
+      guard let window, let close = window.standardWindowButton(.closeButton) else { return }
+      guard !window.styleMask.contains(.fullScreen), let holder = close.superview?.superview else { return report(0) }
+      holder.frame = NSRect(
+        x: 0, y: window.frame.height - Self.bar, width: window.frame.width, height: Self.bar)
+      var right = 0.0
+      for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+        guard let button = window.standardWindowButton(kind) else { continue }
+        let x = right == 0 ? 19 : right + 9
+        button.setFrameOrigin(NSPoint(x: x, y: (Self.bar - button.frame.height) / 2))
+        right = x + button.frame.width
+      }
+      report(right + 4)
+    }
+  }
+#endif

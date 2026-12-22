@@ -8,3 +8,5 @@ theme
 icons
   icon.chevron-left = icon(sf "chevron.left", svg "icons/chevron-left.svg")
   icon.chevron-right = icon(sf "chevron.right", svg "icons/chevron-right.svg")
+  icon.chevron-down = icon(sf "chevron.down", svg "icons/chevron-down.svg")
+  icon.tasks = icon(sf "checklist", svg "icons/tasks.svg")
