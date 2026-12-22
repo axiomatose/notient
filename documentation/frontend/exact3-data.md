@@ -14,14 +14,19 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
   - `saveCache(name, text)`, `loadCache(name)`: Application Support
   - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
-  - `titlebar: Titlebar {left}` (stream): room for the window buttons, 0 in full screen; also hides the window title and adds an empty unified toolbar so the buttons centre on the 44px page bar (Exact 3 reports no `env(titlebar-area-x)` on macOS). Needs a visible window: background runs report nothing
+  - `titlebar: Titlebar {left}` (stream): hides the window title, centres the window buttons on the page bar by moving them (`WindowButtons`), reports the room they take (0 in full screen), and takes down the toolbar Exact puts up with its Back button. Never a toolbar of our own: it takes every click in the top 52pt. Needs a visible window
 - **Token:** never returned to `app.ts` (reads as `"kept"`); sent only to the server that issued it; redirects to another scheme, host or port are not followed.
 - **Why not declared `source` requests:** their server is fixed at build; Notient's is the person's choice.
+
+## Instant updates (`app.contract`, App)
+- `changes: Change[]` holds writes the server has not confirmed; `tasks`, `boardSubtasks`, `subtasks`, `recentTasks`, `lib` are the answers (`tasksNow`, `libNow`, …) with those applied (`tasksAfter`, `notesAfter`).
+- A write's action sends, then adds its `change(...)`. `changesLanded` empties the list 120ms after every write and re-read is done, so a refused write undoes itself.
+- A new write to tasks or notes: add its mutation to `writing`, and `refreshes` the `…Now` resources.
 
 ## Build and test (macOS)
 - `exact check macos app.contract`; `exact build macos --out <dir>`
 - Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
-- `exact build` signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt. Re-sign with a certificate: `codesign --force --deep --sign <Apple Development id> --preserve-metadata=entitlements,flags <app>`.
+- `exact build` adds no icon and signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt: run `app/scripts/package-mac.sh <app>` after it.
 
 ## Critical Issues (macOS rules `exact check` does not catch or explain)
 - **`failure(x).code` = `error`, message `layout.fragmentation`:** a button's text sits in a clipped or positioned box; the answer that showed it is rejected whole. No `overflow="hidden"` or `position="absolute"` around text in a button.
@@ -31,10 +36,10 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - A route without `navigationBar="none"` loses its `header` from the page.
 
 - `reorderGroup` (dragging between lists) does nothing on macOS. Cards, task rows and sidebar notes are instead `link draggable=true dataTransfer=DataTransfer(type="x-exact/notient-…", data=<id>)`, dropped on elements with `dropAccept` + `drop`. `dropAt` marks where it lands. Section order still uses `reorderdrop` (one list).
-- Exact installs its own toolbar (Back button) when a page opens; `titlebar` in `Notient.swift` puts the empty one back.
+- `image` with `width` and `height` stretches a symbol to them: use `object-fit="none"` and `font-size` (`Chevron`, `SideIcon`).
 
 ## To Do
-- Optimistic updates (Exact 2 `overlay`): writes now show after the server answers
+- Instant updates for sections, lists, new subtasks and calendar events (they show after the server answers); say so when a change is undone
 - Files: picker, upload, import, export, drop (`EXACT3-STUB`), as module operations
 - `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for web, Android, Linux; CI and `.github/exact-ref`
 
