@@ -26,7 +26,6 @@ export async function deriveEncryptionKey(userId) {
   const password = `${userId}:${MASTER_KEY}`;
   const salt = Buffer.from(userId.padEnd(16, '0').substring(0, 16)); // 16-byte salt
   
-    logger.debug(`[Encryption] Deriving key for userId: ${userId} (MasterKey prefix: ${MASTER_KEY.substring(0, 4)}...)`);
   
   // Use Argon2 as a KDF - hash the password, then use first 32 bytes as key
   const hash = await argon2.hash(password, {
@@ -74,12 +73,11 @@ export async function decrypt(ciphertext, userId) {
   const key = await deriveEncryptionKey(userId);
   const combined = Buffer.from(ciphertext, 'base64');
   
-    logger.debug(`[Encryption] Decrypting string starting with: ${ciphertext.substring(0, 10)}... (Length: ${ciphertext.length}, Combined: ${combined.length})`);
 
   // Extract IV (12 bytes), authTag (16 bytes), and encrypted data
   // Total must be at least 28 bytes (IV + Tag)
   if (combined.length < 28) {
-      logger.warn(`[Encryption] Combined length ${combined.length} is less than 28. Ciphertext prefix: ${ciphertext.substring(0, 10)}...`);
+      logger.warn(`[Encryption] Combined length ${combined.length} is less than 28.`);
     throw new Error('Ciphertext too short to be valid encrypted data');
   }
   
@@ -87,7 +85,6 @@ export async function decrypt(ciphertext, userId) {
   const authTag = combined.subarray(12, 28);
   const encrypted = combined.subarray(28);
   
-    logger.debug(`[Encryption] Components: IV=${iv.length}, Tag=${authTag.length}, Data=${encrypted.length}`);
 
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(authTag);

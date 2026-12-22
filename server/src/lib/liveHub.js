@@ -121,7 +121,12 @@ export function createLiveHub({ repos, logger }) {
     next();
   }
 
-  return { issue, attach, middleware, send, close: () => {
+  /** A list changed by other means than a request here (a Forgejo sync). */
+  function listChanged(listId, by) {
+    send(recipientsOf(listId, by), { type: "changed", kind: "tasks", listId, by });
+  }
+
+  return { issue, attach, middleware, send, listChanged, close: () => {
     for (const ws of wss.clients) ws.terminate();
     wss.close();
   } };

@@ -1,0 +1,560 @@
+/**
+ * Component: Forgejo boards (a repo's issues as a task list, both ways)
+ * Documentation: documentation/backend/services/forgejo.md
+ *
+ * Forgejo is the source of truth. A change made here goes to Forgejo first, as the person who made it, and is kept only
+ * when Forgejo took it; what changes there is read once a minute, or at once when a webhook says so.
+ */
+import { randomBytes } from "node:crypto";
+import { nanoid } from "nanoid";
+import { HttpError } from "../errors.js";
+import { ForgejoError, createForgejoClient, fetchAvatar } from "./forgejo.js";
+
+const DAY = 86_400_000;
+const CLOSED_DAYS = 30; // how far back finished issues are brought in when a board is linked
+const FULL_EVERY = DAY; // a full pass finds issues that were deleted or moved to another repo
+const RETRY_AFTER = 2 * 60_000;
+const BOT_NAME = /(^|[-_.])bot$|\[bot\]$|^(renovate|dependabot)/i;
+
+export const guessBot = (login) => BOT_NAME.test(login);
+const time = (text) => (text ? Date.parse(text) : 0);
+const isDoneName = (section) => section.name.trim().toLowerCase() === "done";
+// Forgejo keeps a due date as the last second of that day in UTC. Noon UTC is the same day nearly everywhere.
+const dueDay = (issue) => (issue.due_date ? new Date(issue.due_date).toISOString().slice(0, 10) : null);
+const dueAtOf = (day) => (day ? Date.parse(`${day}T12:00:00Z`) : null);
+const two = (n) => String(n).padStart(2, "0");
+// An all-day task is kept as 09:00 where the person is, which is that day in UTC too; a timed one is read in the server's zone.
+const dayOfDue = (dueAt, hasTime) => {
+  const d = new Date(dueAt);
+  return hasTime ? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` : d.toISOString().slice(0, 10);
+};
+// priority/1 is the most urgent in a repo; Notient's 3 is.
+export const priorityOf = (name) => {
+  const m = /^priority\/(1|2|3|high|medium|low)$/i.exec(name);
+  return m ? { 1: 3, 2: 2, 3: 1, high: 3, medium: 2, low: 1 }[m[1].toLowerCase()] : null;
+};
+/** "status/in-progress" as "In Progress". */
+export const columnName = (label) =>
+  label
+    .split("/")
+    .at(-1)
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(" ") || label;
+
+export function createForgejoSync({ repos, storage, liveHub, logger }) {
+  const store = repos.forgejo;
+  const running = new Map(); // link id -> the sync on its way
+
+  async function clientFor(account) {
+    return createForgejoClient(account.baseUrl, await store.token(account));
+  }
+  const ownerOf = (link) => repos.taskLists.findByIdOnly(link.listId)?.userId ?? null;
+
+  /** The repo as `userId`: everything they do there is under their own name. */
+  async function repoAs(link, userId) {
+    const account = store.accountFor(userId, link.baseUrl);
+    if (!account) {
+      throw new HttpError(409, `This board is ${link.owner}/${link.repo} in Forgejo. To change it, connect your own Forgejo account in Settings.`, "forgejo_account_needed");
+    }
+    return (await clientFor(account)).repo(link.owner, link.repo);
+  }
+
+  // --- people
+
+  /** The Notient user for a Forgejo one: their own when they have connected, else a stand-in made here. */
+  async function personFor(baseUrl, remote) {
+    const name = remote.full_name?.trim() || remote.login;
+    let person = store.person(baseUrl, remote.id);
+    if (!person) person = store.addPerson({ baseUrl, remoteId: remote.id, login: remote.login, name, isBot: guessBot(remote.login) });
+    else if (store.isStandIn(person.userId) && (person.login !== remote.login || repos.users.findById(person.userId)?.display_name !== name)) {
+      store.renamePerson(person, { login: remote.login, name });
+    }
+    if (remote.avatar_url && person.avatarSource !== remote.avatar_url && store.isStandIn(person.userId)) {
+      store.setAvatarSource(person, remote.avatar_url); // first, so a picture that cannot be had is not asked for every minute
+      const bytes = await fetchAvatar(baseUrl, remote.avatar_url);
+      if (bytes) {
+        const url = await storage.uploadProfileImage(person.userId, bytes, "image/png");
+        repos.users.updateProfile({ id: person.userId, avatar: { url, mimeType: "image/png" } });
+      }
+    }
+    return person;
+  }
+
+  /** A person connects their own Forgejo account. A stand-in that was them until now hands over what it had. */
+  async function connect({ userId, baseUrl, token }) {
+    const me = await createForgejoClient(baseUrl, token)
+      .me()
+      .catch((error) => {
+        throw error.remoteStatus === 401 ? new ForgejoError(401, "Forgejo didn’t accept that token. Check that it was copied whole.") : error;
+      });
+    if (!me?.login) throw new ForgejoError(0, "There is no Forgejo at that address.");
+    const known = store.person(baseUrl, me.id);
+    if (known && known.userId !== userId && !store.isStandIn(known.userId)) {
+      throw new HttpError(409, `${me.login} is already connected to another Notient account.`, "forgejo_account_taken");
+    }
+    const account = await store.saveAccount({ userId, baseUrl, remoteId: me.id, login: me.login, token });
+    if (!known) store.addPerson({ baseUrl, remoteId: me.id, login: me.login, isBot: false, userId });
+    else if (known.userId !== userId) store.claimPerson(known, userId);
+    return account;
+  }
+
+  // --- Forgejo → Notient
+
+  /** The board as it is now: columns with their labels, the column finished tasks go to. */
+  function boardOf(link) {
+    const userId = ownerOf(link);
+    const sections = repos.taskSections.list({ userId, listId: link.listId });
+    const columns = link.columns.filter((c) => sections.some((s) => s.id === c.sectionId));
+    const order = new Map(sections.map((s, i) => [s.id, i]));
+    columns.sort((a, b) => order.get(a.sectionId) - order.get(b.sectionId));
+    const done = sections.find(isDoneName) ?? null;
+    return { userId, sections, columns, done, doneIsFree: done !== null && !columns.some((c) => c.sectionId === done.id) };
+  }
+
+  function sectionFor(board, issue, task) {
+    if (issue.state === "closed" && board.done) return board.done.id;
+    const names = new Set((issue.labels ?? []).map((l) => l.id));
+    const column = board.columns.find((c) => names.has(c.labelId)); // the leftmost that matches
+    if (column) return column.sectionId;
+    // A column without a label is Notient's own: a card put there stays.
+    const own = task?.sectionId && board.sections.some((s) => s.id === task.sectionId) && !board.columns.some((c) => c.sectionId === task.sectionId);
+    return own && !(board.doneIsFree && task.sectionId === board.done.id) ? task.sectionId : null;
+  }
+
+  async function assigneeFor(link, issue, task) {
+    const all = issue.assignees ?? [];
+    if (all.length === 0) return null;
+    const people = [];
+    for (const a of all) people.push(await personFor(link.baseUrl, a));
+    const person = people.find((p) => p.userId === task?.assigneeId) ?? people[0];
+    store.addToBoard(link.id, person.userId);
+    return person.userId;
+  }
+
+  /** Makes the task what the issue says. True when that changed anything. */
+  async function applyIssue(link, issue, { force = false } = {}) {
+    if (issue.pull_request) return false;
+    const known = store.issue(link.id, issue.number);
+    const updatedAt = time(issue.updated_at);
+    if (known && !force && updatedAt < known.updatedAt) return false; // read before a change that is already here
+    const assigneeId = await assigneeFor(link, issue, known ? repos.tasks.findAnyById(known.taskId) : null);
+    const author = await personFor(link.baseUrl, issue.user);
+
+    const changed = store.transaction(() => {
+      const board = boardOf(link);
+      let row = store.issue(link.id, issue.number); // again: a card made here may have been put down meanwhile
+      if (!row) {
+        // The board was linked to this repo before: its cards stayed, and are these issues again.
+        const old = store.cardOf(link.listId, issue.html_url);
+        if (old) {
+          store.addIssue({ linkId: link.id, taskId: old, number: issue.number, url: issue.html_url, updatedAt, due: null });
+          row = store.issue(link.id, issue.number);
+        }
+      }
+      const task = row ? repos.tasks.findAnyById(row.taskId) : null;
+      const labels = issue.labels ?? [];
+      const columnIds = new Set(link.columns.map((c) => c.labelId));
+      const priorities = labels.map((l) => priorityOf(l.name)).filter((p) => p !== null);
+      const day = dueDay(issue);
+      const want = {
+        title: issue.title,
+        isDone: issue.state === "closed",
+        sectionId: sectionFor(board, issue, task),
+        assigneeId,
+        tags: labels.filter((l) => !columnIds.has(l.id) && priorityOf(l.name) === null).map((l) => l.name),
+        priority: priorities.length > 0 ? Math.max(...priorities) : null,
+      };
+      if (!task) {
+        if (row) store.removeIssue(link.id, issue.number);
+        const id = nanoid();
+        repos.tasks.create({
+          userId: board.userId,
+          data: {
+            ...want,
+            id,
+            listId: link.listId,
+            url: issue.html_url,
+            dueAt: dueAtOf(day),
+            dueHasTime: false,
+            sortOrder: -issue.number, // newest first, until someone drags it
+            createdAt: time(issue.created_at),
+            completedAt: time(issue.closed_at) || undefined,
+          },
+        });
+        store.addIssue({ linkId: link.id, taskId: id, number: issue.number, url: issue.html_url, updatedAt, due: day });
+        if (issue.body?.trim()) {
+          repos.taskNotes.create({ taskId: id, userId: author.userId, body: issue.body, createdAt: time(issue.created_at), externalId: "body" });
+        }
+        return true;
+      }
+      // A repo without priority labels leaves the priority to Notient.
+      if (priorities.length === 0 && !link.hasPriorities) delete want.priority;
+      if (day !== row.due) Object.assign(want, { dueAt: dueAtOf(day), dueHasTime: false });
+      if (task.deletedAt && !want.isDone) want.deletedAt = null; // deleted here (closed there), then opened again there
+      const data = Object.fromEntries(Object.entries(want).filter(([k, v]) => JSON.stringify(task[k] ?? null) !== JSON.stringify(v ?? null)));
+      const differs = Object.keys(data).length > 0;
+      if (differs) repos.tasks.update({ userId: task.userId, id: task.id, data });
+      store.updateIssue({ linkId: link.id, number: issue.number, updatedAt, due: day });
+
+      const body = repos.taskNotes.list(task.id).find((n) => n.externalId === "body");
+      const text = issue.body?.trim() ? issue.body : null;
+      if (body && text === null) repos.taskNotes.remove(body.id);
+      else if (body && body.body !== text) repos.taskNotes.edit(body.id, text);
+      else if (!body && text !== null) repos.taskNotes.create({ taskId: task.id, userId: author.userId, body: text, createdAt: time(issue.created_at), externalId: "body" });
+      return differs || (body?.body ?? null) !== text;
+    });
+    return changed;
+  }
+
+  async function applyComments(link, repo, issue, { force = false } = {}) {
+    const row = store.issue(link.id, issue.number);
+    if (!row) return false;
+    // Its times are whole seconds: one that changed just now may change again within the same one, so it is read again.
+    const readAt = Date.now() - time(issue.updated_at) > 2000 ? time(issue.updated_at) : 0;
+    const have = () => repos.taskNotes.list(row.taskId).filter((n) => n.externalId && n.externalId !== "body");
+    if (!force && row.commentsAt === time(issue.updated_at) && have().length === (issue.comments ?? 0)) return false;
+    if (!issue.comments && have().length === 0) {
+      store.commentsRead(link.id, issue.number, readAt);
+      return false;
+    }
+    const comments = (await repo.comments(issue.number)) ?? [];
+    const authors = new Map();
+    for (const c of comments) if (!authors.has(c.user.id)) authors.set(c.user.id, await personFor(link.baseUrl, c.user));
+    return store.transaction(() => {
+      let changed = false;
+      const old = new Map(have().map((n) => [n.externalId, n]));
+      for (const c of comments) {
+        const id = String(c.id);
+        const note = old.get(id);
+        old.delete(id);
+        if (!note) repos.taskNotes.create({ taskId: row.taskId, userId: authors.get(c.user.id).userId, body: c.body, createdAt: time(c.created_at), externalId: id });
+        else if (note.body !== c.body) repos.taskNotes.edit(note.id, c.body);
+        else continue;
+        changed = true;
+      }
+      for (const gone of old.values()) {
+        repos.taskNotes.remove(gone.id);
+        changed = true;
+      }
+      store.commentsRead(link.id, issue.number, readAt);
+      return changed;
+    });
+  }
+
+  /** Editing a comment does not count as a change to its issue in Forgejo, so those are asked for by themselves. */
+  function applyEdits(link, comments) {
+    let changed = false;
+    for (const c of comments) {
+      const row = store.issue(link.id, Number(/\/issues\/(\d+)$/.exec(c.issue_url ?? "")?.[1] ?? 0));
+      const note = row && repos.taskNotes.list(row.taskId).find((n) => n.externalId === String(c.id));
+      if (!note || note.body === c.body) continue;
+      repos.taskNotes.edit(note.id, c.body);
+      changed = true;
+    }
+    return changed;
+  }
+
+  async function run(linkId, { full, numbers }) {
+    let link = store.link(linkId);
+    if (!link) return;
+    const ownerId = ownerOf(link);
+    const account = store.accountFor(ownerId, link.baseUrl);
+    if (!account) throw new HttpError(409, "The board’s owner has no Forgejo account connected.", "forgejo_account_needed");
+    const repo = (await clientFor(account)).repo(link.owner, link.repo);
+    const whole = full || !link.cursor || Date.now() - (link.fullAt ?? 0) > FULL_EVERY;
+
+    link = { ...link, hasPriorities: (await repo.labels()).some((l) => priorityOf(l.name) !== null) };
+    const issues = whole
+      ? [
+          ...(await repo.issues({ state: "open" })),
+          ...(await repo.issues({ state: "closed", since: link.cursor ?? new Date(Date.now() - CLOSED_DAYS * DAY).toISOString() })),
+        ]
+      : await repo.issues({ state: "all", since: link.cursor });
+
+    let changed = false;
+    for (const issue of issues) {
+      if (!store.link(linkId)) return; // unlinked meanwhile
+      changed = (await applyIssue(link, issue)) || changed;
+      if (!issue.pull_request) changed = (await applyComments(link, repo, issue)) || changed;
+    }
+    if (whole) {
+      const seen = new Set(issues.map((i) => i.number));
+      for (const row of store.issues(linkId)) {
+        const task = repos.tasks.findAnyById(row.taskId);
+        if (seen.has(row.number) || !task || task.deletedAt || task.isDone) continue;
+        try {
+          changed = (await applyIssue(link, await repo.issue(row.number))) || changed;
+        } catch (error) {
+          if (error.remoteStatus !== 404) throw error;
+          repos.tasks.update({ userId: task.userId, id: task.id, data: { deletedAt: Date.now() } });
+          store.removeIssue(linkId, row.number);
+          changed = true;
+        }
+      }
+    }
+    for (const n of numbers) {
+      const issue = store.issue(linkId, n) ? await repo.issue(n) : null;
+      if (issue) changed = (await applyComments(link, repo, issue, { force: true })) || changed;
+    }
+    // Forgejo's own clock, and what is of that very second again next time.
+    const newest = (rows, last) => rows.reduce((at, x) => (time(x.updated_at) > time(at) ? x.updated_at : at), last ?? new Date(Date.now() - DAY).toISOString());
+    const edits = link.commentsCursor ? await repo.commentsSince(link.commentsCursor) : [];
+    changed = applyEdits(link, edits) || changed;
+    store.synced(linkId, { cursor: newest(issues, link.cursor), commentsCursor: newest(edits, link.commentsCursor), full: whole });
+    if (changed) liveHub?.listChanged(link.listId, null);
+  }
+
+  /**
+   * Reads what changed, and all comments of the issues `numbers`. One at a time for a board; asked again while one runs, it
+   * runs once more after.
+   */
+  function sync(linkId, { full = false, numbers = [] } = {}) {
+    const now = running.get(linkId);
+    if (now) {
+      now.next.full ||= full;
+      for (const n of numbers) now.next.numbers.push(n);
+      now.again ??= now.promise.catch(() => {}).then(() => sync(linkId, now.next));
+      return now.again;
+    }
+    const entry = { next: { full: false, numbers: [] }, again: null, promise: null };
+    entry.promise = run(linkId, { full, numbers: new Set(numbers) })
+      .catch((error) => {
+        if (!(error instanceof HttpError)) logger?.error?.({ err: error }, "Forgejo sync failed");
+        store.failed(linkId, error instanceof HttpError ? error.message : "Something went wrong while reading from Forgejo.");
+        throw error;
+      })
+      .finally(() => running.delete(linkId));
+    running.set(linkId, entry);
+    return entry.promise;
+  }
+
+  async function syncAll() {
+    await Promise.allSettled(
+      store
+        .links()
+        .filter((l) => !running.has(l.id) && Date.now() - (l.failedAt ?? 0) > RETRY_AFTER)
+        .map((l) => sync(l.id)),
+    );
+  }
+
+  // --- Notient → Forgejo
+
+  const linkOfTask = (taskId) => {
+    const row = store.issueOfTask(taskId);
+    return row ? { row, link: store.link(row.linkId) } : null;
+  };
+
+  function loginOf(link, userId) {
+    const person = store.personOfUser(link.baseUrl, userId);
+    if (!person) {
+      const u = repos.users.getProfile(userId);
+      throw new HttpError(409, `${u?.display_name || u?.email || "That person"} hasn’t connected a Forgejo account, so the issue can’t be assigned to them.`, "forgejo_account_needed");
+    }
+    return person.login;
+  }
+
+  /** The issue's label ids once the card is in `data.sectionId` with `data.priority` and `data.tags`. */
+  async function labelsAfter(link, repo, board, current, data, before) {
+    const labels = await repo.labels();
+    const byId = new Map([...current, ...labels].map((l) => [l.id, l]));
+    let ids = current.map((l) => l.id);
+    if (data.sectionId !== undefined && !(board.doneIsFree && data.sectionId === board.done.id)) {
+      const columnIds = new Set(link.columns.map((c) => c.labelId));
+      const column = board.columns.find((c) => c.sectionId === data.sectionId);
+      if (column && !labels.some((l) => l.id === column.labelId)) {
+        throw new HttpError(409, `The label ${column.labelName} is no longer in the repo.`, "forgejo_label_missing");
+      }
+      ids = ids.filter((id) => !columnIds.has(id));
+      if (column) ids.push(column.labelId);
+    }
+    if (data.priority !== undefined && labels.some((l) => priorityOf(l.name) !== null)) {
+      ids = ids.filter((id) => priorityOf(byId.get(id).name) === null);
+      const wanted = data.priority ? labels.find((l) => priorityOf(l.name) === data.priority) : null;
+      if (wanted) ids.push(wanted.id);
+    }
+    if (data.tags !== undefined) {
+      const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+      const removed = before.filter((t) => !data.tags.some((x) => same(x, t)));
+      ids = ids.filter((id) => !removed.some((t) => same(t, byId.get(id).name)));
+      for (const tag of data.tags.filter((t) => t && !before.some((x) => same(x, t)))) {
+        ids.push((labels.find((l) => same(l.name, tag)) ?? (await repo.createLabel(tag))).id);
+      }
+    }
+    return [...new Set(ids)];
+  }
+
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+  /**
+   * Sends a task's changes to its issue. Returns what to call once they are kept here too, or null when the task is no
+   * issue or nothing Forgejo knows of changed. Throws (and nothing is kept) when Forgejo refuses.
+   */
+  async function push(task, data, userId) {
+    const found = linkOfTask(task.id);
+    if (!found) {
+      if (data.listId && data.listId !== task.listId && !task.parentId && store.linkFor(data.listId)) {
+        throw new HttpError(409, "That board is a Forgejo repo. Add a new card there instead.", "forgejo_linked");
+      }
+      return null;
+    }
+    const { row, link } = found;
+    if (data.listId && data.listId !== task.listId) {
+      throw new HttpError(409, `This card is issue #${row.number} in ${link.owner}/${link.repo}, so it can’t move to another list.`, "forgejo_linked");
+    }
+    const board = boardOf(link);
+    const edit = {};
+    const gone = typeof data.deletedAt === "number" && data.deletedAt > 0;
+    if (data.title !== undefined && data.title !== task.title) edit.title = data.title;
+    if (gone) edit.state = "closed"; // an issue is closed, never deleted
+    else if (data.isDone !== undefined && data.isDone !== task.isDone) edit.state = data.isDone ? "closed" : "open";
+    let due = row.due;
+    if (data.dueAt !== undefined) {
+      due = data.dueAt === null ? null : dayOfDue(data.dueAt, data.dueHasTime ?? task.dueHasTime);
+      if (due !== row.due) Object.assign(edit, due === null ? { unset_due_date: true } : { due_date: `${due}T12:00:00Z` });
+    }
+    const moved = {};
+    for (const key of ["sectionId", "priority", "tags"]) if (!gone && data[key] !== undefined && !same(data[key], task[key])) moved[key] = data[key];
+    const assigned = data.assigneeId !== undefined && !same(data.assigneeId, task.assigneeId);
+    if (Object.keys(edit).length === 0 && Object.keys(moved).length === 0 && !assigned) return null;
+
+    const repo = await repoAs(link, userId);
+    const login = assigned && data.assigneeId ? loginOf(link, data.assigneeId) : null;
+    const now = Object.keys(moved).length > 0 || assigned ? await repo.issue(row.number) : null;
+    if (assigned) {
+      // Notient shows one person; the others on the issue stay.
+      const was = task.assigneeId ? store.personOfUser(link.baseUrl, task.assigneeId)?.login : null;
+      edit.assignees = [...new Set([...(login ? [login] : []), ...(now.assignees ?? []).map((a) => a.login).filter((l) => l !== was)])];
+    }
+    const labels = now && Object.keys(moved).length > 0 ? await labelsAfter(link, repo, board, now.labels ?? [], moved, task.tags) : null;
+    try {
+      if (labels && !same([...labels].sort(), (now.labels ?? []).map((l) => l.id).sort())) await repo.setLabels(row.number, labels);
+      if (Object.keys(edit).length > 0) await repo.editIssue(row.number, edit);
+    } catch (error) {
+      sync(link.id).catch(() => {}); // half of it may have been taken
+      throw error;
+    }
+    return async () => {
+      store.updateIssue({ linkId: link.id, number: row.number, updatedAt: row.updatedAt, due });
+      try {
+        const issue = await repo.issue(row.number);
+        await applyIssue(link, issue, { force: true });
+      } catch (error) {
+        logger?.warn?.({ err: error }, "Forgejo issue not read back"); // the next sync does
+      }
+    };
+  }
+
+  /** A new card on a linked board is a new issue. Returns the task made for it, or null when the list is no repo. */
+  async function create({ listId, data, notes, userId }) {
+    const link = store.linkFor(listId);
+    if (!link || data.parentId) return null;
+    const board = boardOf(link);
+    const repo = await repoAs(link, userId);
+    const labels = await labelsAfter(link, repo, board, [], { sectionId: data.sectionId ?? null, priority: data.priority ?? null, tags: data.tags ?? [] }, []);
+    const due = data.dueAt ? dayOfDue(data.dueAt, data.dueHasTime !== false) : null;
+    let issue = await repo.createIssue({
+      title: data.title,
+      body: notes?.trim() ?? "",
+      labels,
+      ...(data.assigneeId ? { assignees: [loginOf(link, data.assigneeId)] } : {}),
+      ...(due ? { due_date: `${due}T12:00:00Z` } : {}),
+    });
+    if (data.isDone) issue = await repo.editIssue(issue.number, { state: "closed" });
+    await applyIssue(link, issue);
+    const { taskId } = store.issue(link.id, issue.number);
+    // What Forgejo has no place for: the time of day, a reminder, a flag, where the card sits.
+    const own = {};
+    for (const key of ["dueAt", "dueHasTime", "remindAt", "flagged", "recurrence", "sortOrder", "sectionId", "priority"]) if (data[key] !== undefined) own[key] = data[key];
+    if (data.url) own.url = data.url;
+    return repos.tasks.update({ userId: board.userId, id: taskId, data: own });
+  }
+
+  /** The comment's id in Forgejo, or null when the task is no issue. */
+  async function comment(taskId, body, userId) {
+    const found = linkOfTask(taskId);
+    if (!found) return null;
+    const made = await (await repoAs(found.link, userId)).comment(found.row.number, body);
+    return String(made.id);
+  }
+
+  async function removeComment(taskId, note, userId) {
+    const found = linkOfTask(taskId);
+    if (!found || !note.externalId) return;
+    if (note.externalId === "body") throw new HttpError(409, "That is the issue’s own description. Edit it in Forgejo.", "forgejo_linked");
+    try {
+      await (await repoAs(found.link, userId)).deleteComment(note.externalId);
+    } catch (error) {
+      if (error.remoteStatus !== 404) throw error; // gone there already
+    }
+  }
+
+  // --- setup
+
+  async function repos_(account) {
+    return (await clientFor(account)).repos();
+  }
+
+  /** What a repo offers a board: its labels and the people issues can be assigned to. */
+  async function look(account, owner, name) {
+    const repo = (await clientFor(account)).repo(owner, name);
+    const [info, labels, people] = await Promise.all([repo.get(), repo.labels(), repo.assignees()]);
+    if (info.has_issues === false) throw new HttpError(409, "Issues are turned off in that repo.", "forgejo_no_issues");
+    return { info, labels, people: people ?? [] };
+  }
+
+  /** Links a list to a repo: a column for each label given, in that order, and Done for finished issues. */
+  async function link({ list, account, owner, name, labelIds, people }) {
+    const seen = await look(account, owner, name);
+    const chosen = labelIds.map((id) => {
+      const label = seen.labels.find((l) => l.id === id);
+      if (!label) throw new HttpError(400, "One of those labels is not in the repo.", "invalid_label");
+      return label;
+    });
+    const sections = repos.taskSections.list({ userId: list.userId, listId: list.id });
+    let last = Math.max(0, ...sections.map((s) => s.sortOrder ?? 0));
+    const sectionNamed = (title, color) => {
+      const old = sections.find((s) => s.name.trim().toLowerCase() === title.toLowerCase());
+      if (old) return old;
+      const now = Date.now();
+      const made = repos.taskSections.create({ userId: list.userId, data: { id: nanoid(), listId: list.id, name: title, color, sortOrder: ++last, createdAt: now, updatedAt: now } });
+      sections.push(made);
+      return made;
+    };
+    const columns = chosen.map((l) => ({ sectionId: sectionNamed(columnName(l.name), `#${l.color.replace(/^#/, "")}`).id, labelId: l.id, labelName: l.name }));
+    if (new Set(columns.map((c) => c.sectionId)).size < columns.length) {
+      throw new HttpError(400, "Two of those labels would have the same column.", "invalid_label");
+    }
+    sectionNamed("Done", "#34C759");
+    const made = await store.createLink({
+      listId: list.id,
+      baseUrl: account.baseUrl,
+      owner: seen.info.owner.login,
+      repo: seen.info.name,
+      columns,
+      secret: randomBytes(24).toString("hex"),
+      ownerId: list.userId,
+    });
+    repos.taskLists.update({ userId: list.userId, id: list.id, data: { viewMode: "board" } });
+    await setPeople(made, seen.people, people);
+    sync(made.id, { full: true }).catch(() => {});
+    return made;
+  }
+
+  /** Who can be assigned on the board: `chosen` is [{ login, isBot }]. */
+  async function setPeople(link, assignable, chosen) {
+    const keep = new Set();
+    for (const c of chosen) {
+      const remote = assignable.find((a) => a.login === c.login);
+      if (!remote) continue;
+      const person = await personFor(link.baseUrl, remote);
+      if (store.isStandIn(person.userId)) store.setBot(person, c.isBot);
+      store.addToBoard(link.id, person.userId);
+      keep.add(person.userId);
+    }
+    for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
+  }
+
+  return { connect, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+}

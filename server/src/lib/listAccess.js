@@ -41,7 +41,15 @@ export function createListAccess(repos) {
         : null;
     };
     const shares = repos.taskListShares.findByListId(listId) ?? [];
-    return [person(list.userId, "owner"), ...shares.map((s) => person(s.sharedWithUserId, s.permission))].filter(Boolean);
+    const people = [person(list.userId, "owner"), ...shares.map((s) => person(s.sharedWithUserId, s.permission))].filter(Boolean);
+    // A board linked to a repo also has its collaborators, for assigning: most are stand-ins who never sign in here.
+    const link = repos.forgejo.linkFor(listId);
+    for (const p of link ? repos.forgejo.people(link.id) : []) {
+      if (people.some((x) => x.id === p.userId)) continue;
+      const made = person(p.userId, p.isBot ? "bot" : "collaborator");
+      if (made) people.push({ ...made, email: "", login: p.login });
+    }
+    return people;
   }
 
   return {

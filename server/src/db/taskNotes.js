@@ -8,7 +8,7 @@ import { nanoid } from "nanoid";
 
 export function createTaskNotesRepository(db) {
   const listStmt = db.prepare(`
-    SELECT n.id, n.task_id, n.user_id, n.body, n.created_at,
+    SELECT n.id, n.task_id, n.user_id, n.body, n.created_at, n.external_id,
            u.email, u.display_name, u.avatar_icon, u.avatar_color, u.avatar_url, u.avatar_updated_at
     FROM task_notes n
     LEFT JOIN users u ON u.id = n.user_id
@@ -16,16 +16,18 @@ export function createTaskNotesRepository(db) {
     ORDER BY n.created_at ASC, n.rowid ASC
   `);
   const oneStmt = db.prepare(`
-    SELECT n.id, n.task_id, n.user_id, n.body, n.created_at,
+    SELECT n.id, n.task_id, n.user_id, n.body, n.created_at, n.external_id,
            u.email, u.display_name, u.avatar_icon, u.avatar_color, u.avatar_url, u.avatar_updated_at
     FROM task_notes n
     LEFT JOIN users u ON u.id = n.user_id
     WHERE n.id = ?
   `);
   const insertStmt = db.prepare(
-    "INSERT INTO task_notes (id, task_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO task_notes (id, task_id, user_id, body, created_at, external_id) VALUES (?, ?, ?, ?, ?, ?)",
   );
   const deleteStmt = db.prepare("DELETE FROM task_notes WHERE id = ?");
+
+  const editStmt = db.prepare("UPDATE task_notes SET body = ? WHERE id = ?");
 
   const map = (row) => ({
     id: row.id,
@@ -33,6 +35,7 @@ export function createTaskNotesRepository(db) {
     userId: row.user_id,
     body: row.body,
     createdAt: row.created_at,
+    externalId: row.external_id ?? null,
     author: {
       id: row.user_id,
       name: row.display_name || row.email || "",
@@ -52,10 +55,13 @@ export function createTaskNotesRepository(db) {
       const row = oneStmt.get(id);
       return row ? map(row) : null;
     },
-    create({ taskId, userId, body }) {
+    create({ taskId, userId, body, createdAt = Date.now(), externalId = null }) {
       const id = nanoid();
-      insertStmt.run(id, taskId, userId, body, Date.now());
+      insertStmt.run(id, taskId, userId, body, createdAt, externalId);
       return this.find(id);
+    },
+    edit(id, body) {
+      editStmt.run(body, id);
     },
     remove(id) {
       deleteStmt.run(id);

@@ -658,4 +658,75 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    id: 39,
+    name: "add_forgejo",
+    up: `
+      -- NULL: a person with an account here. 'forgejo': a stand-in for a Forgejo user, who cannot sign in.
+      ALTER TABLE users ADD COLUMN kind TEXT;
+      -- The Forgejo comment a note is ('body': the issue's own text).
+      ALTER TABLE task_notes ADD COLUMN external_id TEXT;
+
+      CREATE TABLE forgejo_accounts (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL DEFAULT 'forgejo', -- lib/integrations.js
+        base_url TEXT NOT NULL,
+        remote_id INTEGER NOT NULL,
+        login TEXT NOT NULL,
+        token TEXT NOT NULL, -- Encrypted
+        created_at INTEGER NOT NULL,
+        UNIQUE (user_id, base_url),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE TABLE forgejo_links (
+        id TEXT PRIMARY KEY,
+        list_id TEXT NOT NULL UNIQUE,
+        provider TEXT NOT NULL DEFAULT 'forgejo',
+        base_url TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        repo TEXT NOT NULL,
+        columns TEXT NOT NULL DEFAULT '[]',
+        webhook_secret TEXT NOT NULL, -- Encrypted
+        cursor TEXT, -- newest issue change read (Forgejo's clock)
+        comments_cursor TEXT,
+        full_at INTEGER,
+        synced_at INTEGER,
+        last_error TEXT,
+        failed_at INTEGER,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY (list_id) REFERENCES task_lists(id) ON DELETE CASCADE
+      );
+      CREATE TABLE forgejo_issues (
+        link_id TEXT NOT NULL,
+        task_id TEXT NOT NULL UNIQUE,
+        number INTEGER NOT NULL,
+        html_url TEXT NOT NULL,
+        remote_updated_at INTEGER NOT NULL,
+        due TEXT,
+        comments_at INTEGER,
+        PRIMARY KEY (link_id, number),
+        FOREIGN KEY (link_id) REFERENCES forgejo_links(id) ON DELETE CASCADE,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+      CREATE TABLE forgejo_users (
+        base_url TEXT NOT NULL,
+        remote_id INTEGER NOT NULL,
+        login TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        is_bot INTEGER NOT NULL DEFAULT 0,
+        avatar_source TEXT,
+        PRIMARY KEY (base_url, remote_id),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_forgejo_users_user ON forgejo_users(user_id);
+      CREATE TABLE forgejo_people (
+        link_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        PRIMARY KEY (link_id, user_id),
+        FOREIGN KEY (link_id) REFERENCES forgejo_links(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `,
+  },
 ];
