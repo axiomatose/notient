@@ -3,7 +3,7 @@
 // tab bar and a wide window's sidebar; a list whose rows push shows its detail
 // beside it when wide. Who is signed in is the bar button the menu opens.
 use EmptyState from "exact:content"
-use liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"
+use fileDrops, FileDrop, liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"
 
 routes nav:
   tab notes "/":
@@ -156,8 +156,6 @@ type ImportReply = {
 
 type ExportReply = {
   ok: bool,
-  path: string,
-  name: string,
   error: string,
   count: number,
   skipped: number,
@@ -750,7 +748,6 @@ fn backdropName(k: string) -> string = k == "none" ? "None" : k == "arc-bands" ?
 fn backdropPicture(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands.webp" : k == "aurora" ? "assets/backgrounds/aurora.webp" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal.webp" : k == "coral-glow" ? "assets/backgrounds/coral-glow.webp" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands.webp" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora.webp" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight.webp" : k == "dark-ember" ? "assets/backgrounds/dark-ember.webp" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field.webp" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh.webp" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir.webp" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth.webp" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh.webp" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop.webp" : k == "honey-ember" ? "assets/backgrounds/honey-ember.webp" : k == "ink-wash" ? "assets/backgrounds/ink-wash.webp" : k == "linen-weave" ? "assets/backgrounds/linen-weave.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon.webp" : k == "paper-fold" ? "assets/backgrounds/paper-fold.webp" : k == "rain-prism" ? "assets/backgrounds/rain-prism.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift.webp" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight.webp" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon.webp" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom.webp" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment.webp" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide.webp" : ""
 fn backdropTexture(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands-texture.png" : k == "aurora" ? "assets/backgrounds/aurora-texture.png" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal-texture.png" : k == "coral-glow" ? "assets/backgrounds/coral-glow-texture.png" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands-texture.png" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora-texture.png" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight-texture.png" : k == "dark-ember" ? "assets/backgrounds/dark-ember-texture.png" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field-texture.png" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh-texture.png" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir-texture.png" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth-texture.png" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh-texture.png" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop-texture.png" : k == "honey-ember" ? "assets/backgrounds/honey-ember-texture.png" : k == "ink-wash" ? "assets/backgrounds/ink-wash-texture.png" : k == "linen-weave" ? "assets/backgrounds/linen-weave-texture.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon-texture.png" : k == "paper-fold" ? "assets/backgrounds/paper-fold-texture.png" : k == "rain-prism" ? "assets/backgrounds/rain-prism-texture.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift-texture.png" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight-texture.png" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon-texture.png" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom-texture.png" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment-texture.png" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide-texture.png" : ""
 fn backdropThumb(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands.png" : k == "aurora" ? "assets/backgrounds/aurora.png" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal.png" : k == "coral-glow" ? "assets/backgrounds/coral-glow.png" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands.png" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora.png" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight.png" : k == "dark-ember" ? "assets/backgrounds/dark-ember.png" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field.png" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh.png" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir.png" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth.png" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh.png" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop.png" : k == "honey-ember" ? "assets/backgrounds/honey-ember.png" : k == "ink-wash" ? "assets/backgrounds/ink-wash.png" : k == "linen-weave" ? "assets/backgrounds/linen-weave.png" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon.png" : k == "paper-fold" ? "assets/backgrounds/paper-fold.png" : k == "rain-prism" ? "assets/backgrounds/rain-prism.png" : k == "sand-drift" ? "assets/backgrounds/sand-drift.png" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight.png" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon.png" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom.png" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment.png" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide.png" : ""
-fn isImagePath(p: string) -> bool = [".png", ".jpg", ".jpeg", ".gif", ".webp"].filter(x => p.toLowerCase().endsWith(x)).length > 0
 fn folderLabel(f: string) -> string = f == "" ? "Unfiled" : f
 // A folder path is "A/B/C": its depth, its own name, and whether a note sits in it or below it.
 fn folderDepth(f: string) -> number = f == "" ? 0 : f.split("/").length - 1
@@ -1135,6 +1132,8 @@ component App:
   resource session = loadSession() as shape Session else empty()
   // The room the window's own buttons take at the left of the page's title bar (macOS).
   resource chrome = titlebar() as shape Titlebar else empty()
+  // Files from other apps held over the window or let go on it.
+  resource drops = fileDrops() as shape FileDrop else empty()
   resource libNow = loadNotes() as shape Notes else empty()
   resource codeHl = highlightCode(hlBody) as shape CodeHighlights else empty()
   resource lists = loadLists() as shape TaskLists else empty()
@@ -1434,8 +1433,9 @@ component App:
   // The icon and color are sent whole: "" clears (the initials show again).
   action saveStyle(icon: string, color: string):
     send profileStyled = updateStyle(icon, color)
-  action pickPhoto(name: string, path: string, type: string):
-    send avatarUploaded = uploadAvatar(name, path, type)
+  action pickPhoto:
+    if !pending(avatarUploaded):
+      send avatarUploaded = uploadAvatar()
   action removePhoto:
     send avatarRemoved = removeAvatar()
   action changePasswordNow(current: string, next: string):
@@ -1492,9 +1492,10 @@ component App:
   action toggleEditorPin:
     editorPinned = !editorPinned
     lastEdit = performanceNow()
-  action imageChosen(names: string, paths: string, types: string):
+  // The native module asks for the images ("").
+  action pickNoteImage:
     if !pending(noteImage):
-      send noteImage = uploadNoteImages(editorNoteId, names, paths, types)
+      send noteImage = uploadNoteImages(editorNoteId, "")
   // The uploaded image lands at the end of the body as Markdown (the editor's own value, so autosave keeps it).
   action caretMoved(e: InputEvent):
     caret = e.selectionEnd
@@ -1684,8 +1685,6 @@ component App:
     send personUnshared = unshareNote(id)
   action openPublic(slug: string):
     nav = push(nav, path("publicNote", slug))
-  action addImage(noteId: string, name: string, path: string, mime: string):
-    send noteImage = uploadNoteImage(noteId, name, path, mime)
   action openTaskDetail(id: string):
     if wide:
       drawerTask = id
@@ -1876,8 +1875,9 @@ component App:
       send taskNoteAdded = addTaskNote(taskId, body.trim())
   action dropTaskNote(taskId: string, noteId: string):
     send taskNoteRemoved = removeTaskNote(taskId, noteId)
-  action addTaskImage(taskId: string, name: string, path: string, mime: string):
-    send taskImageR = uploadTaskImage(taskId, name, path, mime)
+  action addTaskImage(taskId: string):
+    if !pending(taskImageR):
+      send taskImageR = uploadTaskImages(taskId, "")
   // Done is ordered by completion time, so a card dropped back inside Done has nowhere new to go: nothing is sent and
   // the host returns it to where it was (a placeTask would only write a sort order the column ignores).
   // Dragging a task: a card is a `draggable` link carrying its id, and cards, lists and collapsed columns take it (`dropAccept`).
@@ -1968,22 +1968,22 @@ component App:
       templateNotice = `Saved “${listName(allLists, openList)}” as a template`
       send templateSaved = saveListTemplate(openList, listName(allLists, openList))
   // Files dropped on the window: images go to the open note or task, Markdown and text files (and folders of them) become notes.
-  // EXACT3-STUB (files): macOS takes no file drop yet. To restore, put dragenter=dropEntered, dragleave=dropLeft and drop=filesDropped on `main`.
-  state dropOver = false
-  action dropEntered:
-    dropOver = true
-  action dropLeft:
-    dropOver = false
-  action filesDropped(e: DragEvent):
-    dropOver = false
-    let imgs = e.files.filter(f => isImagePath(f))
-    let rest = e.files.filter(f => !isImagePath(f))
-    if imgs.length > 0 && crumbOnNote && !pending(noteImage):
-      imageChosen(imgs.join("\n"), imgs.join("\n"), "")
-    elif imgs.length > 0 && openTask != "" && !pending(taskImageR):
-      send taskImageR = uploadTaskImages(openTask, imgs.join("\n"), imgs.join("\n"))
-    if rest.length > 0 && !pending(notesImported):
-      send notesImported = importNotes(rest.join("\n"))
+  derive dropOver = drops.status == "over"
+  task filesDropped when drops.status == "drop" key=drops.ticks:
+    after(1, takeDrop)
+  action takeDrop:
+    if session.signedIn && drops.images != "":
+      if crumbOnNote:
+        if !pending(noteImage):
+          send noteImage = uploadNoteImages(editorNoteId, drops.images)
+      elif openTask != "":
+        if !pending(taskImageR):
+          send taskImageR = uploadTaskImages(openTask, drops.images)
+      else:
+        templateNotice = "Open a note or task to add images to it."
+    if session.signedIn && drops.notes != "" && !pending(notesImported):
+      templateNotice = "Importing…"
+      send notesImported = importNotes(drops.notes)
   action afterImport:
     match notesImported:
       some(r):
@@ -1991,10 +1991,10 @@ component App:
       none:
         templateNotice = templateNotice
   // Export: one note, one folder (with its subfolders) or the whole library, downloaded then handed to the save panel.
-  // EXACT3-STUB (files): macOS cannot save a file by path yet. To restore: templateNotice = "Preparing the export…", then
-  // send exportMade = exportNotes(kind, id, folder, name, vaults), if !pending(exportMade).
   action exportNow(kind: string, id: string, folder: string, name: string, vaults: bool):
-    templateNotice = "Exporting isn’t available in this version yet."
+    if !pending(exportMade):
+      templateNotice = "Preparing the export…"
+      send exportMade = exportNotes(kind, id, folder, name, vaults)
   action exportThisNote:
     if editorNoteId != "":
       exportNow("note", editorNoteId, "", editorTitle.trim() == "" ? "Untitled" : editorTitle.trim(), true)
@@ -2021,9 +2021,8 @@ component App:
       some(r):
         if r.ok:
           templateNotice = `Exported ${r.count} note${r.count == 1 ? "" : "s"}${r.skipped > 0 ? `; left out ${r.skipped} vault note${r.skipped == 1 ? "" : "s"}` : ""}`
-          // EXACT3-STUB (files): saveFile("export-save", r.path, r.name)
         else:
-          templateNotice = `Couldn’t export. (${r.error})`
+          templateNotice = r.error == "" ? "" : `Couldn’t export. (${r.error})`
       none:
         templateNotice = templateNotice
   // A new folder is made from the notes home, so it can exist before a note is filed in it; the parent is optional.
@@ -2452,8 +2451,7 @@ component App:
       position="relative"
       display="flex"
       flex-direction=(wide && session.signedIn ? "row" : "column")
-      input id="export-save" display="none" outline="none" aria-label="Export file name"
-      if dropOver && wide:
+      if dropOver && wide && session.signedIn:
         column position="absolute" inset=12 z-index=60 align-items="center" justify-content="center" gap=6 border="3px dashed AccentColor" border-radius=18 background-color="light-dark(#ffffffd9, #000000d9)" pointer-events="none" testId="drop-overlay":
           text "Drop to import" font="-exact-title2" font-weight=600
           text "Images go into the open note or task. Markdown files and folders become notes." font="-exact-subheadline"
@@ -2872,7 +2870,7 @@ component App:
                       share=openShare,
                       saveTpl=saveNoteAsTemplate,
                       exportIt=exportThisNote,
-                      pickImageDone=imageChosen,
+                      pickImage=pickNoteImage,
                       chromeHidden=noteChromeHidden,
                       onScroll=noteScrolled,
                       onCaret=caretMoved,
@@ -3164,7 +3162,7 @@ component App:
                   share=openShare,
                   saveTpl=saveNoteAsTemplate,
                   exportIt=exportThisNote,
-                  pickImageDone=imageChosen,
+                  pickImage=pickNoteImage,
                   chromeHidden=noteChromeHidden,
                   onScroll=noteScrolled,
                   onCaret=caretMoved,
@@ -5227,15 +5225,6 @@ component Settings:
     icon = ""
     color = ""
     saveStyle("", "")
-  action chooseFile:
-    // EXACT3-STUB (files): showPicker("settings-avatar")
-    color = color
-  action photoPicked(files: Picked[]):
-    match files.at(0):
-      some(f):
-        pickPhoto(f.name, f.path, f.type)
-      none:
-        picking = picking
   action savePassword:
     if pwCurrent != "" && pwNew.length >= 8 && pwNew == pwConfirm && !pwSaving:
       changePasswordNow(pwCurrent, pwNew)
@@ -5282,7 +5271,7 @@ component Settings:
             onColor=pickColor,
             onNone=clearStyle
           )
-        button press=chooseFile disabled=true testId="avatar-upload":
+        button press=pickPhoto testId="avatar-upload":
           text "Upload photo"
         button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
           text "Remove photo"
@@ -5290,14 +5279,6 @@ component Settings:
           text "Use initials"
         if photoError != "" && !photoSaving:
           text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
-        // EXACT3-STUB (files): macOS cannot show a file input yet.
-        // input type="file" aria-label="Choose an image"
-        //   accept="image/*"
-        //   id="settings-avatar"
-        //   display="none"
-        //   change=photoPicked
-        //   testId="settings-avatar-input"
-        //   outline="none"
       section:
         row gap=8 align-items="center":
           input value=nameDraft
@@ -5775,15 +5756,8 @@ component TaskEditor:
   action doSave:
     saveClose(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
   action pickImage:
-    // EXACT3-STUB (files): showPicker("task-image")
-    touched = touched
-  action imagePicked(files: Picked[]):
-    match files.at(0):
-      some(f):
-        save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
-        addImage(task.id, f.name, f.path, f.type)
-      none:
-        touched = touched
+    autoSave()
+    addImage(task.id)
   derive simple = listOf(lists, listSel).grocery
   // The drawer lays the form out in two columns (two lists side by side); the sheet keeps one.
   derive cols = drawer ? ["left", "right"] : ["all"]
@@ -5874,7 +5848,8 @@ component TaskEditor:
                     formats=fmtNow.formats,
                     unavailable=fmtNow.unavailable,
                     link=fmtNow.link,
-                    imageInput="",
+                    images=false,
+                    pickImage=noCode,
                     collapsed=false,
                     codeHere=noCode,
                     extras=false,
@@ -6143,7 +6118,7 @@ component TaskEditor:
                 header:
                   text "Images" testId="task-images-header"
                 row gap=8 align-items="center":
-                  button press=pickImage disabled=true testId="task-image":
+                  button press=pickImage testId="task-image":
                     text "Add Image"
                 if images.length > 0:
                   row flex-wrap="wrap" gap=8:
@@ -6161,14 +6136,6 @@ component TaskEditor:
                 row:
                   button press=trash destructive=true testId="task-delete" flex=1:
                     text "Delete Task"
-    // EXACT3-STUB (files): macOS cannot show a file input yet.
-    // input type="file" aria-label="Choose an image"
-    //   accept="image/*"
-    //   id="task-image"
-    //   display="none"
-    //   change=imagePicked
-    //   testId="task-image-input"
-    //   outline="none"
 
 component SignIn:
   props:
@@ -6557,7 +6524,7 @@ component NoteEditor:
     share: action
     saveTpl: action
     exportIt: action
-    pickImageDone: action
+    pickImage: action
     chromeHidden: bool
     onScroll: action
     fresh: bool
@@ -6624,8 +6591,7 @@ component NoteEditor:
     if name == "heading":
       runFormat("heading", "2")
     elif name == "image":
-      // EXACT3-STUB (files): showPicker("note-image")
-      selStart = selStart
+      pickImage()
     elif name == "dismiss":
       blur("note-body")
     else:
@@ -6635,9 +6601,6 @@ component NoteEditor:
   action doneTitleEdit:
     titleEditing = false
     focus("note-body")
-  action imagePicked(files: Picked[]):
-    if files.length > 0:
-      pickImageDone(files.map(f => f.name).join("\n"), files.map(f => f.path).join("\n"), files.map(f => f.type).join("\n"))
   // The filler below the text: focus the body with the caret at its end (focus alone leaves the caret where it was).
   action focusBody:
     focus("note-body")
@@ -6746,7 +6709,8 @@ component NoteEditor:
               formats=fmtNow.formats,
               unavailable=fmtNow.unavailable,
               link=fmtNow.link,
-              imageInput="note-image",
+              images=true,
+              pickImage=pickImage,
               collapsed=selCollapsed,
               codeHere=codePlaceholder,
               extras=true,
@@ -6830,15 +6794,6 @@ component NoteEditor:
         if imageError != "":
           text imageError color="-exact-system-red" font="-exact-footnote" testId="note-image-error"
         text metaLine color="-exact-secondary-label" font="-exact-footnote" testId="note-info"
-      // EXACT3-STUB (files): macOS cannot show a file input yet.
-      // input type="file" aria-label="Choose an image"
-      //   accept="image/*"
-      //   multiple=true
-      //   id="note-image"
-      //   display="none"
-      //   change=imagePicked
-      //   testId="note-image-input"
-      //   outline="none"
     column id="note-more-pop" popover="auto" role="menu" aria-label="More" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="14rem" testId="note-more-pop":
       button role="menuitem" press=share(noteId) popovertarget="note-more-pop" popovertargetaction="hide" testId="note-share":
         image "symbol:share"
@@ -7880,7 +7835,8 @@ component EventEditor:
             formats=fmtNow.formats,
             unavailable=fmtNow.unavailable,
             link=fmtNow.link,
-            imageInput="",
+            images=false,
+            pickImage=noCode,
             collapsed=false,
             codeHere=noCode,
             extras=false,
@@ -8207,7 +8163,8 @@ component MarkdownToolbar:
     formats: string
     unavailable: string
     link: string
-    imageInput: string
+    images: bool
+    pickImage: action
     collapsed: bool
     codeHere: action
     extras: bool
@@ -8232,9 +8189,6 @@ component MarkdownToolbar:
       run(command, "")
   action fmtHeading(level: string):
     run("heading", level)
-  action pickImage:
-    // EXACT3-STUB (files): showPicker(imageInput)
-    linkOpen = linkOpen
   action openLink:
     linkUrl = imageLine ? imageHref : link
     linkOpen = true
@@ -8430,7 +8384,7 @@ component MarkdownToolbar:
             unavailable=unavailable,
             apply=fmt
           )
-          if imageInput != "":
+          if images:
             view width=0
               height=20
               flex-shrink=0
@@ -8438,8 +8392,6 @@ component MarkdownToolbar:
               border-left="1px solid -exact-separator"
             button appearance="none"
               press=pickImage
-              disabled=true
-              opacity=0.35
               aria-label="Add Image"
               testId="note-image"
               flex-shrink=0

@@ -2,9 +2,9 @@
  * Component: what the data functions stand on in Exact 3: settings, requests, the offline copy, date labels
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { loadCache, prepareLive, request, saveCache, saveSettings, settings, signedIn, signedOut } from 'local/notient';
+import { findNotes, loadCache, pickImages, prepareLive, readText, request, saveCache, saveExport, saveSettings, settings, signedIn, signedOut, upload } from 'local/notient';
 
-export { loadCache, prepareLive, saveCache };
+export { findNotes, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, upload };
 
 const DEFAULT_SERVER: string = import.meta.env.API_BASE_URL ?? 'http://127.0.0.1:8787';
 export const origin = DEFAULT_SERVER;

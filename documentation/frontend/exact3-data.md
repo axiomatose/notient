@@ -1,6 +1,6 @@
 # Exact 3 Data Layer
 
-**Status:** ⏳ In Progress | Whole app builds and runs on macOS (branch `chore/exact3`); file actions stubbed; other platforms not started
+**Status:** ⏳ In Progress | Whole app builds and runs on macOS (branch `chore/exact3`); other platforms not started
 
 ## Overview
 Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between calls or dynamic `obj[key]`. The Exact 2 functions are kept and run on a small stand-in layer over an app-owned Swift module.
@@ -14,9 +14,17 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
   - `saveCache(name, text)`, `loadCache(name)`: Application Support
   - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
+  - Files (below): `pickImages(many)`, `upload(server, path, field, noteId, file)`, `findNotes(files)`, `readText(file)`, `saveExport(server, path, name)`, stream `fileDrops: FileDrop {status, ticks, images, notes}`
   - `titlebar: Titlebar {left}` (stream): hides the window title, centres the window buttons on the page bar by moving them (`WindowButtons`), reports the room they take (0 in full screen), and takes down the toolbar Exact puts up with its Back button. Never a toolbar of our own: it takes every click in the top 52pt. Needs a visible window
 - **Token:** never returned to `app.ts` (reads as `"kept"`); sent only to the server that issued it; redirects to another scheme, host or port are not followed.
 - **Why not declared `source` requests:** their server is fixed at build; Notient's is the person's choice.
+
+## Files
+- A file is `id<TAB>name`, lines joined by `\n`; the path stays in Swift. `files = ""` in `uploadNoteImages` / `uploadTaskImages` opens the picker; `uploadAvatar()` always does.
+- `upload`: png, jpeg, webp, gif go as they are, anything else (HEIC) becomes JPEG; an avatar over 2 MB is shrunk to 1024 px. Local answers: 415 unreadable image, 413 over 10 MB.
+- `findNotes`: `.md .markdown .mdown .txt`, max 2 MB each and 3000; hidden files, `node_modules` and links skipped; folders become note folders.
+- `saveExport`: downloads, then the save panel. `ExportReply` not `ok` with an empty `error` = cancelled.
+- Drop: `FileDropArea`, a click-through view over the window that takes `.fileURL` only, so the page's own drags are untouched. `takeDrop` (contract) sends images to the open note or task, the rest to `importNotes`.
 
 ## Instant updates (`app.contract`, App)
 - `changes: Change[]` holds writes the server has not confirmed; `tasks`, `boardSubtasks`, `subtasks`, `recentTasks`, `lib` are the answers (`tasksNow`, `libNow`, …) with those applied (`tasksAfter`, `notesAfter`).
@@ -40,7 +48,6 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 ## To Do
 - Instant updates for sections, lists, new subtasks and calendar events (they show after the server answers); say so when a change is undone
-- Files: picker, upload, import, export, drop (`EXACT3-STUB`), as module operations
 - `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for web, Android, Linux; CI and `.github/exact-ref`
 
 ## Related: [notes](pages/notes/rich-text.md), [exact-migration](../exact-migration.md)

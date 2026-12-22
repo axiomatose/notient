@@ -2,7 +2,7 @@
  * Component: everything the app reads from and writes to the server, one function a source
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { label, loadCache, origin, prepareLive, saveCache, send } from './platform';
+import { findNotes, label, loadCache, origin, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
 import type { Store } from './platform';
 import type { Result, Sources } from './types';
 
@@ -70,9 +70,38 @@ const BUILTIN_LISTS: { id: string; name: string; blurb: string; tpl: ListTpl }[]
 const listSummary = (t: ListTpl): string => `${t.sections.length} section${t.sections.length === 1 ? '' : 's'} · ${t.tasks.length} task${t.tasks.length === 1 ? '' : 's'}`;
 
 
-// EXACT3-STUB (files): uploads, import and export need a file picker and file reads in the native module. The Exact 2
-// versions are in git before this file was split out of app.ts.
-const NO_FILES = 'Files aren’t available in this version yet.';
+// Files are lines of "id<TAB>file name" from the native module, which alone knows where they are. '' asks the person to pick.
+type Uploaded = { ok: boolean; error: string; urls: { url: string; name: string }[] };
+async function uploadImages(store: Store, path: string, field: string, noteId: string, files: string, many: boolean): Promise<Uploaded> {
+  const chosen = (files === '' ? await pickImages({ many }) : files).split('\n').filter((f) => f !== '');
+  const urls: Uploaded['urls'] = [];
+  let error = '';
+  for (const line of chosen) {
+    const [file = '', name = ''] = line.split('\t');
+    const got = await upload({ server: store.server, path, field, noteId, file });
+    if (got.status >= 200 && got.status < 300) {
+      const said = JSON.parse(got.body) as { file?: { url?: string } };
+      urls.push({ url: said.file?.url ?? '', name });
+    } else {
+      error = got.status === 0 ? OFFLINE : got.status === 401 ? 'Sign in again.' : got.status === 403 ? 'You can’t change this one.' : got.status === 413 ? 'The image is larger than 10 MB.' : got.status === 415 ? 'This kind of image can’t be used.' : 'The image could not be uploaded. Try again.';
+    }
+  }
+  return { ok: urls.length > 0, error: urls.length > 0 && error !== '' ? `Some images could not be uploaded. ${error}` : error, urls };
+}
+
+const NOTE_EXT = /\.(md|markdown|mdown|txt)$/i;
+const noteFromText = (file: string, text: string): { title: string; body: string } => {
+  const base = file.replace(NOTE_EXT, '').trim();
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  // The heading runs to the end of its line: without that anchor the lazy match keeps one letter.
+  const m = /^(?:\s*\n)*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\n|$)/.exec(clean);
+  if (m && m[1].trim() !== '') return { title: m[1].trim().slice(0, 200), body: clean.slice(m[0].length).replace(/^\n+/, '') };
+  return { title: (base === '' ? 'Untitled' : base).slice(0, 200), body: clean };
+};
+const folderOf = (parts: string[]): string => {
+  const joined = parts.join('/');
+  return joined.length > 120 ? joined.slice(joined.length - 120).replace(/^[^/]*\//, '') : joined;
+};
 
 const boardOf = (store: Store, listId: string): Promise<Answered> => callWith(store, `/tasks/board?listId=${encodeURIComponent(listId)}`);
 
@@ -557,12 +586,44 @@ export const sources: Sources = {
     const b = r.body as { title?: unknown; content?: unknown; bodyMarkdown?: unknown };
     return { found: true, title: String(b.title ?? ''), body: markdownOf(b.bodyMarkdown, b.content) };
   },
-  uploadNoteImage: () => ({ ok: false, url: '', error: NO_FILES }),
-  // Several picked images, one upload after another; the urls come back one per line.
-  uploadNoteImages: () => ({ ok: false, url: '', error: NO_FILES }),
-  importNotes: () => ({ ok: false, imported: 0, skipped: 0, error: NO_FILES }),
-  // The export is downloaded straight to a scratch file (the bytes never enter the module); the save panel then copies it.
-  exportNotes: () => ({ ok: false, path: '', name: '', error: NO_FILES, count: 0, skipped: 0 }),
+  // One upload after another; the answers come back as lines of "url<TAB>file name".
+  uploadNoteImages: async ([noteId, files], store) => {
+    const r = await uploadImages(store, '/uploads/images', 'image', noteId, files, true);
+    return { ok: r.ok, url: r.urls.map((u) => `${u.url}\t${u.name.replace(/[\[\]()]/g, ' ').trim()}`).join('\n'), error: r.error };
+  },
+  importNotes: async ([files], store) => {
+    const found = JSON.parse(await findNotes({ files })) as { files: { id: string; name: string; folder: string[] }[]; skipped: number };
+    let imported = 0;
+    let skipped = found.skipped;
+    let error = '';
+    for (const file of found.files) {
+      let text = '';
+      try {
+        text = await readText({ file: file.id });
+      } catch {
+        skipped++;
+        continue;
+      }
+      const n = noteFromText(file.name, text);
+      const folder = folderOf(file.folder);
+      const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title: n.title, bodyMarkdown: n.body, ...(folder !== '' ? { folder } : {}) }) });
+      if (r.ok) imported++;
+      else {
+        skipped++;
+        error = r.error;
+      }
+    }
+    return { ok: imported > 0, imported, skipped, error: imported === 0 && error === '' ? 'No Markdown or text files found.' : error };
+  },
+  // The native module downloads the file and asks where to keep it. Not ok without an error: the person cancelled.
+  exportNotes: async ([kind, id, folder, name, vaults], store) => {
+    const safe = (name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'Notient notes').slice(0, 100);
+    const query = [kind === 'folder' && folder !== '' ? `folder=${encodeURIComponent(folder)}` : '', vaults ? 'includeVaults=1' : ''].filter((q) => q !== '').join('&');
+    const path = kind === 'note' ? `/notes/${encodeURIComponent(id)}/export` : `/notes/export${query === '' ? '' : `?${query}`}`;
+    const r = await saveExport({ server: store.server, path, name: `${safe}.${kind === 'note' ? 'md' : 'zip'}` });
+    const error = r.saved || r.status === 200 ? '' : r.status === 0 ? OFFLINE : r.status === -1 ? 'The file could not be saved there.' : r.status === 401 ? 'Sign in again.' : `The server answered ${r.status}.`;
+    return { ok: r.saved, error, count: r.count, skipped: r.skipped };
+  },
   loadLists: async (_args, store): Promise<Result<'loadLists'>> => {
     const owner = who(store);
     if (owner === '') return { owner, lists: [] };
@@ -926,9 +987,10 @@ export const sources: Sources = {
     const items = (r.body as { attachments?: { id: string; url?: string | null }[] }).attachments ?? [];
     return { owner, taskId, items: items.filter((a) => a.url).map((a) => ({ id: a.id, url: String(a.url) })) };
   },
-  // Several images dropped at once: names and paths are newline-separated; the last failure is the one reported.
-  uploadTaskImages: () => ({ ok: false, url: '', error: NO_FILES }),
-  uploadTaskImage: () => ({ ok: false, url: '', error: NO_FILES }),
+  uploadTaskImages: async ([taskId, files], store) => {
+    const r = await uploadImages(store, `/task-attachments/task/${encodeURIComponent(taskId)}/images`, 'image', '', files, true);
+    return { ok: r.ok, url: '', error: r.error };
+  },
   // The profile (GET /profile). The photo's file name never changes on the server, so its url
   // carries the update time: a new photo is a new address for the image cache.
   loadProfile: async (_args, store): Promise<Result<'loadProfile'>> => {
@@ -956,7 +1018,10 @@ export const sources: Sources = {
   // An empty icon or color clears it (the server's "" clears; the initials show again).
   updateStyle: async ([icon, color], store): Promise<Result<'updateStyle'>> =>
     reply(await callWith(store, '/profile', { method: 'PUT', body: JSON.stringify({ avatarIcon: icon, avatarColor: color }) })),
-  uploadAvatar: () => ({ ok: false, error: NO_FILES }),
+  uploadAvatar: async (_args, store) => {
+    const r = await uploadImages(store, '/profile/avatar', 'avatar', '', '', false);
+    return { ok: r.ok, error: r.error };
+  },
   removeAvatar: async (_args, store): Promise<Result<'removeAvatar'>> =>
     reply(await callWith(store, '/profile/avatar', { method: 'DELETE' })),
   // The server answers a wrong current password with invalid_credentials (shown as the sign-in text by `call`).

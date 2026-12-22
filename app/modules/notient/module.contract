@@ -13,6 +13,21 @@ type Titlebar = {
   left: number,
 }
 
+// `images` and `notes` are lines of "id<TAB>file name"; only the id leads back to the file.
+type FileDrop = {
+  status: string,
+  ticks: number,
+  images: string,
+  notes: string,
+}
+
+type SavedExport = {
+  status: number,
+  saved: bool,
+  count: number,
+  skipped: number,
+}
+
 module:
   async request(server: string, method: string, path: string, body: string) -> HttpReply
   async settings() -> string
@@ -22,5 +37,11 @@ module:
   async saveCache(name: string, text: string) -> bool
   async loadCache(name: string) -> string
   async prepareLive(server: string, ticket: string) -> bool
+  async pickImages(many: bool) -> string
+  async upload(server: string, path: string, field: string, noteId: string, file: string) -> HttpReply
+  async findNotes(files: string) -> string
+  async readText(file: string) -> string
+  async saveExport(server: string, path: string, name: string) -> SavedExport
+  stream fileDrops: FileDrop lossless(64)
   stream liveEvents: LiveEvent lossless(64)
   stream titlebar: Titlebar latest-value

@@ -28,10 +28,9 @@ export type SourceMap = {
   unshareNote: { args: [string]; result: { ok: boolean; error: string } };
   loadShared: { args: []; result: { owner: string; notes: { id: string; title: string; body: string; sharedBy: string }[] } };
   loadPublicNote: { args: [string]; result: { found: boolean; title: string; body: string } };
-  uploadNoteImage: { args: [string, string, string, string]; result: { ok: boolean; url: string; error: string } };
-  uploadNoteImages: { args: [string, string, string, string]; result: { ok: boolean; url: string; error: string } };
+  uploadNoteImages: { args: [string, string]; result: { ok: boolean; url: string; error: string } };
   importNotes: { args: [string]; result: { ok: boolean; imported: number; skipped: number; error: string } };
-  exportNotes: { args: [string, string, string, string, boolean]; result: { ok: boolean; path: string; name: string; error: string; count: number; skipped: number } };
+  exportNotes: { args: [string, string, string, string, boolean]; result: { ok: boolean; error: string; count: number; skipped: number } };
   loadLists: { args: []; result: { owner: string; lists: { id: string; name: string; folderId: string; icon: string; color: string; uncategorizedName: string; grocery: boolean; viewMode: string }[] } };
   highlightCode: { args: [string]; result: { blocks: { text: string; lines: { i: number; tokens: { i: number; t: string; k: string }[] }[] }[] } };
   createList: { args: [string, string, string, string, boolean]; result: { ok: boolean; error: string } };
@@ -79,12 +78,11 @@ export type SourceMap = {
   addTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };
   removeTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };
   loadAttachments: { args: [string]; result: { owner: string; taskId: string; items: { id: string; url: string }[] } };
-  uploadTaskImages: { args: [string, string, string]; result: { ok: boolean; url: string; error: string } };
-  uploadTaskImage: { args: [string, string, string, string]; result: { ok: boolean; url: string; error: string } };
+  uploadTaskImages: { args: [string, string]; result: { ok: boolean; url: string; error: string } };
   loadProfile: { args: []; result: { owner: string; displayName: string; avatarUrl: string; avatarIcon: string; avatarColor: string } };
   updateName: { args: [string]; result: { ok: boolean; error: string } };
   updateStyle: { args: [string, string]; result: { ok: boolean; error: string } };
-  uploadAvatar: { args: [string, string, string]; result: { ok: boolean; error: string } };
+  uploadAvatar: { args: []; result: { ok: boolean; error: string } };
   removeAvatar: { args: []; result: { ok: boolean; error: string } };
   changePassword: { args: [string, string]; result: { ok: boolean; error: string } };
   loadPrefs: { args: []; result: { appearance: string; boards: string; background: string; backgroundDark: string } };

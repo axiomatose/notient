@@ -88,16 +88,15 @@ export function loadShared(): Promise<Result<'loadShared'>> {
 export function loadPublicNote(slug: string): Promise<Result<'loadPublicNote'>> {
   return run(sources.loadPublicNote, [slug]);
 }
-export function uploadNoteImage(a0: string, a1: string, a2: string, a3: string): Promise<Result<'uploadNoteImage'>> {
-  return run(sources.uploadNoteImage, [a0, a1, a2, a3]);
-}
-export function uploadNoteImages(a0: string, a1: string, a2: string, a3: string): Promise<Result<'uploadNoteImages'>> {
-  return run(sources.uploadNoteImages, [a0, a1, a2, a3]);
+export function uploadNoteImages(noteId: string, files: string): Promise<Result<'uploadNoteImages'>> {
+  return run(sources.uploadNoteImages, [noteId, files]);
 }
 export function importNotes(a0: string): Promise<Result<'importNotes'>> {
   return run(sources.importNotes, [a0]);
 }
-// EXACT3-STUB (files): export exportNotes again when app.contract sends it.
+export function exportNotes(kind: string, id: string, folder: string, name: string, vaults: boolean): Promise<Result<'exportNotes'>> {
+  return run(sources.exportNotes, [kind, id, folder, name, vaults]);
+}
 export function loadLists(): Promise<Result<'loadLists'>> {
   return run(sources.loadLists, []);
 }
@@ -239,11 +238,8 @@ export function removeTaskNote(taskId: string, noteId: string): Promise<Result<'
 export function loadAttachments(taskId: string): Promise<Result<'loadAttachments'>> {
   return run(sources.loadAttachments, [taskId]);
 }
-export function uploadTaskImages(a0: string, a1: string, a2: string): Promise<Result<'uploadTaskImages'>> {
-  return run(sources.uploadTaskImages, [a0, a1, a2]);
-}
-export function uploadTaskImage(a0: string, a1: string, a2: string, a3: string): Promise<Result<'uploadTaskImage'>> {
-  return run(sources.uploadTaskImage, [a0, a1, a2, a3]);
+export function uploadTaskImages(taskId: string, files: string): Promise<Result<'uploadTaskImages'>> {
+  return run(sources.uploadTaskImages, [taskId, files]);
 }
 export function loadProfile(): Promise<Result<'loadProfile'>> {
   return run(sources.loadProfile, []);
@@ -254,8 +250,8 @@ export function updateName(name: string): Promise<Result<'updateName'>> {
 export function updateStyle(icon: string, color: string): Promise<Result<'updateStyle'>> {
   return run(sources.updateStyle, [icon, color]);
 }
-export function uploadAvatar(a0: string, a1: string, a2: string): Promise<Result<'uploadAvatar'>> {
-  return run(sources.uploadAvatar, [a0, a1, a2]);
+export function uploadAvatar(): Promise<Result<'uploadAvatar'>> {
+  return run(sources.uploadAvatar, []);
 }
 export function removeAvatar(): Promise<Result<'removeAvatar'>> {
   return run(sources.removeAvatar, []);

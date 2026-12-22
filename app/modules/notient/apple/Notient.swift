@@ -5,7 +5,9 @@
 /// person's to choose, so the app brings its own requests. The login token never leaves this file.
 import ExactAppModules
 import Foundation
+import ImageIO
 import Security
+import UniformTypeIdentifiers
 #if os(macOS)
   import AppKit
 #endif
@@ -31,30 +33,27 @@ final class NotientModule: ExactModule {
   private static var reading: [String: Task<HttpReply, Never>] = [:]
   private static var live: (server: String, ticket: String)?
   private static var liveTicks = 0.0
+  // Files the person picked or dropped, by the id app.ts knows them by: it never sees or names a path.
+  private static var files: [String: URL] = [:]
   #if os(macOS)
     private static var windowButtons: WindowButtons?
+    private static var dropArea: FileDropArea?
   #endif
 
   /// `status` is 0 when the server could not be reached; any answer it gave, errors included, comes back as it is.
   func request(context: CallContext, args: LocalNotient_RequestArgs) async throws -> HttpReply {
-    guard let base = Self.origin(args.server), args.path.hasPrefix("/"), !args.path.hasPrefix("//"),
-      let url = URL(string: base + args.path)
-    else { throw ModuleCallError.invalidArgument(field: "server", detail: "not a web address or path") }
-    var request = URLRequest(url: url)
+    var request = try Self.authorized(args.server, args.path)
     request.httpMethod = args.method
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     // The server may sync a whole outside calendar before it answers a write.
     if args.method != "GET" { request.timeoutInterval = 120 }
     if !args.body.isEmpty { request.httpBody = Data(args.body.utf8) }
-    // Only the server that gave the token gets it back.
-    let token = Self.login["server"] == base ? Self.login["token"] ?? "" : ""
-    if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     guard args.method == "GET" else {
       Self.reading = [:]
       defer { Self.reading = [:] }
       return await Self.send(request)
     }
-    let key = token + " " + url.absoluteString
+    let key = (request.value(forHTTPHeaderField: "Authorization") ?? "") + " " + args.server + args.path
     if let shared = Self.reading[key] { return await shared.value }
     let task = Task { [request] in
       // The first requests of a cold start can go out before the network is ready: ask again twice, a moment apart.
@@ -69,6 +68,16 @@ final class NotientModule: ExactModule {
     let answer = await task.value
     if Self.reading[key] == task { Self.reading[key] = nil }
     return answer
+  }
+
+  private static func authorized(_ server: String, _ path: String) throws -> URLRequest {
+    guard let base = origin(server), path.hasPrefix("/"), !path.hasPrefix("//"), let url = URL(string: base + path)
+    else { throw ModuleCallError.invalidArgument(field: "server", detail: "not a web address or path") }
+    var request = URLRequest(url: url)
+    // Only the server that gave the token gets it back.
+    let token = login["server"] == base ? login["token"] ?? "" : ""
+    if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    return request
   }
 
   private static func send(_ request: URLRequest) async -> HttpReply {
@@ -119,6 +128,234 @@ final class NotientModule: ExactModule {
     let file = try Self.cacheFile(args.name)
     return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
   }
+
+  // MARK: files
+
+  /// The images the person chose, as lines of "id<TAB>file name"; empty when they chose none.
+  func pickImages(context: CallContext, args: LocalNotient_PickImagesArgs) async throws -> String {
+    #if os(macOS)
+      guard let window = sheetParent() else { return "" }
+      let panel = NSOpenPanel()
+      panel.allowedContentTypes = [.image]
+      panel.allowsMultipleSelection = args.many
+      guard await panel.beginSheetModal(for: window) == .OK else { return "" }
+      return Self.handOut(panel.urls)
+    #else
+      return ""
+    #endif
+  }
+
+  /// Sends one picked or dropped image as a form. Without asking the server: 415 when it is no image that can be read, 413
+  /// when it is over the server's 10 MB.
+  func upload(context: CallContext, args: LocalNotient_UploadArgs) async throws -> HttpReply {
+    guard let file = Self.files[args.file] else {
+      throw ModuleCallError.invalidArgument(field: "file", detail: "not a file that was picked")
+    }
+    var request = try Self.authorized(args.server, args.path)
+    let photo = args.field == "avatar"
+    guard let image = await Task.detached(operation: { Self.webImage(file, photo: photo) }).value
+    else { return HttpReply(status: 415, body: "") }
+    guard image.data.count <= 10 * 1024 * 1024 else { return HttpReply(status: 413, body: "") }
+    let boundary = "notient-" + UUID().uuidString
+    var body = Data()
+    if !args.noteId.isEmpty {
+      body.append(
+        Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"noteId\"\r\n\r\n\(args.noteId)\r\n".utf8))
+    }
+    let base = String(file.deletingPathExtension().lastPathComponent.map { $0.isASCII && ($0.isLetter || $0.isNumber || " -_.".contains($0)) ? $0 : "_" })
+    let head = "Content-Disposition: form-data; name=\"\(args.field)\"; filename=\"\(base).\(image.ext)\""
+    body.append(Data("--\(boundary)\r\n\(head)\r\nContent-Type: \(image.type)\r\n\r\n".utf8))
+    body.append(image.data)
+    body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+    request.httpMethod = "POST"
+    request.httpBody = body
+    request.timeoutInterval = 120
+    request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    Self.reading = [:]
+    defer { Self.reading = [:] }
+    return await Self.send(request)
+  }
+
+  /// The Markdown and text files among dropped files and inside dropped folders, as JSON
+  /// `{files: [{id, name, folder}], skipped}`; `folder` is the path from the dropped folder, with it.
+  func findNotes(context: CallContext, args: LocalNotient_FindNotesArgs) async throws -> String {
+    let dropped = Self.lines(args.files).compactMap { Self.files[$0] }
+    let found = await Task.detached { Self.notes(in: dropped) }.value
+    var answer = FoundNotes(files: [], skipped: found.skipped)
+    for note in found.files {
+      let id = UUID().uuidString
+      Self.files[id] = note.url
+      answer.files.append(.init(id: id, name: note.url.lastPathComponent, folder: note.folder))
+    }
+    return String(decoding: try JSONEncoder().encode(answer), as: UTF8.self)
+  }
+
+  func readText(context: CallContext, args: LocalNotient_ReadTextArgs) async throws -> String {
+    guard let file = Self.files[args.file] else {
+      throw ModuleCallError.invalidArgument(field: "file", detail: "not a file that was dropped")
+    }
+    return String(decoding: try Data(contentsOf: file), as: UTF8.self)
+  }
+
+  /// Downloads an export, then asks where to keep it. `status` as in `request`, or -1 when the file could not be written;
+  /// not `saved` with a good status means the person cancelled.
+  func saveExport(context: CallContext, args: LocalNotient_SaveExportArgs) async throws -> SavedExport {
+    #if os(macOS)
+      var request = try Self.authorized(args.server, args.path)
+      request.timeoutInterval = 120
+      guard let (download, response) = try? await Self.http.download(for: request),
+        let reply = response as? HTTPURLResponse
+      else { return SavedExport(status: 0, saved: false, count: 0, skipped: 0) }
+      defer { try? FileManager.default.removeItem(at: download) }
+      let count = Double(reply.value(forHTTPHeaderField: "x-notes-exported") ?? "1") ?? 1
+      let skipped = Double(reply.value(forHTTPHeaderField: "x-vault-skipped") ?? "0") ?? 0
+      func answer(_ status: Int, saved: Bool = false) -> SavedExport {
+        SavedExport(status: Double(status), saved: saved, count: count, skipped: skipped)
+      }
+      guard reply.statusCode == 200, let window = sheetParent() else { return answer(reply.statusCode) }
+      let panel = NSSavePanel()
+      panel.nameFieldStringValue = args.name
+      if let type = UTType(filenameExtension: (args.name as NSString).pathExtension) { panel.allowedContentTypes = [type] }
+      guard await panel.beginSheetModal(for: window) == .OK, let place = panel.url else { return answer(200) }
+      do {
+        // The panel has already asked about a file that is there.
+        try Data(contentsOf: download, options: .mappedIfSafe).write(to: place, options: .atomic)
+        return answer(200, saved: true)
+      } catch {
+        return answer(-1)
+      }
+    #else
+      return SavedExport(status: -1, saved: false, count: 0, skipped: 0)
+    #endif
+  }
+
+  /// "over" while files are held above the window, "away" when they leave, "drop" with the files when they land.
+  func fileDrops(context: CallContext) -> AsyncStream<FileDrop> {
+    AsyncStream(bufferingPolicy: .bufferingNewest(64)) { continuation in
+      #if os(macOS)
+        let watcher = Task { @MainActor [weak self] in
+          guard let window = await self?.window() else { return }
+          var ticks = 0.0
+          Self.dropArea?.removeFromSuperview()
+          Self.dropArea = FileDropArea(over: window) { status, urls in
+            ticks += 1
+            let images = urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+            continuation.yield(
+              FileDrop(
+                status: status, ticks: ticks, images: Self.handOut(images),
+                notes: Self.handOut(urls.filter { !images.contains($0) })))
+          }
+        }
+        continuation.onTermination = { _ in watcher.cancel() }
+      #else
+        continuation.finish()
+      #endif
+    }
+  }
+
+  private static func handOut(_ urls: [URL]) -> String {
+    urls.map { url in
+      let id = UUID().uuidString
+      files[id] = url
+      return id + "\t" + url.lastPathComponent.replacing(/[\t\r\n]/, with: " ")
+    }.joined(separator: "\n")
+  }
+
+  private static func lines(_ files: String) -> [String] {
+    files.split(separator: "\n").map { String($0.prefix { $0 != "\t" }) }
+  }
+
+  /// The file as it is when the server takes its type, else as JPEG (an iPhone's HEIC). A profile photo over the server's
+  /// 2 MB is made smaller.
+  nonisolated private static func webImage(_ file: URL, photo: Bool) -> (data: Data, type: String, ext: String)? {
+    guard let data = try? Data(contentsOf: file), let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let name = CGImageSourceGetType(source) as String?, let type = UTType(name), CGImageSourceGetCount(source) > 0
+    else { return nil }
+    let small = !photo || data.count <= 2 * 1024 * 1024
+    if small, [.png, .jpeg, .webP].contains(type) || (type == .gif && !photo), let mime = type.preferredMIMEType {
+      return (data, mime, type.preferredFilenameExtension ?? "jpg")
+    }
+    let made = NSMutableData()
+    guard let out = CGImageDestinationCreateWithData(made, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+    if photo {
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 1024,
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+      CGImageDestinationAddImage(out, image, nil)
+    } else {
+      CGImageDestinationAddImageFromSource(
+        out, source, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    }
+    return CGImageDestinationFinalize(out) ? (made as Data, "image/jpeg", "jpg") : nil
+  }
+
+  private struct FoundNotes: Encodable {
+    struct File: Encodable { let id: String, name: String, folder: [String] }
+    var files: [File]
+    let skipped: Int
+  }
+
+  nonisolated private static func notes(in dropped: [URL]) -> (files: [(url: URL, folder: [String])], skipped: Int) {
+    var files: [(url: URL, folder: [String])] = []
+    var skipped = 0
+    func isNote(_ url: URL) -> Bool { ["md", "markdown", "mdown", "txt"].contains(url.pathExtension.lowercased()) }
+    func take(_ url: URL, _ folder: [String]) {
+      let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+      if files.count < 3000, size <= 2 * 1024 * 1024 { files.append((url, folder)) } else { skipped += 1 }
+    }
+    // A link inside a folder is not followed: it could lead back up.
+    func walk(_ folder: URL, _ path: [String]) {
+      let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .fileSizeKey]
+      guard
+        let inside = try? FileManager.default.contentsOfDirectory(
+          at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)
+      else { return skipped += 1 }
+      for url in inside.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+        let kind = try? url.resourceValues(forKeys: Set(keys))
+        if kind?.isDirectory == true {
+          if url.lastPathComponent != "node_modules" { walk(url, path + [url.lastPathComponent]) }
+        } else if kind?.isRegularFile == true, isNote(url) {
+          take(url, path)
+        }
+      }
+    }
+    for url in dropped {
+      if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+        walk(url, [url.lastPathComponent])
+      } else if isNote(url) {
+        take(url, [])
+      } else {
+        skipped += 1
+      }
+    }
+    return (files, skipped)
+  }
+
+  #if os(macOS)
+    /// The app's window, once it is up; nil when the asker has gone.
+    private func window() async -> NSWindow? {
+      while !Task.isCancelled {
+        if let found = context.displayView?.window
+          ?? NSApp.windows.first(where: { $0.standardWindowButton(.zoomButton) != nil })
+        {
+          return found
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+      }
+      return nil
+    }
+
+    /// A panel waits behind a sheet that is already up, so it goes on the topmost one.
+    private func sheetParent() -> NSWindow? {
+      var top = context.displayView?.window ?? NSApp.mainWindow
+      while let sheet = top?.attachedSheet { top = sheet }
+      return top
+    }
+  #endif
+
+  // MARK: live updates and the window
 
   /// The single-use ticket the next `liveEvents` opens its socket with.
   func prepareLive(context: CallContext, args: LocalNotient_PrepareLiveArgs) async throws -> Bool {
@@ -183,13 +420,7 @@ final class NotientModule: ExactModule {
     AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
       #if os(macOS)
         let watcher = Task { @MainActor [weak self] in
-          var found = self?.context.displayView?.window
-          while found == nil {
-            guard !Task.isCancelled else { return }
-            found = self?.context.displayView?.window ?? NSApp.windows.first { $0.standardWindowButton(.zoomButton) != nil }
-            if found == nil { try? await Task.sleep(for: .milliseconds(30)) }
-          }
-          guard let window = found else { return }
+          guard let window = await self?.window() else { return }
           Self.windowButtons = WindowButtons(window) { continuation.yield(Titlebar(left: $0)) }
         }
         continuation.onTermination = { _ in watcher.cancel() }
@@ -261,6 +492,36 @@ private final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 #if os(macOS)
+  /// Lies over the whole page and takes files from other apps. Clicks go through it, and so do the page's own drags, which
+  /// carry no file.
+  @MainActor
+  private final class FileDropArea: NSView {
+    private let report: (String, [URL]) -> Void
+
+    init(over window: NSWindow, report: @escaping (String, [URL]) -> Void) {
+      self.report = report
+      super.init(frame: window.contentView?.bounds ?? .zero)
+      autoresizingMask = [.width, .height]
+      registerForDraggedTypes([.fileURL])
+      window.contentView?.addSubview(self, positioned: .above, relativeTo: nil)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+      report("over", [])
+      return .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func draggingExited(_ sender: NSDraggingInfo?) { report("away", []) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+      let urls = sender.draggingPasteboard.readObjects(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+      report(urls.isEmpty ? "away" : "drop", urls)
+      return !urls.isEmpty
+    }
+  }
+
   /// Centres the window's buttons on the page's own bar and reports the room they take. A toolbar would centre them too, but
   /// it takes every click in the bar.
   @MainActor
