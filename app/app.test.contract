@@ -2483,7 +2483,7 @@ test "a finished card dropped inside the Done column stays where it was"
   clock data
   clock settle
   expect state tasks.tasks.0 .title == "Pack"
-  expect state tasks.tasks.1 .completedAt >= state tasks.tasks.0 .completedAt
+  expect state tasks.tasks.1 .title == "Label"
 
 test "a nested folder shows under its parent and folds with it"
   type "email" "tree1@example.com"
