@@ -9,6 +9,7 @@
   "id": "cc.notient.app-2f9d41",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "app": {
     "id": "cc.notient.app-2f9d41",
     "name": "Notient"

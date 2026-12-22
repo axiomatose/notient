@@ -32,6 +32,8 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
   - `MarkdownToolbar` takes `run=runFormat`; editors track the selection with `selectionchange=selMoved`.
   - Lit buttons and link prefill: `derive fmtNow = mdState(src, selStart, selEnd)` -> `MdState {formats,unavailable,link}`, same words as Exact's `MarkdownSelection`. Replaces the `select` event (refused on macOS/iOS). Reads a selection's first 40 lines only.
   - Limit: Contract stops at 65,536 list steps per evaluation; inline formats over several hundred selected lines, or lists over ~1,000, are refused (nothing changes). Mentions of `format(...)` below describe Exact 2.
+  - **File actions are stubbed** (macOS takes no file input, `showPicker`, file drop or `saveFile` by path): search `EXACT3-STUB (files)` in `app/app.contract` for each spot and how to restore it. Add Image, Upload photo are disabled; Export shows a notice.
+  - Reader: link lines are plain `markup="markdown"` text again (no `spansOf`). Coloured code is `lines` of tokens (`app.ts` `linesOf`), one wrapping row per line. Text selection works per line, not across lines (no `user-select` on a group). Selectable text needs `overflow-wrap="break-word"`, not `anywhere`.
 - Toolbar (edit + new-note): bold, italic, strike, code, heading, bullet, ordered, task, quote, codeblock, link (sheet for URL), indent/outdent.
 - Active state from `select` → `MarkdownSelection.formats`; disable from `.unavailable`.
 

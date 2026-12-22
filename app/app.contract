@@ -118,9 +118,14 @@ type CodeToken = {
   k: string,
 }
 
+type CodeLine = {
+  i: number,
+  tokens: CodeToken[],
+}
+
 type CodeBlock = {
   text: string,
-  tokens: CodeToken[],
+  lines: CodeLine[],
 }
 
 type CodeHighlights = {
@@ -691,7 +696,7 @@ fn folded(csv: string, col: string) -> bool = (" " + csv + " ").indexOf(" " + co
 fn opened(csv: string, key: string, force: bool) -> bool = force || folded(csv, key)
 fn touch(csv: string, key: string) -> string = folded(csv, key) ? csv : (csv + " " + key).trim()
 fn sharedBodyOf(ns: SharedNote[], id: string) -> string = match first(ns.filter(x => x.id == id)) { case some(n) => textOf(n.body), case none => "" }
-fn codeTokens(hl: CodeBlock[], text: string) -> CodeToken[] = match first(hl.filter(h => h.text == text)) { case some(h) => h.tokens, case none => [] }
+fn codeLines(hl: CodeBlock[], text: string) -> CodeLine[] = match first(hl.filter(h => h.text == text)) { case some(h) => h.lines, case none => [] }
 fn tokenColor(k: string) -> string = k == "kw" ? "light-dark(#ad3da4, #fc5fa3)" : k == "str" ? "light-dark(#c41a16, #fc6a5d)" : k == "num" ? "light-dark(#1c00cf, #d0bf69)" : k == "com" ? "light-dark(#6c7986, #7f8c98)" : k == "fn" ? "light-dark(#326d74, #67b7a4)" : k == "type" ? "light-dark(#0b4f79, #5dd8ff)" : "-exact-label"
 fn orEmpty(v: string?) -> string = match v { case some(s) => s, case none => "" }
 fn folderNameOf(folders: TaskFolder[], id: string) -> string = match first(folders.filter(f => f.id == id)) { case some(f) => f.name, case none => "" }
@@ -753,15 +758,11 @@ fn imgRest(t: string) -> string = imgAfter(t).slice(imgAfter(t).indexOf(")") + 1
 fn imgHref(t: string) -> string = t.trim().startsWith("[![") ? imgRest(t).slice(2, imgRest(t).length - 1) : ""
 // A line holding an inline link: drawn app-side so links read bold blue (the markdown reader paints them as underlined text).
 fn isLinkLine(t: string) -> bool = !isImageLine(t) && t.indexOf("](") >= 0 && t.indexOf("[") >= 0
-fn isLinkPiece(p: string) -> bool = p.indexOf("](") >= 0 && p.slice(p.indexOf("](") + 2).indexOf(")") >= 0
-fn pieceSpans(p: string, i: number) -> Span[] = i == 0 ? [Span(k="0", text=p, href="")] : isLinkPiece(p) ? [Span(k=`${i}a`, text=p.slice(0, p.indexOf("](")), href=p.slice(p.indexOf("](") + 2).slice(0, p.slice(p.indexOf("](") + 2).indexOf(")"))), Span(k=`${i}b`, text=p.slice(p.indexOf("](") + 2).slice(p.slice(p.indexOf("](") + 2).indexOf(")") + 1), href="")] : [Span(k=`${i}`, text="[" + p, href="")]
 fn headLevel(t: string) -> number = t.trim().startsWith("### ") ? 3 : t.trim().startsWith("## ") ? 2 : t.trim().startsWith("# ") ? 1 : 0
 fn bulletLine(t: string) -> bool = ["- ", "* ", "+ "].includes(t.trim().slice(0, 2))
 fn quoteLine(t: string) -> bool = t.trim().startsWith("> ")
 // The line without its heading, bullet or quote marker (a bullet draws as a dot).
 fn lineBody(t: string) -> string = headLevel(t) > 0 ? t.trim().slice(headLevel(t) + 1) : bulletLine(t) ? "•  " + t.trim().slice(2) : quoteLine(t) ? t.trim().slice(2) : t.trim()
-fn spansOf(t: string) -> Span[] = t.split("[").map((p, i) => pieceSpans(p, i)).flat()
-fn linkSize(t: string) -> number = headLevel(t) == 1 ? 28 : headLevel(t) == 2 ? 22 : headLevel(t) == 3 ? 19 : 17
 // Offset of line i's first character in the joined lines.
 fn lineStart(lines: string[], i: number) -> number = i <= 0 ? 0 : lines.slice(0, i).join("\n").length + 1
 fn isFenceLine(t: string) -> bool = t.trim().startsWith("```")
@@ -1890,6 +1891,7 @@ component App:
       templateNotice = `Saved “${listName(allLists, openList)}” as a template`
       send templateSaved = saveListTemplate(openList, listName(allLists, openList))
   // Files dropped on the window: images go to the open note or task, Markdown and text files (and folders of them) become notes.
+  // EXACT3-STUB (files): macOS takes no file drop yet. To restore, put dragenter=dropEntered, dragleave=dropLeft and drop=filesDropped on `main`.
   state dropOver = false
   action dropEntered:
     dropOver = true
@@ -1912,10 +1914,10 @@ component App:
       none:
         templateNotice = templateNotice
   // Export: one note, one folder (with its subfolders) or the whole library, downloaded then handed to the save panel.
+  // EXACT3-STUB (files): macOS cannot save a file by path yet. To restore: templateNotice = "Preparing the export…", then
+  // send exportMade = exportNotes(kind, id, folder, name, vaults), if !pending(exportMade).
   action exportNow(kind: string, id: string, folder: string, name: string, vaults: bool):
-    if !pending(exportMade):
-      templateNotice = "Preparing the export…"
-      send exportMade = exportNotes(kind, id, folder, name, vaults)
+    templateNotice = "Exporting isn’t available in this version yet."
   action exportThisNote:
     if editorNoteId != "":
       exportNow("note", editorNoteId, "", editorTitle.trim() == "" ? "Untitled" : editorTitle.trim(), true)
@@ -1942,7 +1944,7 @@ component App:
       some(r):
         if r.ok:
           templateNotice = `Exported ${r.count} note${r.count == 1 ? "" : "s"}${r.skipped > 0 ? `; left out ${r.skipped} vault note${r.skipped == 1 ? "" : "s"}` : ""}`
-          saveFile("export-save", r.path, r.name)
+          // EXACT3-STUB (files): saveFile("export-save", r.path, r.name)
         else:
           templateNotice = `Couldn’t export. (${r.error})`
       none:
@@ -2345,14 +2347,10 @@ component App:
 
   view:
     main viewport-fit="cover"
-      orientationlock=(winW < 600 ? "portrait" : "any")
       navigationKey=`${top(nav).id}`
       navigationBack="back"
       navigate=follow
       resize=onWinResize
-      dragenter=dropEntered
-      dragleave=dropLeft
-      drop=filesDropped
       testId="app"
       width="100%"
       height="100%"
@@ -2575,7 +2573,7 @@ component App:
                               text "New Note"
                           row flex-wrap="wrap" gap=12:
                             for n in sideNotes.slice(0, 6) key=n.id:
-                              button press=openSideNote(n.id) appearance="none" testId=`pane-note-${n.id}` flex="1 1 17rem" max-width="28rem" box-sizing="border-box" padding=16 border-radius=12 backdrop-filter=(hasBackdrop ? "blur(18px) saturate(1.5)" : "none") background-color=(hasBackdrop ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)") text-align="start" display="flex" flex-direction="column" gap=6 contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
+                              button press=openSideNote(n.id) appearance="none" testId=`pane-note-${n.id}` flex="1 1 17rem" max-width="28rem" box-sizing="border-box" padding=16 border-radius=12 backgroundMaterial=(hasBackdrop ? "thin" : "none") background-color=(hasBackdrop ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)") text-align="start" display="flex" flex-direction="column" gap=6 contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
                                 text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-headline"
                                   line-clamp=1
                                 text (isVault(n.tags) ? "Vault note" : previewOf(n.body) == "" ? "No text yet." : previewOf(n.body)) font="-exact-subheadline"
@@ -2714,9 +2712,7 @@ component App:
                               button press=toggleFolderOpen(f) disabled=(f == "") appearance="none" padding-left=(folderDepth(f) * 16) aria-label=(f == "" ? "Unfiled" : folderShut(shutFolders, f) ? `Expand ${f}` : `Collapse ${f}`) testId=`folder-toggle-${f}` contextPopover="folder-ctx-menu" contextmenu=openFolderMenu(f):
                                 row gap=6 align-items="center":
                                   if f != "":
-                                    image "symbol:forward-chevron" width=11
-                                      height=11
-                                      transform=(folderShut(shutFolders, f) ? "rotate(0deg)" : "rotate(90deg)")
+                                    Chevron(open=!(folderShut(shutFolders, f)), size=11)
                                   text (f == "" ? "Unfiled" : lastSegment(f)) testId=`folder-${f}`
                               for n in sortedActive.filter(n => inFolder(n, f) && !folderShut(shutFolders, f) && matchesFilter(n, "", tagFilter)) key=n.id:
                                 button press=openNote(n.id) testId=`note-${n.id}` contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
@@ -3144,7 +3140,7 @@ component App:
                               text "New List"
                           row flex-wrap="wrap" gap=12:
                             for l in lists.lists key=l.id:
-                              button press=openSideList(l.id) appearance="none" testId=`pane-list-${l.id}` flex="1 1 17rem" max-width="28rem" box-sizing="border-box" padding=16 border-radius=12 backdrop-filter=(hasBackdrop ? "blur(18px) saturate(1.5)" : "none") background-color=(hasBackdrop ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)") text-align="start" display="flex" flex-direction="column" gap=6 contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
+                              button press=openSideList(l.id) appearance="none" testId=`pane-list-${l.id}` flex="1 1 17rem" max-width="28rem" box-sizing="border-box" padding=16 border-radius=12 backgroundMaterial=(hasBackdrop ? "thin" : "none") background-color=(hasBackdrop ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)") text-align="start" display="flex" flex-direction="column" gap=6 contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
                                 row gap=8 align-items="center":
                                   if l.icon != "":
                                     LucideIcon(
@@ -3507,7 +3503,7 @@ component App:
                                       text-align="start"
                                       font="-exact-subheadline"
                                       color=colorOr(sectionOf(sections.sections, col).color)
-                                      transform="rotate(90deg)"
+                                      rotate="90deg"
                                       aria-hidden=true
                                 button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
                                   image "symbol:add" width=16 height=16
@@ -3616,9 +3612,7 @@ component App:
                                       view flex=1 min-height=32
                                     if boardTasks(tasks.tasks, col).length > 1 || folded(foldedCols, col):
                                       button press=toggleFold(col) aria-label=(folded(foldedCols, col) ? `Expand ${boardName(sections.sections, noneName, col)}` : `Collapse ${boardName(sections.sections, noneName, col)}`) testId=`section-fold-${col}` flex-shrink=0 padding=4 appearance="none":
-                                        image "symbol:forward-chevron" width=14
-                                          height=14
-                                          transform=(folded(foldedCols, col) ? "rotate(0deg)" : "rotate(90deg)")
+                                        Chevron(open=!(folded(foldedCols, col)), size=14)
                                   if sectionRenameError != "" && sectionRenaming == col && !pending(sectionRenamed):
                                     text sectionRenameError font="-exact-footnote"
                                       color="-exact-system-red"
@@ -5137,6 +5131,170 @@ component Glow:
       ellipse cx=50 cy=50 rx=12.5 ry=12.5 fill=color fill-opacity=0.6849
       ellipse cx=50 cy=50 rx=10.94 ry=10.94 fill=color fill-opacity=1
 
+
+
+
+
+
+
+// A soft-edged oval: solid to 62% of its radius, then fading out. A dune.
+component Mound:
+  props:
+    color: string
+  view:
+    svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" aria-hidden=true:
+      ellipse cx=50 cy=50 rx=50 ry=50 fill=color fill-opacity=0.0329
+      ellipse cx=50 cy=50 rx=48.75 ry=48.75 fill=color fill-opacity=0.068
+      ellipse cx=50 cy=50 rx=47.5 ry=47.5 fill=color fill-opacity=0.073
+      ellipse cx=50 cy=50 rx=46.25 ry=46.25 fill=color fill-opacity=0.0787
+      ellipse cx=50 cy=50 rx=45 ry=45 fill=color fill-opacity=0.0855
+      ellipse cx=50 cy=50 rx=43.75 ry=43.75 fill=color fill-opacity=0.0935
+      ellipse cx=50 cy=50 rx=42.5 ry=42.5 fill=color fill-opacity=0.1031
+      ellipse cx=50 cy=50 rx=41.25 ry=41.25 fill=color fill-opacity=0.1149
+      ellipse cx=50 cy=50 rx=40 ry=40 fill=color fill-opacity=0.1299
+      ellipse cx=50 cy=50 rx=38.75 ry=38.75 fill=color fill-opacity=0.1493
+      ellipse cx=50 cy=50 rx=37.5 ry=37.5 fill=color fill-opacity=0.1754
+      ellipse cx=50 cy=50 rx=36.25 ry=36.25 fill=color fill-opacity=0.2128
+      ellipse cx=50 cy=50 rx=35 ry=35 fill=color fill-opacity=0.2703
+      ellipse cx=50 cy=50 rx=33.75 ry=33.75 fill=color fill-opacity=0.3704
+      ellipse cx=50 cy=50 rx=32.5 ry=32.5 fill=color fill-opacity=0.5882
+      ellipse cx=50 cy=50 rx=31.25 ry=31.25 fill=color fill-opacity=1
+
+// Sand: lines of dots with uneven gaps, so no grid shows. `size` is a grain's width in px. Covers 2880 by 1800.
+component Grain:
+  props:
+    color: string
+    size: number
+  view:
+    view position="absolute" top=0 right=0 bottom=0 left=0 overflow="hidden":
+      for i in range(12) key=i:
+        svg width=2880 height=150 position="absolute" left=(i % 2 == 0 ? 0 : -61) top=(i * 150) aria-hidden=true:
+          line x1=-37 x2=2960 y1=2 y2=1 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 10 0 7 0 11 0 15 0 5 0 6 0 18 0 13 0 6"
+          line x1=-55 x2=2960 y1=5 y2=4.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 19 0 13 0 8 0 5 0 6 0 11 0 11 0 6 0 8"
+          line x1=-24 x2=2960 y1=8 y2=7.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 5 0 18 0 14 0 6 0 8 0 15 0 15 0 14 0 5"
+          line x1=-26 x2=2960 y1=10 y2=11 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 5 0 8 0 5 0 13 0 18 0 7 0 9 0 11 0 7"
+          line x1=-48 x2=2960 y1=13.5 y2=13 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 13 0 18 0 15 0 7 0 6 0 14 0 14 0 15"
+          line x1=-26 x2=2960 y1=16.5 y2=16.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 16 0 6 0 14 0 5 0 14 0 8 0 12 0 15"
+          line x1=-16 x2=2960 y1=19 y2=19 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 12 0 14 0 19 0 12 0 10 0 9 0 8 0 17 0 7"
+          line x1=-22 x2=2960 y1=22 y2=22 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 14 0 9 0 13 0 12 0 19 0 10 0 16 0 12 0 9"
+          line x1=-58 x2=2960 y1=26 y2=25 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 11 0 7 0 17 0 10 0 7 0 19 0 12 0 11"
+          line x1=-38 x2=2960 y1=29 y2=28.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 17 0 13 0 14 0 17 0 19 0 18 0 10 0 10 0 16"
+          line x1=-18 x2=2960 y1=31 y2=31 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 14 0 17 0 12 0 6 0 18 0 6 0 9 0 12 0 16"
+          line x1=-15 x2=2960 y1=34.5 y2=35 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 16 0 16 0 9 0 15 0 14 0 15 0 18 0 12 0 9"
+          line x1=-47 x2=2960 y1=37.5 y2=37 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 10 0 5 0 12 0 10 0 7 0 14 0 6 0 12 0 5"
+          line x1=-32 x2=2960 y1=40.5 y2=41 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 16 0 8 0 11 0 11 0 19 0 18 0 12 0 6 0 7"
+          line x1=-34 x2=2960 y1=43.5 y2=44 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 19 0 7 0 18 0 11 0 18 0 13 0 9 0 16"
+          line x1=-46 x2=2960 y1=46 y2=46.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 19 0 11 0 8 0 7 0 6 0 7 0 7 0 8 0 15"
+          line x1=-37 x2=2960 y1=50 y2=50 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 18 0 14 0 7 0 9 0 9 0 5 0 7 0 11 0 13"
+          line x1=-57 x2=2960 y1=52.5 y2=53 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 10 0 7 0 16 0 18 0 13 0 14 0 15 0 15 0 16"
+          line x1=-35 x2=2960 y1=55 y2=55 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 17 0 13 0 11 0 11 0 11 0 11 0 6 0 12 0 15"
+          line x1=-60 x2=2960 y1=59 y2=58 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 6 0 8 0 12 0 7 0 6 0 10 0 14 0 5 0 6"
+          line x1=-36 x2=2960 y1=61 y2=62 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 6 0 10 0 14 0 5 0 6 0 18 0 8 0 14"
+          line x1=-31 x2=2960 y1=64.5 y2=64.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 10 0 14 0 10 0 12 0 6 0 6 0 18 0 12"
+          line x1=-7 x2=2960 y1=68 y2=67 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 6 0 7 0 6 0 16 0 10 0 16 0 9 0 12"
+          line x1=-59 x2=2960 y1=71 y2=70.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 5 0 8 0 13 0 10 0 7 0 16 0 13 0 19"
+          line x1=-50 x2=2960 y1=73.5 y2=73 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 15 0 18 0 6 0 16 0 18 0 9 0 13 0 10 0 19"
+          line x1=-10 x2=2960 y1=76 y2=76 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 13 0 17 0 13 0 10 0 15 0 8 0 14 0 17"
+          line x1=-14 x2=2960 y1=79 y2=79 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 18 0 11 0 16 0 17 0 8 0 8 0 13 0 12 0 10"
+          line x1=-9 x2=2960 y1=83 y2=82.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 17 0 9 0 12 0 9 0 8 0 16 0 14 0 10 0 12"
+          line x1=-30 x2=2960 y1=86 y2=86 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 10 0 6 0 8 0 6 0 8 0 12 0 8 0 10 0 8"
+          line x1=-7 x2=2960 y1=89 y2=88 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 18 0 5 0 12 0 19 0 15 0 10 0 17 0 15 0 6"
+          line x1=-33 x2=2960 y1=92 y2=91.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 19 0 11 0 17 0 16 0 17 0 8 0 12 0 19 0 7"
+          line x1=-50 x2=2960 y1=94 y2=94 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 6 0 17 0 16 0 11 0 12 0 11 0 16 0 6 0 16"
+          line x1=-8 x2=2960 y1=98 y2=97.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 5 0 7 0 14 0 19 0 12 0 17 0 15 0 7 0 14"
+          line x1=-9 x2=2960 y1=101 y2=101 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 15 0 19 0 10 0 7 0 13 0 13 0 7 0 5 0 5"
+          line x1=-5 x2=2960 y1=103 y2=103 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 6 0 13 0 16 0 19 0 7 0 11 0 18 0 8 0 18"
+          line x1=-26 x2=2960 y1=106.5 y2=106 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 8 0 9 0 13 0 8 0 17 0 14 0 10 0 9"
+          line x1=-3 x2=2960 y1=110 y2=109.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 5 0 19 0 16 0 10 0 19 0 12 0 15 0 14 0 18"
+          line x1=-59 x2=2960 y1=112.5 y2=112 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 18 0 19 0 19 0 13 0 7 0 13 0 7 0 13 0 13"
+          line x1=-14 x2=2960 y1=115 y2=116 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 14 0 5 0 17 0 17 0 7 0 7 0 7 0 12 0 14"
+          line x1=-54 x2=2960 y1=119 y2=118 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 5 0 10 0 15 0 13 0 13 0 13 0 12 0 17 0 17"
+          line x1=-59 x2=2960 y1=121 y2=121.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 8 0 8 0 9 0 5 0 17 0 6 0 13 0 12 0 13"
+          line x1=-28 x2=2960 y1=125 y2=124.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 10 0 14 0 13 0 14 0 13 0 8 0 16 0 9 0 12"
+          line x1=-25 x2=2960 y1=127 y2=127.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 8 0 16 0 13 0 19 0 19 0 19 0 9 0 19"
+          line x1=-33 x2=2960 y1=130 y2=130 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 7 0 11 0 6 0 11 0 12 0 10 0 6 0 15 0 8"
+          line x1=-18 x2=2960 y1=133.5 y2=133 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 15 0 9 0 17 0 6 0 19 0 17 0 7 0 16 0 15"
+          line x1=-29 x2=2960 y1=136 y2=137 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 19 0 7 0 12 0 8 0 16 0 6 0 11 0 19"
+          line x1=-48 x2=2960 y1=139.5 y2=139.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 18 0 8 0 7 0 16 0 11 0 13 0 11 0 10 0 11"
+          line x1=-59 x2=2960 y1=142.5 y2=142.5 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 6 0 16 0 10 0 5 0 10 0 13 0 12 0 12 0 16"
+          line x1=-4 x2=2960 y1=145 y2=145 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 14 0 9 0 13 0 6 0 6 0 19 0 17 0 8"
+          line x1=-8 x2=2960 y1=148.5 y2=149 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 9 0 5 0 19 0 17 0 7 0 9 0 17 0 7"
+
+// Wind ripples: long uneven waves, closer together toward the top as if further off.
+component Ripples:
+  props:
+    color: string
+  view:
+    svg viewBox="0 0 1440 900" preserveAspectRatio="none" width="100%" height="100%" aria-hidden=true:
+      path d="M-126 473q86 6 173 -3q58 -6 117 -3q112 3 224 4q96 -3 191 -2" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
+      path d="M686 467q72 6 143 -0q76 -7 153 -1" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
+      path d="M1046 463q88 6 177 4q65 -4 130 -3" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
+      path d="M1422 460q104 4 207 -0q98 -4 196 -1q56 7 112 -4q56 -6 112 0" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
+      path d="M-191 486q107 6 214 1q90 -7 179 -1q87 5 174 -2q70 -5 139 3" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
+      path d="M635 482q80 8 161 4q108 -4 217 -3" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
+      path d="M1137 480q65 3 130 1q79 -7 158 1q73 6 146 2" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
+      path d="M-177 502q78 -8 156 4q90 5 180 -4q111 -5 222 -1" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
+      path d="M411 497q85 5 170 1q70 -6 141 -4" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
+      path d="M785 497q80 6 161 -1q74 -5 148 -2" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
+      path d="M1198 494q97 8 194 2q93 -5 186 -1" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
+      path d="M-98 518q108 8 215 3q95 -6 190 2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
+      path d="M401 515q103 6 206 3q106 -4 212 1q106 8 212 1q99 -7 198 -3" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
+      path d="M1264 515q62 6 123 -0q58 -7 116 1q98 5 197 -2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
+      path d="M-77 532q85 -5 170 -3q72 5 143 2q70 -8 139 4q86 9 173 -3" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
+      path d="M665 533q94 -8 188 -2q93 5 186 -2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
+      path d="M1164 535q91 -5 182 -0q86 6 172 1q99 -5 198 -0q100 7 200 -0" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
+      path d="M-256 552q60 -10 120 -4q84 5 168 0q84 -10 167 -1" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
+      path d="M255 551q64 9 128 -2q78 -5 156 3" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
+      path d="M634 554q100 6 200 -0q111 -7 222 -4" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
+      path d="M1086 559q84 7 167 2q82 -6 163 -1q108 6 217 -1q76 -9 153 -3" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
+      path d="M-242 569q59 -7 118 4q92 5 185 3q103 -6 206 -4" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
+      path d="M310 569q73 9 146 -3q72 -7 144 -1q104 7 208 4q112 -5 223 2" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
+      path d="M1112 577q90 6 180 -3q114 -9 229 -0q103 6 206 3q86 -5 172 3" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
+      path d="M-103 590q102 10 204 1q80 -9 161 -2q90 9 181 -3" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
+      path d="M555 587q87 -11 174 -0q69 8 138 -1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
+      path d="M994 587q90 -6 180 -3q76 9 153 -1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
+      path d="M1404 584q68 -11 135 2q81 8 162 2q68 -8 136 -1q58 8 117 1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
+      path d="M-92 615q80 -10 161 -1q74 11 149 3q56 -6 112 -1" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
+      path d="M457 610q92 9 185 -3q114 -12 229 3q110 9 219 -0" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
+      path d="M1220 599q64 -9 129 1q115 11 230 2" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
+      path d="M-255 637q105 7 210 1q57 -11 114 -2" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
+      path d="M115 633q96 9 191 2q61 -6 122 0q92 7 184 -2q106 -10 211 -4" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
+      path d="M891 629q75 11 150 3q85 -10 170 0q56 13 113 2" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
+      path d="M1393 619q86 -12 173 1q60 8 120 1" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
+      path d="M-118 656q78 12 156 -2q106 -8 212 3q59 8 118 4" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
+      path d="M437 653q70 -10 139 -2q112 8 223 4" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
+      path d="M892 648q86 -9 172 1q93 7 186 -1" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
+      path d="M1307 641q64 -9 128 2q66 9 133 3q112 -9 223 -3q60 14 120 -1" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
+      path d="M-227 683q108 10 217 -1q66 -7 131 -3q60 10 120 4" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
+      path d="M286 677q79 -10 158 3q108 13 215 -3" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
+      path d="M779 672q90 -14 179 -2q78 13 156 -0q95 -10 190 2" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
+      path d="M1432 666q57 10 114 2q58 -9 117 2q112 12 225 -1" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
+      path d="M-217 707q114 -9 228 -4q103 12 206 2q115 -7 230 3" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
+      path d="M490 701q104 10 209 -2q82 -14 165 -3q86 9 173 2" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
+      path d="M1161 696q104 -8 208 -2q110 10 220 -1q105 -12 210 0q80 14 160 -2" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
+      path d="M-226 731q82 -16 164 4q72 13 143 -2" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
+      path d="M164 730q84 -9 167 -3q84 13 168 1q102 -13 205 2q104 9 207 3" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
+      path d="M978 726q78 -10 157 -2q83 10 166 -2q64 -10 129 3" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
+      path d="M-143 761q88 -10 177 2q96 13 193 -4q55 -13 110 3q108 12 217 -1" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
+      path d="M621 753q67 -14 134 3q67 17 134 -1" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
+      path d="M1029 751q72 -16 143 1q55 9 110 1q94 -11 189 -4q76 9 153 -2" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
+      path d="M-69 788q98 -12 196 1q60 10 119 2q90 -14 180 -1" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
+      path d="M557 786q64 15 129 -3q65 -13 130 -2q73 16 146 -1q58 -12 116 1" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
+      path d="M1153 787q110 17 220 2q96 -10 192 2" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
+      path d="M-61 815q80 15 161 -1q104 -11 208 -4" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
+      path d="M408 815q60 15 121 3q102 -15 204 -3q73 11 146 -3" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
+      path d="M917 816q103 -18 206 4q68 12 135 3q58 -20 115 -0" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
+      path d="M1409 820q80 10 159 2q99 -18 198 -3q105 19 210 1q94 -19 188 3" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
+      path d="M-204 851q80 -14 159 -3q101 19 202 -2" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M258 847q57 -17 114 -1q80 17 159 0q95 -19 190 1q74 16 149 -1" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M984 837q83 -11 166 -4q86 15 172 -0q94 -19 189 -0q66 19 132 -1" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M-92 878q87 16 174 -4q96 -12 191 3q75 20 150 0" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M459 879q96 -22 193 -3q110 11 219 1q99 -20 198 -2" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M1161 874q98 20 197 3q59 -21 118 1" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M-100 912q64 14 128 4q86 -13 171 -2q87 14 174 -1" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M428 913q96 -23 191 1q112 16 224 2" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M906 914q58 -19 116 -1q110 17 221 0q99 -23 198 -3q89 19 178 -1" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
+
 component Backdrop:
   props:
     kind: string
@@ -5881,14 +6039,23 @@ component Backdrop:
             Dots(color="#334155", step=5, dot=0.4)
       elif kind == "sand-drift":
         view position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" background-color="#F4EDE4":
-          view position="absolute" top=0 right=0 bottom=0 left=0 background-image="linear-gradient(180deg, #FAF4EC 0%, #F0E4D6 52%, #E8D8C8 100%)"
-          view position="absolute" top=0 right=0 bottom=0 left=0:
-            view position="absolute" bottom="-28%" left="-12%" width="88%" height="62%" background-color="#E8C9A8" border-radius="50%" opacity=0.7
-            view position="absolute" bottom="-22%" left="18%" width="72%" height="48%" background-color="#DDB892" border-radius="50%" opacity=0.55
-            view position="absolute" right="-8%" bottom="-18%" width="64%" height="54%" background-color="#C9A882" border-radius="50%" opacity=0.45
-            view position="absolute" top="8%" right="12%" width="42%" height="34%" background-color="#F5E6D3" border-radius="50%" opacity=0.8
-          view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.075:
-            Dots(color="#8B7355", step=3, dot=0.667)
+          view position="absolute" top=0 right=0 bottom=0 left=0 background-image="linear-gradient(180deg, #FBF6EF 0%, #F3E8DB 52%, #E9D9C6 100%)"
+          view position="absolute" top="-6%" right="2%" width="62%" height="58%" opacity=0.75:
+            Mound(color="#F8ECDC")
+          view position="absolute" right="-30%" bottom="-22%" width="104%" height="78%" opacity=0.5:
+            Mound(color="#D8B68F")
+          view position="absolute" bottom="-46%" left="-34%" width="128%" height="96%" opacity=0.6:
+            Mound(color="#E6C8A6")
+          view position="absolute" bottom="-52%" left="22%" width="98%" height="80%" opacity=0.5:
+            Mound(color="#CFAE88")
+          view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.07:
+            Ripples(color="#8A6A45")
+          view position="absolute" top=3 right=0 bottom=-3 left=0 opacity=0.2:
+            Ripples(color="#FFF8EE")
+          view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.17:
+            Grain(color="#7A5C3A", size=1.3)
+          view position="absolute" top=1 right=0 bottom=0 left=-37 opacity=0.5:
+            Grain(color="#FFFAF2", size=1.5)
       elif kind == "soft-spotlight":
         view position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" background-color="#E8E6E1":
           view position="absolute" top=0 right=0 bottom=0 left=0:
@@ -5969,7 +6136,7 @@ component Backdrop:
       elif kind == "sunrise-horizon":
         view position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" background-color="#FFF8F3":
           view position="absolute" top=0 right=0 bottom=0 left=0 background-image="linear-gradient(180deg, #FFF8F3 0%, #FFE8D8 42%, #FFD9C8 68%, #C8E8EE 100%)"
-          view position="absolute":
+          view position="absolute" top=0 right=0 bottom=0 left=0:
             view position="absolute" bottom="-3%" left="-29%" width="98%" height="77%" opacity=0.55:
               Glow(color="#FFB38A")
             view position="absolute" bottom="3.6%" left="18.4%" width="67.2%" height="58.8%" opacity=0.45:
@@ -6105,7 +6272,8 @@ component Settings:
     color = ""
     saveStyle("", "")
   action chooseFile:
-    showPicker("settings-avatar")
+    // EXACT3-STUB (files): showPicker("settings-avatar")
+    color = color
   action photoPicked(files: Picked[]):
     match files.at(0):
       some(f):
@@ -6154,7 +6322,7 @@ component Settings:
             onColor=pickColor,
             onNone=clearStyle
           )
-        button press=chooseFile testId="avatar-upload":
+        button press=chooseFile disabled=true testId="avatar-upload":
           text "Upload photo"
         button press=removePhoto disabled=(avatarUrl == "" || photoSaving) destructive=true testId="avatar-remove":
           text "Remove photo"
@@ -6162,13 +6330,14 @@ component Settings:
           text "Use initials"
         if photoError != "" && !photoSaving:
           text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
-        input type="file" aria-label="Choose an image"
-          accept="image/*"
-          id="settings-avatar"
-          display="none"
-          change=photoPicked
-          testId="settings-avatar-input"
-          outline="none"
+        // EXACT3-STUB (files): macOS cannot show a file input yet.
+        // input type="file" aria-label="Choose an image"
+        //   accept="image/*"
+        //   id="settings-avatar"
+        //   display="none"
+        //   change=photoPicked
+        //   testId="settings-avatar-input"
+        //   outline="none"
       section:
         row gap=8 align-items="center":
           input value=nameDraft
@@ -6243,6 +6412,17 @@ component Settings:
         button press=savePassword disabled=(pwCurrent == "" || pwNew.length < 8 || pwNew != pwConfirm || pwSaving) testId="pw-save":
           text "Change Password"
 
+// A fold arrow: right when shut, down when open. Two branches, since macOS takes only a fixed angle inside a row.
+component Chevron:
+  props:
+    open: bool
+    size: number
+  view:
+    if open:
+      image "symbol:forward-chevron" alt="" width=size height=size flex-shrink=0 rotate="90deg"
+    else:
+      image "symbol:forward-chevron" alt="" width=size height=size flex-shrink=0
+
 // A lucide icon: its paths (24x24, stroke 2, round caps and joins). An empty color draws in the current text color.
 component LucideIcon:
   props:
@@ -6250,9 +6430,10 @@ component LucideIcon:
     color: string
     size: number
   view:
-    svg viewBox="0 0 24 24" width=size height=size fill="none" stroke=(color == "" ? "currentColor" : color) stroke-width=2 stroke-linecap="round" stroke-linejoin="round":
-      for p in paths key=p:
-        path d=p
+    column width=size flex-shrink=0:
+      svg viewBox="0 0 24 24" width=size fill="none" stroke=(color == "" ? "currentColor" : color) stroke-width=2 stroke-linecap="round" stroke-linejoin="round":
+        // One path, since macOS and iOS take no loop inside an SVG. "M0 0" keeps a path that starts with a relative "m" in place.
+        path d=paths.map(p => "M0 0" + p).join("")
 
 // Icon and color for a list or a section: 20 icons (bundled, shown at once) plus a lucide name
 // search (hits are chips; a name not in the bundle is fetched by the App), 15 colors, and None.
@@ -6351,7 +6532,7 @@ component TemplateRow:
       text label font="-exact-headline" role="heading" aria-level=2
       row flex-wrap="wrap" gap=12:
         for t in items key=t.id:
-          row gap=4 align-items="flex-start" flex="1 1 13rem" max-width="20rem" min-width=0 box-sizing="border-box" padding-right=(t.builtin ? 0 : 6) border-radius=12 backdrop-filter=(glass ? "blur(18px) saturate(1.5)" : "none") background-color=(glass ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)"):
+          row gap=4 align-items="flex-start" flex="1 1 13rem" max-width="20rem" min-width=0 box-sizing="border-box" padding-right=(t.builtin ? 0 : 6) border-radius=12 backgroundMaterial=(glass ? "thin" : "none") background-color=(glass ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)"):
             if kind == "note":
               button press=use(t.title, t.body) appearance="none" aria-label=`New note from ${t.name}` testId=`template-${t.id}` flex=1 min-width=0 box-sizing="border-box" padding=14 display="flex" flex-direction="column" gap=4 text-align="start":
                 text t.name font="-exact-headline" line-clamp=1
@@ -6627,7 +6808,8 @@ component TaskEditor:
   action doSave:
     saveClose(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
   action pickImage:
-    showPicker("task-image")
+    // EXACT3-STUB (files): showPicker("task-image")
+    touched = touched
   action imagePicked(files: Picked[]):
     match files.at(0):
       some(f):
@@ -6659,7 +6841,7 @@ component TaskEditor:
           image "symbol:checkmark"
     row flex=1 min-height=0 width="100%" gap=8:
       for col in cols key=col:
-        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=0 min-height=0:
+        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=1 min-height=0:
           if col != "right":
             section:
               row:
@@ -6994,7 +7176,7 @@ component TaskEditor:
                 header:
                   text "Images" testId="task-images-header"
                 row gap=8 align-items="center":
-                  button press=pickImage testId="task-image":
+                  button press=pickImage disabled=true testId="task-image":
                     text "Add Image"
                 if images.length > 0:
                   row flex-wrap="wrap" gap=8:
@@ -7012,13 +7194,14 @@ component TaskEditor:
                 row:
                   button press=trash destructive=true testId="task-delete" flex=1:
                     text "Delete Task"
-    input type="file" aria-label="Choose an image"
-      accept="image/*"
-      id="task-image"
-      display="none"
-      change=imagePicked
-      testId="task-image-input"
-      outline="none"
+    // EXACT3-STUB (files): macOS cannot show a file input yet.
+    // input type="file" aria-label="Choose an image"
+    //   accept="image/*"
+    //   id="task-image"
+    //   display="none"
+    //   change=imagePicked
+    //   testId="task-image-input"
+    //   outline="none"
 
 component SignIn:
   props:
@@ -7083,7 +7266,7 @@ component SignIn:
     column flex=1 min-height=0 display="flex" flex-direction="column":
       scroll flex=1 min-height=0:
         column width="min(23rem, calc(100% - 2rem))" margin="0 auto" padding="48px 16px 16px" gap=12:
-          image "assets/notient.svg" width=64
+          image "assets/notient-logo.png" width=64
             height=64
             margin="0 auto 8px"
             aria-label="Notient"
@@ -7230,8 +7413,8 @@ component NoteBlocks:
     if editable:
       toggle(i)
   view:
-    // user-select="text" here makes the lines one shared selection (a drag across several copies them all).
-    column testId=blocksId user-select="text" width="100%" max-width="100%" box-sizing="border-box" gap=8 padding="8px 0px":
+    // Each line selects on its own: macOS on Exact 3 takes no user-select on a group, so a drag no longer spans several lines.
+    column testId=blocksId width="100%" max-width="100%" box-sizing="border-box" gap=8 padding="8px 0px":
       for b in blocks key=`${b.index}`:
         if b.kind == "task":
           row gap=8 align-items="flex-start" padding-left=`${16 + b.indent * 10}px` padding-right="16px":
@@ -7246,7 +7429,7 @@ component NoteBlocks:
               flex=1
               min-width=0
               user-select="text"
-              overflow-wrap="anywhere"
+              overflow-wrap="break-word"
               width="100%"
               max-width="100%"
               box-sizing="border-box"
@@ -7288,20 +7471,8 @@ component NoteBlocks:
                       border-radius=8
                       object-fit="cover"
                       aria-label=imgAlt(g)
-        elif b.kind == "link":
-          text user-select="text" overflow-wrap="anywhere" width="100%" max-width="100%" box-sizing="border-box" font-size=linkSize(b.text) font-weight=(headLevel(b.text) > 0 ? 700 : 400) line-height=(headLevel(b.text) > 0 ? "34px" : "26px") padding=`0px 16px 0px ${16 + (quoteLine(b.text) ? 12 : 0) + b.text.indexOf(b.text.trim().slice(0, 1)) * 5}px`:
-            for sp in spansOf(lineBody(b.text)) key=sp.k:
-              if sp.href != "":
-                text unescapeMd(sp.text) href=sp.href
-                  color="-exact-system-blue"
-                  font-weight=700
-                  font-size=linkSize(b.text)
-              else:
-                text unescapeMd(sp.text) user-select="text"
-                  font-size=linkSize(b.text)
-                  font-weight=(headLevel(b.text) > 0 ? 700 : 400)
         elif b.kind == "inline":
-          row flex-wrap="wrap" align-items="baseline" gap=4 width="100%" box-sizing="border-box" padding=(bulletLine(b.text) ? "0px 16px 0px 46px" : "0px 16px"):
+          row flex-wrap="wrap" align-items="baseline" gap=4 width="100%" box-sizing="border-box" padding-right=16 padding-left=(bulletLine(b.text) ? 46 : 16):
             for sp in inlineSpans(b.text) key=sp.k:
               if sp.href == "code":
                 row gap=2 align-items="center":
@@ -7314,10 +7485,10 @@ component NoteBlocks:
                     min-width=0
                     background-color=(copiedKey == `${blocksId}-${b.index}-${sp.k}` ? "light-dark(#d9f2e0, #1f4a2e)" : "light-dark(#f2f2f7, #2c2c2e)")
                     transition="background-color -exact-spring(300, 30, 1)"
-                    text (vault && !folded(shownKeys, `${b.index}-${sp.k}`) ? vaultMask() : sp.text) user-select="text"
+                    text (vault && !folded(shownKeys, `${b.index}-${sp.k}`) ? vaultMask() : sp.text)
                       font-family="monospace"
                       font-size=15
-                      overflow-wrap="anywhere"
+                      overflow-wrap="break-word"
                       color=(copiedKey == `${blocksId}-${b.index}-${sp.k}` ? "-exact-system-green" : "-exact-label")
                   if vault:
                     button appearance="none" press=peek(`${b.index}-${sp.k}`) aria-label=(folded(shownKeys, `${b.index}-${sp.k}`) ? "Hide" : "Reveal") testId=`view-code-eye-${b.index}-${sp.k}` min-width=28 min-height=28 display="flex" align-items="center" justify-content="center" flex-shrink=0:
@@ -7330,7 +7501,7 @@ component NoteBlocks:
                 text sp.text user-select="text"
                   font-size=17
                   line-height="26px"
-                  overflow-wrap="anywhere"
+                  overflow-wrap="break-word"
                   min-width=0
         elif b.kind == "rule":
           column width="100%" padding="8px 16px" box-sizing="border-box" aria-hidden=true testId=`view-rule-${b.index}`:
@@ -7345,14 +7516,15 @@ component NoteBlocks:
               background-color=(copiedKey == `${blocksId}-${b.index}` ? "light-dark(#d9f2e0, #1f4a2e)" : "light-dark(#f2f2f7, #2c2c2e)")
               transition="background-color -exact-spring(300, 30, 1)"
               testId=`view-code-box-${b.index}`
-              text font-family="monospace" font-size=14 line-height="20px" white-space="pre-wrap" overflow-wrap="anywhere" width="100%" max-width="100%" box-sizing="border-box" padding="12px 14px" pointer-events="none":
-                if vault && !folded(shownKeys, `${b.index}`):
-                  text vaultMask()
+              // Coloured code is a wrapping row of pieces for each line: macOS and iOS take no loop of spans inside one text.
+              column width="100%" box-sizing="border-box" padding="12px 14px" pointer-events="none":
+                if (vault && !folded(shownKeys, `${b.index}`)) || codeLines(hl, b.text).length == 0:
+                  text (vault && !folded(shownKeys, `${b.index}`) ? vaultMask() : b.text) font-family="monospace" font-size=14 line-height="20px" white-space="pre-wrap" overflow-wrap="break-word" max-width="100%"
                 else:
-                  if codeTokens(hl, b.text).length == 0:
-                    text b.text
-                  for tk in codeTokens(hl, b.text) key=`${tk.i}`:
-                    text tk.t color=tokenColor(tk.k) font-weight=(tk.k == "kw" ? 600 : 400)
+                  for ln in codeLines(hl, b.text) key=`${ln.i}`:
+                    row flex-wrap="wrap" width="100%" min-height=20:
+                      for tk in ln.tokens key=`${tk.i}`:
+                        text tk.t color=tokenColor(tk.k) font-weight=(tk.k == "kw" ? 600 : 400) font-family="monospace" font-size=14 line-height="20px" white-space="pre-wrap" overflow-wrap="break-word" max-width="100%"
               image "symbol:checkmark" position="absolute"
                 top=8
                 right=10
@@ -7371,7 +7543,6 @@ component NoteBlocks:
                 position="absolute"
                 inset=0
                 width="100%"
-                height="100%"
               if vault:
                 button appearance="none" press=peek(`${b.index}`) aria-label=(folded(shownKeys, `${b.index}`) ? "Hide" : "Reveal") testId=`view-code-eye-${b.index}` position="absolute" top=4 right=34 width=32 height=32 display="flex" align-items="center" justify-content="center":
                   LucideIcon(
@@ -7382,7 +7553,7 @@ component NoteBlocks:
         else:
           text b.text markup="markdown"
             user-select="text"
-            overflow-wrap="anywhere"
+            overflow-wrap="break-word"
             width="100%"
             max-width="100%"
             box-sizing="border-box"
@@ -7486,7 +7657,8 @@ component NoteEditor:
     if name == "heading":
       runFormat("heading", "2")
     elif name == "image":
-      showPicker("note-image")
+      // EXACT3-STUB (files): showPicker("note-image")
+      selStart = selStart
     elif name == "dismiss":
       blur("note-body")
     else:
@@ -7685,20 +7857,21 @@ component NoteEditor:
             )
             view height=48 flex-shrink=0
       // Info footer: pinned under the page scroller in both modes.
-      column gap=2 padding="6px 16px" position="absolute" left=0 right=0 bottom=0 background-color="light-dark(#ffffffd9, #000000d9)" backdrop-filter="blur(12px)" border-top="0.5px solid -exact-separator" pointer-events="none" testId="note-footer":
+      column gap=2 padding="6px 16px" position="absolute" left=0 right=0 bottom=0 background-color="light-dark(#ffffffd9, #000000d9)" backgroundMaterial="thin" border-top="0.5px solid -exact-separator" pointer-events="none" testId="note-footer":
         if error != "" && !saving:
           text error color="-exact-system-red" font="-exact-footnote" testId="note-save-error"
         if imageError != "":
           text imageError color="-exact-system-red" font="-exact-footnote" testId="note-image-error"
         text metaLine color="-exact-secondary-label" font="-exact-footnote" testId="note-info"
-      input type="file" aria-label="Choose an image"
-        accept="image/*"
-        multiple=true
-        id="note-image"
-        display="none"
-        change=imagePicked
-        testId="note-image-input"
-        outline="none"
+      // EXACT3-STUB (files): macOS cannot show a file input yet.
+      // input type="file" aria-label="Choose an image"
+      //   accept="image/*"
+      //   multiple=true
+      //   id="note-image"
+      //   display="none"
+      //   change=imagePicked
+      //   testId="note-image-input"
+      //   outline="none"
     column id="note-more-pop" popover="auto" role="menu" aria-label="More" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="14rem" testId="note-more-pop":
       button role="menuitem" press=share(noteId) popovertarget="note-more-pop" popovertargetaction="hide" testId="note-share":
         image "symbol:share"
@@ -7834,16 +8007,14 @@ component DesktopSidebar:
   derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
   view:
-    column testId="sidebar" width="23rem" height="100%" flex-shrink=0 box-sizing="border-box" padding=12 gap=6 display="flex" flex-direction="column" position="relative" backdrop-filter=(glass ? "blur(22px) saturate(1.5)" : "none") background-color=(glass ? "light-dark(rgba(238,241,246,0.55), rgba(26,28,33,0.5))" : "light-dark(#eef1f6, #1a1c21)"):
+    column testId="sidebar" width="23rem" height="100%" flex-shrink=0 box-sizing="border-box" padding=12 gap=6 display="flex" flex-direction="column" position="relative" backgroundMaterial=(glass ? "thin" : "none") background-color=(glass ? "light-dark(rgba(238,241,246,0.55), rgba(26,28,33,0.5))" : "light-dark(#eef1f6, #1a1c21)"):
       view testId="sidebar-top" height=32 flex-shrink=0
       scroll flex="1 1 0%" min-height=0 overflow-y="auto":
         column gap=10:
           column gap=4:
             row gap=2 align-items="center":
               button press=toggleNotes aria-label=(notesOpen ? "Collapse Notes" : "Expand Notes") testId="side-notes-fold" appearance="none" width=28 height=36 flex-shrink=0 display="flex" align-items="center" justify-content="center":
-                image "symbol:forward-chevron" width=12
-                  height=12
-                  transform=(notesOpen ? "rotate(90deg)" : "rotate(0deg)")
+                Chevron(open=notesOpen, size=12)
               button press=pick("notes") testId="side-tab-notes" appearance="none" color=(current == "notes" ? "AccentColor" : "-exact-label") flex=1 min-width=0 height=36 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8 background-color=(current == "notes" ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
                 image "symbol:document" width=22 height=22
                 text "Notes" font="-exact-headline"
@@ -7860,7 +8031,7 @@ component DesktopSidebar:
               button press=trash aria-label="Trash" testId="side-trash" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
                 image "symbol:delete" width=16 height=16
             if notesOpen:
-              column padding-left=38 max-height=(notesTall || fits ? "none" : "16rem") overflow=(notesTall || fits ? "visible" : "hidden auto") testId="side-notes-tree":
+              column padding-left=38 max-height=(notesTall || fits ? 100000 : 256) overflow-y="auto" testId="side-notes-tree":
                 if notes.length == 0:
                   text (query.trim() == "" ? "No notes yet." : "No matches.") flex-shrink=0
                     font="-exact-footnote"
@@ -7877,10 +8048,7 @@ component DesktopSidebar:
                           column height=29 width="100%":
                             if k.startsWith("h:"):
                               button press=toggleFold(`n:${f}`) aria-label=(sideNoteFolderOpen(notes, openedRows, query, selected, f) ? `Collapse ${folderLabel(f)}` : `Expand ${folderLabel(f)}`) testId=`side-folder-${f}` appearance="none" width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(8 + folderDepth(f) * 16) padding-right=8 border-radius=6 display="flex" align-items="center" gap=6 contextPopover="folder-ctx-menu" contextmenu=openFolderMenu(f):
-                                image "symbol:forward-chevron" width=11
-                                  height=11
-                                  flex-shrink=0
-                                  transform=(sideNoteFolderOpen(notes, openedRows, query, selected, f) ? "rotate(90deg)" : "rotate(0deg)")
+                                Chevron(open=sideNoteFolderOpen(notes, openedRows, query, selected, f), size=11)
                                 text (f == "" ? "Unfiled" : lastSegment(f)) font="-exact-footnote"
                                   color="-exact-secondary-label"
                                   flex=1
@@ -7916,9 +8084,7 @@ component DesktopSidebar:
           column gap=4:
             row gap=2 align-items="center":
               button press=toggleTasks aria-label=(tasksOpen ? "Collapse Tasks" : "Expand Tasks") testId="side-tasks-fold" appearance="none" width=28 height=36 flex-shrink=0 display="flex" align-items="center" justify-content="center":
-                image "symbol:forward-chevron" width=12
-                  height=12
-                  transform=(tasksOpen ? "rotate(90deg)" : "rotate(0deg)")
+                Chevron(open=tasksOpen, size=12)
               button press=pick("tasks") testId="side-tab-tasks" appearance="none" color=(current == "tasks" ? "AccentColor" : "-exact-label") flex=1 min-width=0 height=36 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8 background-color=(current == "tasks" ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
                 image "symbol:list" width=22 height=22
                 text "Tasks" font="-exact-headline"
@@ -7927,7 +8093,7 @@ component DesktopSidebar:
               button popovertarget="side-folder-pop" aria-label="New folder" testId="side-new-folder" appearance="none" width=28 height=28 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
                 image "symbol:layers" width=16 height=16
             if tasksOpen:
-              column gap=1 padding-left=38 max-height=(tasksTall || fits ? "none" : "16rem") overflow=(tasksTall || fits ? "visible" : "hidden auto") testId="side-tasks-tree":
+              column gap=1 padding-left=38 max-height=(tasksTall || fits ? 100000 : 256) overflow-y="auto" testId="side-tasks-tree":
                 if lists.length == 0:
                   text "No lists yet." font="-exact-footnote"
                     color="-exact-secondary-label"
@@ -7937,10 +8103,7 @@ component DesktopSidebar:
                   if lists.filter(l => l.folderId == f.id).length > 0:
                     if f.id != "":
                       button press=toggleFold(`f:${f.id}`) aria-label=((!folded(openedRows, `f:${f.id}`) || lists.filter(x => x.folderId == f.id && x.id == openListId).length > 0) ? `Collapse ${f.name}` : `Expand ${f.name}`) testId=`side-task-folder-${f.id}` appearance="none" width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding="0 8px" border-radius=6 display="flex" align-items="center" gap=6:
-                        image "symbol:forward-chevron" width=11
-                          height=11
-                          flex-shrink=0
-                          transform=((!folded(openedRows, `f:${f.id}`) || lists.filter(x => x.folderId == f.id && x.id == openListId).length > 0) ? "rotate(90deg)" : "rotate(0deg)")
+                        Chevron(open=(!folded(openedRows, `f:${f.id}`) || lists.filter(x => x.folderId == f.id && x.id == openListId).length > 0), size=11)
                         text f.name font="-exact-footnote"
                           font-weight=600
                           flex=1
@@ -7953,9 +8116,7 @@ component DesktopSidebar:
                         row align-items="center" flex-shrink=0 margin-left=(f.id == "" ? 0 : 16) border-radius=6 background-color=(l.id == openListId ? (l.color == "" ? "light-dark(#dde4f0, #2e3441)" : tintOf(l.color)) : "transparent") testId=`side-list-row-${l.id}`:
                           if tasks.filter(t => t.listId == l.id).length > 0:
                             button press=toggleFold(`l:${l.id}`) aria-label=(opened(openedRows, `l:${l.id}`, l.id == openListId) ? `Collapse ${l.name}` : `Expand ${l.name}`) testId=`side-list-fold-${l.id}` appearance="none" width=20 height=28 flex-shrink=0 display="flex" align-items="center" justify-content="center":
-                              image "symbol:forward-chevron" width=10
-                                height=10
-                                transform=(opened(openedRows, `l:${l.id}`, l.id == openListId) ? "rotate(90deg)" : "rotate(0deg)")
+                              Chevron(open=opened(openedRows, `l:${l.id}`, l.id == openListId), size=10)
                           else:
                             view width=20 flex-shrink=0
                           button press=openList(l.id) testId=`side-list-${l.id}` appearance="none" flex=1 min-width=0 height=28 box-sizing="border-box" padding="0 8px" border-radius=6 display="flex" align-items="center" gap=6 contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
@@ -9091,7 +9252,8 @@ component MarkdownToolbar:
   action fmtHeading(level: string):
     run("heading", level)
   action pickImage:
-    showPicker(imageInput)
+    // EXACT3-STUB (files): showPicker(imageInput)
+    linkOpen = linkOpen
   action openLink:
     linkUrl = imageLine ? imageHref : link
     linkOpen = true
@@ -9295,6 +9457,8 @@ component MarkdownToolbar:
               border-left="1px solid -exact-separator"
             button appearance="none"
               press=pickImage
+              disabled=true
+              opacity=0.35
               aria-label="Add Image"
               testId="note-image"
               flex-shrink=0

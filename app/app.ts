@@ -530,12 +530,25 @@ function tokenizeCode(code: string): CodeTok[] {
   }
   return out;
 }
-// The fenced blocks of a note body, each with the text NoteBlocks shows for it and its tokens.
-function highlightBlocks(body: string): { text: string; tokens: CodeTok[] }[] {
+// The tokens by line, uncoloured text cut before its spaces so a long line can wrap between the pieces.
+type CodeLine = { i: number; tokens: CodeTok[] };
+function linesOf(tokens: CodeTok[]): CodeLine[] {
+  const lines: CodeLine[] = [{ i: 0, tokens: [] }];
+  for (const tok of tokens) {
+    tok.t.split('\n').forEach((part, n) => {
+      if (n > 0) lines.push({ i: lines.length, tokens: [] });
+      const line = lines[lines.length - 1];
+      for (const t of tok.k === 'plain' || tok.k === 'com' || tok.k === 'str' ? (part.match(/\s*\S+|\s+$/g) ?? []) : part === '' ? [] : [part]) line.tokens.push({ i: line.tokens.length, t, k: tok.k });
+    });
+  }
+  return lines;
+}
+// The fenced blocks of a note body, each with the text NoteBlocks shows for it and its coloured lines.
+function highlightBlocks(body: string): { text: string; lines: CodeLine[] }[] {
   const lines = body.split('\n');
-  const blocks: { text: string; tokens: CodeTok[] }[] = [];
+  const blocks: { text: string; lines: CodeLine[] }[] = [];
   const add = (text: string) => {
-    if (!blocks.some((b) => b.text === text)) blocks.push({ text, tokens: tokenizeCode(text) });
+    if (!blocks.some((b) => b.text === text)) blocks.push({ text, lines: linesOf(tokenizeCode(text)) });
   };
   let open: string[] | null = null;
   for (const line of lines) {
