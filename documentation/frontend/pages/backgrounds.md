@@ -13,7 +13,7 @@ Per-device page background, chosen separately for light and dark mode in Setting
   - Stripes/grids -> one stroke as wide as the box with `stroke-dasharray="1 <gap>"`. Dots -> `stroke-dasharray="0 1"` with round caps; max 1,000 dashes a line.
   - Not used: `box-shadow` glows with a large offset. The Mac host sizes the shadow's bitmap to include the offset (hundreds of MB).
   - Frosted cards use `backgroundMaterial="thin"` instead of `backdrop-filter`.
-  - Sand Drift: `Mound` (soft oval), `Ripples` (wind lines), `Grain` (dots with uneven dash gaps).
+  - Sand Drift: `Mound` (soft oval), `Ripples` (feathered bands), `Grain` (dots with uneven dash gaps).
 - **Swatch thumbnails:** `app/assets/backgrounds/<kind>.png`, 216x156, rendered from the original gradients. Paths must be literal: a computed path is not bundled. A new or changed design needs a new thumbnail.
 - **State:** `backdrop` = dark or light choice by `darkNow` (appearance, else `exactViewport().prefersColorScheme`). `app.ts` `loadPrefs` / `saveBackground(scheme, kind)`; store keys `background`, `background-dark`.
 - **Placement:** wide: first child of `main`, behind the content and the sidebar; with a background the sidebar is frosted (`backdrop-filter`, translucent fill, `position="relative"`) and `titlebar-left` is clear. Phone: **last** child of each screen (before `header` it removes the native large title), `z-index=-1`, bled -180/-120pt under the bars, grouped list `background-color="transparent"`.

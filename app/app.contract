@@ -5137,28 +5137,54 @@ component Glow:
 
 
 
-// A soft-edged oval: solid to 62% of its radius, then fading out. A dune.
+
+
+
+
+
+
+
+
+
+// A soft-edged oval: solid at its middle, then easing out to nothing. A dune.
 component Mound:
   props:
     color: string
   view:
     svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" aria-hidden=true:
-      ellipse cx=50 cy=50 rx=50 ry=50 fill=color fill-opacity=0.0329
-      ellipse cx=50 cy=50 rx=48.75 ry=48.75 fill=color fill-opacity=0.068
-      ellipse cx=50 cy=50 rx=47.5 ry=47.5 fill=color fill-opacity=0.073
-      ellipse cx=50 cy=50 rx=46.25 ry=46.25 fill=color fill-opacity=0.0787
-      ellipse cx=50 cy=50 rx=45 ry=45 fill=color fill-opacity=0.0855
-      ellipse cx=50 cy=50 rx=43.75 ry=43.75 fill=color fill-opacity=0.0935
-      ellipse cx=50 cy=50 rx=42.5 ry=42.5 fill=color fill-opacity=0.1031
-      ellipse cx=50 cy=50 rx=41.25 ry=41.25 fill=color fill-opacity=0.1149
-      ellipse cx=50 cy=50 rx=40 ry=40 fill=color fill-opacity=0.1299
-      ellipse cx=50 cy=50 rx=38.75 ry=38.75 fill=color fill-opacity=0.1493
-      ellipse cx=50 cy=50 rx=37.5 ry=37.5 fill=color fill-opacity=0.1754
-      ellipse cx=50 cy=50 rx=36.25 ry=36.25 fill=color fill-opacity=0.2128
-      ellipse cx=50 cy=50 rx=35 ry=35 fill=color fill-opacity=0.2703
-      ellipse cx=50 cy=50 rx=33.75 ry=33.75 fill=color fill-opacity=0.3704
-      ellipse cx=50 cy=50 rx=32.5 ry=32.5 fill=color fill-opacity=0.5882
-      ellipse cx=50 cy=50 rx=31.25 ry=31.25 fill=color fill-opacity=1
+      ellipse cx=50 cy=50 rx=50 ry=50 fill=color fill-opacity=0.0024
+      ellipse cx=50 cy=50 rx=48.75 ry=48.75 fill=color fill-opacity=0.0048
+      ellipse cx=50 cy=50 rx=47.5 ry=47.5 fill=color fill-opacity=0.0096
+      ellipse cx=50 cy=50 rx=46.25 ry=46.25 fill=color fill-opacity=0.0145
+      ellipse cx=50 cy=50 rx=45 ry=45 fill=color fill-opacity=0.0193
+      ellipse cx=50 cy=50 rx=43.75 ry=43.75 fill=color fill-opacity=0.0243
+      ellipse cx=50 cy=50 rx=42.5 ry=42.5 fill=color fill-opacity=0.0292
+      ellipse cx=50 cy=50 rx=41.25 ry=41.25 fill=color fill-opacity=0.0345
+      ellipse cx=50 cy=50 rx=40 ry=40 fill=color fill-opacity=0.0397
+      ellipse cx=50 cy=50 rx=38.75 ry=38.75 fill=color fill-opacity=0.0454
+      ellipse cx=50 cy=50 rx=37.5 ry=37.5 fill=color fill-opacity=0.0509
+      ellipse cx=50 cy=50 rx=36.25 ry=36.25 fill=color fill-opacity=0.0572
+      ellipse cx=50 cy=50 rx=35 ry=35 fill=color fill-opacity=0.0632
+      ellipse cx=50 cy=50 rx=33.75 ry=33.75 fill=color fill-opacity=0.0702
+      ellipse cx=50 cy=50 rx=32.5 ry=32.5 fill=color fill-opacity=0.077
+      ellipse cx=50 cy=50 rx=31.25 ry=31.25 fill=color fill-opacity=0.0851
+      ellipse cx=50 cy=50 rx=30 ry=30 fill=color fill-opacity=0.093
+      ellipse cx=50 cy=50 rx=28.75 ry=28.75 fill=color fill-opacity=0.1025
+      ellipse cx=50 cy=50 rx=27.5 ry=27.5 fill=color fill-opacity=0.1121
+      ellipse cx=50 cy=50 rx=26.25 ry=26.25 fill=color fill-opacity=0.1237
+      ellipse cx=50 cy=50 rx=25 ry=25 fill=color fill-opacity=0.1357
+      ellipse cx=50 cy=50 rx=23.75 ry=23.75 fill=color fill-opacity=0.1506
+      ellipse cx=50 cy=50 rx=22.5 ry=22.5 fill=color fill-opacity=0.1663
+      ellipse cx=50 cy=50 rx=21.25 ry=21.25 fill=color fill-opacity=0.1864
+      ellipse cx=50 cy=50 rx=20 ry=20 fill=color fill-opacity=0.2085
+      ellipse cx=50 cy=50 rx=18.75 ry=18.75 fill=color fill-opacity=0.2375
+      ellipse cx=50 cy=50 rx=17.5 ry=17.5 fill=color fill-opacity=0.2715
+      ellipse cx=50 cy=50 rx=16.25 ry=16.25 fill=color fill-opacity=0.3177
+      ellipse cx=50 cy=50 rx=15 ry=15 fill=color fill-opacity=0.3762
+      ellipse cx=50 cy=50 rx=13.75 ry=13.75 fill=color fill-opacity=0.4597
+      ellipse cx=50 cy=50 rx=12.5 ry=12.5 fill=color fill-opacity=0.5691
+      ellipse cx=50 cy=50 rx=11.25 ry=11.25 fill=color fill-opacity=0.6667
+      ellipse cx=50 cy=50 rx=10 ry=10 fill=color fill-opacity=1
 
 // Sand: lines of dots with uneven gaps, so no grid shows. `size` is a grain's width in px. Covers 2880 by 1800.
 component Grain:
@@ -5220,80 +5246,103 @@ component Grain:
           line x1=-4 x2=2960 y1=145 y2=145 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 13 0 14 0 9 0 13 0 6 0 6 0 19 0 17 0 8"
           line x1=-8 x2=2960 y1=148.5 y2=149 stroke=color stroke-width=size stroke-linecap="round" stroke-dasharray="0 9 0 9 0 5 0 19 0 17 0 7 0 9 0 17 0 7"
 
-// Wind ripples: long uneven waves, closer together toward the top as if further off.
+// Wind ripples: long uneven waves, each a feathered band, closer together toward the top as if further off.
 component Ripples:
   props:
     color: string
   view:
     svg viewBox="0 0 1440 900" preserveAspectRatio="none" width="100%" height="100%" aria-hidden=true:
-      path d="M-126 473q86 6 173 -3q58 -6 117 -3q112 3 224 4q96 -3 191 -2" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
-      path d="M686 467q72 6 143 -0q76 -7 153 -1" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
-      path d="M1046 463q88 6 177 4q65 -4 130 -3" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
-      path d="M1422 460q104 4 207 -0q98 -4 196 -1q56 7 112 -4q56 -6 112 0" fill="none" stroke=color stroke-width=1.5 stroke-opacity=0.12 stroke-linecap="round"
-      path d="M-191 486q107 6 214 1q90 -7 179 -1q87 5 174 -2q70 -5 139 3" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
-      path d="M635 482q80 8 161 4q108 -4 217 -3" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
-      path d="M1137 480q65 3 130 1q79 -7 158 1q73 6 146 2" fill="none" stroke=color stroke-width=1.6 stroke-opacity=0.16 stroke-linecap="round"
-      path d="M-177 502q78 -8 156 4q90 5 180 -4q111 -5 222 -1" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
-      path d="M411 497q85 5 170 1q70 -6 141 -4" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
-      path d="M785 497q80 6 161 -1q74 -5 148 -2" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
-      path d="M1198 494q97 8 194 2q93 -5 186 -1" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.19 stroke-linecap="round"
-      path d="M-98 518q108 8 215 3q95 -6 190 2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
-      path d="M401 515q103 6 206 3q106 -4 212 1q106 8 212 1q99 -7 198 -3" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
-      path d="M1264 515q62 6 123 -0q58 -7 116 1q98 5 197 -2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.23 stroke-linecap="round"
-      path d="M-77 532q85 -5 170 -3q72 5 143 2q70 -8 139 4q86 9 173 -3" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
-      path d="M665 533q94 -8 188 -2q93 5 186 -2" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
-      path d="M1164 535q91 -5 182 -0q86 6 172 1q99 -5 198 -0q100 7 200 -0" fill="none" stroke=color stroke-width=1.8 stroke-opacity=0.28 stroke-linecap="round"
-      path d="M-256 552q60 -10 120 -4q84 5 168 0q84 -10 167 -1" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
-      path d="M255 551q64 9 128 -2q78 -5 156 3" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
-      path d="M634 554q100 6 200 -0q111 -7 222 -4" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
-      path d="M1086 559q84 7 167 2q82 -6 163 -1q108 6 217 -1q76 -9 153 -3" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.32 stroke-linecap="round"
-      path d="M-242 569q59 -7 118 4q92 5 185 3q103 -6 206 -4" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
-      path d="M310 569q73 9 146 -3q72 -7 144 -1q104 7 208 4q112 -5 223 2" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
-      path d="M1112 577q90 6 180 -3q114 -9 229 -0q103 6 206 3q86 -5 172 3" fill="none" stroke=color stroke-width=2.0 stroke-opacity=0.37 stroke-linecap="round"
-      path d="M-103 590q102 10 204 1q80 -9 161 -2q90 9 181 -3" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
-      path d="M555 587q87 -11 174 -0q69 8 138 -1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
-      path d="M994 587q90 -6 180 -3q76 9 153 -1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
-      path d="M1404 584q68 -11 135 2q81 8 162 2q68 -8 136 -1q58 8 117 1" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.41 stroke-linecap="round"
-      path d="M-92 615q80 -10 161 -1q74 11 149 3q56 -6 112 -1" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
-      path d="M457 610q92 9 185 -3q114 -12 229 3q110 9 219 -0" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
-      path d="M1220 599q64 -9 129 1q115 11 230 2" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.46 stroke-linecap="round"
-      path d="M-255 637q105 7 210 1q57 -11 114 -2" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
-      path d="M115 633q96 9 191 2q61 -6 122 0q92 7 184 -2q106 -10 211 -4" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
-      path d="M891 629q75 11 150 3q85 -10 170 0q56 13 113 2" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
-      path d="M1393 619q86 -12 173 1q60 8 120 1" fill="none" stroke=color stroke-width=2.4 stroke-opacity=0.52 stroke-linecap="round"
-      path d="M-118 656q78 12 156 -2q106 -8 212 3q59 8 118 4" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
-      path d="M437 653q70 -10 139 -2q112 8 223 4" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
-      path d="M892 648q86 -9 172 1q93 7 186 -1" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
-      path d="M1307 641q64 -9 128 2q66 9 133 3q112 -9 223 -3q60 14 120 -1" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.57 stroke-linecap="round"
-      path d="M-227 683q108 10 217 -1q66 -7 131 -3q60 10 120 4" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
-      path d="M286 677q79 -10 158 3q108 13 215 -3" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
-      path d="M779 672q90 -14 179 -2q78 13 156 -0q95 -10 190 2" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
-      path d="M1432 666q57 10 114 2q58 -9 117 2q112 12 225 -1" fill="none" stroke=color stroke-width=2.6 stroke-opacity=0.63 stroke-linecap="round"
-      path d="M-217 707q114 -9 228 -4q103 12 206 2q115 -7 230 3" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
-      path d="M490 701q104 10 209 -2q82 -14 165 -3q86 9 173 2" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
-      path d="M1161 696q104 -8 208 -2q110 10 220 -1q105 -12 210 0q80 14 160 -2" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.69 stroke-linecap="round"
-      path d="M-226 731q82 -16 164 4q72 13 143 -2" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
-      path d="M164 730q84 -9 167 -3q84 13 168 1q102 -13 205 2q104 9 207 3" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
-      path d="M978 726q78 -10 157 -2q83 10 166 -2q64 -10 129 3" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.75 stroke-linecap="round"
-      path d="M-143 761q88 -10 177 2q96 13 193 -4q55 -13 110 3q108 12 217 -1" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
-      path d="M621 753q67 -14 134 3q67 17 134 -1" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
-      path d="M1029 751q72 -16 143 1q55 9 110 1q94 -11 189 -4q76 9 153 -2" fill="none" stroke=color stroke-width=3.0 stroke-opacity=0.82 stroke-linecap="round"
-      path d="M-69 788q98 -12 196 1q60 10 119 2q90 -14 180 -1" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
-      path d="M557 786q64 15 129 -3q65 -13 130 -2q73 16 146 -1q58 -12 116 1" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
-      path d="M1153 787q110 17 220 2q96 -10 192 2" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.89 stroke-linecap="round"
-      path d="M-61 815q80 15 161 -1q104 -11 208 -4" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
-      path d="M408 815q60 15 121 3q102 -15 204 -3q73 11 146 -3" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
-      path d="M917 816q103 -18 206 4q68 12 135 3q58 -20 115 -0" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
-      path d="M1409 820q80 10 159 2q99 -18 198 -3q105 19 210 1q94 -19 188 3" fill="none" stroke=color stroke-width=3.3 stroke-opacity=0.96 stroke-linecap="round"
-      path d="M-204 851q80 -14 159 -3q101 19 202 -2" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M258 847q57 -17 114 -1q80 17 159 0q95 -19 190 1q74 16 149 -1" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M984 837q83 -11 166 -4q86 15 172 -0q94 -19 189 -0q66 19 132 -1" fill="none" stroke=color stroke-width=3.5 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M-92 878q87 16 174 -4q96 -12 191 3q75 20 150 0" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M459 879q96 -22 193 -3q110 11 219 1q99 -20 198 -2" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M1161 874q98 20 197 3q59 -21 118 1" fill="none" stroke=color stroke-width=3.7 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M-100 912q64 14 128 4q86 -13 171 -2q87 14 174 -1" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M428 913q96 -23 191 1q112 16 224 2" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
-      path d="M906 914q58 -19 116 -1q110 17 221 0q99 -23 198 -3q89 19 178 -1" fill="none" stroke=color stroke-width=3.9 stroke-opacity=1.00 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=12.0 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=10.3 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=8.6 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=6.9 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=5.1 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=3.4 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-126 473q118 4 236 -1q80 -2 161 2q99 7 198 -2q47 -5 94 2q56 5 111 -2q78 -7 157 -0q88 7 176 -1q79 -5 158 -4q136 3 271 -3q66 -3 131 -3" fill="none" stroke=color stroke-width=1.7 stroke-opacity=0.024 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=13.2 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=11.3 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=9.4 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=7.6 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=5.7 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=3.8 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-220 495q102 5 204 -3q89 -7 178 4q50 2 99 2q116 -8 231 0q76 8 152 -3q128 -5 256 -0q95 8 190 -2q72 -8 145 -1q135 7 270 -3" fill="none" stroke=color stroke-width=1.9 stroke-opacity=0.037 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=14.5 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=12.4 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=10.4 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=8.3 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=6.2 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=4.1 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-73 525q78 -5 155 -4q130 8 260 3q130 -9 261 1q134 4 267 -0q65 -4 130 -4q92 9 183 4q115 -4 230 -4q84 3 169 -3" fill="none" stroke=color stroke-width=2.1 stroke-opacity=0.050 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=15.9 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=13.6 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=11.3 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=9.1 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=6.8 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=4.5 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-157 554q70 -4 141 2q56 4 113 -3q96 -7 192 -1q83 5 166 -2q120 -11 239 3q64 8 129 2q121 -5 242 -1q108 3 216 2q127 -3 254 3" fill="none" stroke=color stroke-width=2.3 stroke-opacity=0.064 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=17.4 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=14.9 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=12.4 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=9.9 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=7.4 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=5.0 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-191 586q62 11 125 2q118 -11 235 2q132 8 265 3q132 -12 264 1q56 2 111 -3q91 -12 182 -1q102 8 205 1q125 -7 250 -2q78 2 157 2" fill="none" stroke=color stroke-width=2.5 stroke-opacity=0.080 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=18.9 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=16.2 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=13.5 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=10.8 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=8.1 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=5.4 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-188 615q139 -8 278 2q78 5 157 2q74 -11 149 4q108 12 216 -3q132 -6 265 -4q126 10 251 -3q64 -6 127 1q134 6 267 1" fill="none" stroke=color stroke-width=2.7 stroke-opacity=0.096 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=20.6 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=17.6 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=14.7 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=11.8 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=8.8 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=5.9 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-183 656q58 -11 115 1q82 11 164 -2q104 -8 209 -3q115 5 230 4q106 -3 211 -0q110 15 219 -0q79 -7 158 3q72 3 143 -3q112 -6 224 -1q122 13 244 0" fill="none" stroke=color stroke-width=2.9 stroke-opacity=0.113 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=22.3 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=19.1 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=16.0 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=12.8 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=9.6 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=6.4 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-240 695q107 8 214 -3q108 -12 215 -1q138 5 276 -1q85 -4 170 -1q86 13 173 3q60 -16 120 -2q46 15 93 -2q92 -4 185 -1q120 4 240 3q80 -15 160 -2" fill="none" stroke=color stroke-width=3.2 stroke-opacity=0.131 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=24.2 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=20.8 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=17.3 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=13.8 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=10.4 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=6.9 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-229 729q79 10 158 -1q92 -15 185 -1q48 15 97 1q116 -11 231 2q51 17 102 -1q124 -15 247 1q82 10 163 3q115 -5 230 -0q88 7 177 -2q140 -18 279 -2" fill="none" stroke=color stroke-width=3.5 stroke-opacity=0.151 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=26.2 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=22.5 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=18.7 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=15.0 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=11.2 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=7.5 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-121 775q60 6 120 -3q72 -12 143 2q115 7 230 3q102 -11 205 0q76 5 152 -1q56 -9 113 -1q118 7 235 -4q98 -10 195 2q72 10 143 -1q52 -12 105 1" fill="none" stroke=color stroke-width=3.7 stroke-opacity=0.172 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=28.3 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=24.3 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=20.2 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=16.2 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=12.1 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=8.1 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-92 822q94 -11 188 -0q84 19 169 3q48 -6 95 -1q106 21 211 -0q54 -11 108 3q112 19 225 4q76 -18 153 -2q64 13 128 1q137 -17 274 3q104 5 207 2" fill="none" stroke=color stroke-width=4.0 stroke-opacity=0.194 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=30.6 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=26.2 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=21.9 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=17.5 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=13.1 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=8.7 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-260 871q128 -18 255 4q125 9 250 1q134 -19 268 -3q83 14 166 1q94 -9 189 2q45 4 90 -2q104 -10 207 -1q76 13 152 -2q76 -5 153 -1q128 10 256 -4" fill="none" stroke=color stroke-width=4.4 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=33.0 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=28.3 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=23.6 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=18.9 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=14.1 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=9.4 stroke-opacity=0.200 stroke-linecap="round"
+      path d="M-232 919q99 24 198 -2q49 -19 98 2q91 19 182 -2q82 -20 164 0q71 15 142 -2q70 -9 139 -2q82 7 165 1q123 -8 246 -2q98 24 196 -4q121 -8 242 -1" fill="none" stroke=color stroke-width=4.7 stroke-opacity=0.200 stroke-linecap="round"
 
 component Backdrop:
   props:
@@ -6040,17 +6089,17 @@ component Backdrop:
       elif kind == "sand-drift":
         view position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" background-color="#F4EDE4":
           view position="absolute" top=0 right=0 bottom=0 left=0 background-image="linear-gradient(180deg, #FBF6EF 0%, #F3E8DB 52%, #E9D9C6 100%)"
-          view position="absolute" top="-6%" right="2%" width="62%" height="58%" opacity=0.75:
+          view position="absolute" top="-24%" right="-12%" width="90%" height="90%" opacity=0.8:
             Mound(color="#F8ECDC")
-          view position="absolute" right="-30%" bottom="-22%" width="104%" height="78%" opacity=0.5:
+          view position="absolute" right="-44%" bottom="-40%" width="136%" height="112%" opacity=0.6:
             Mound(color="#D8B68F")
-          view position="absolute" bottom="-46%" left="-34%" width="128%" height="96%" opacity=0.6:
+          view position="absolute" bottom="-66%" left="-52%" width="164%" height="132%" opacity=0.7:
             Mound(color="#E6C8A6")
-          view position="absolute" bottom="-52%" left="22%" width="98%" height="80%" opacity=0.5:
+          view position="absolute" bottom="-72%" left="8%" width="128%" height="112%" opacity=0.55:
             Mound(color="#CFAE88")
-          view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.07:
+          view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.085:
             Ripples(color="#8A6A45")
-          view position="absolute" top=3 right=0 bottom=-3 left=0 opacity=0.2:
+          view position="absolute" top=11 right=0 bottom=-11 left=0 opacity=0.24:
             Ripples(color="#FFF8EE")
           view position="absolute" top=0 right=0 bottom=0 left=0 opacity=0.17:
             Grain(color="#7A5C3A", size=1.3)

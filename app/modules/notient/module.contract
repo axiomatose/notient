@@ -1,0 +1,13 @@
+type HttpReply = {
+  status: number,
+  body: string,
+}
+
+module:
+  async request(server: string, method: string, path: string, body: string) -> HttpReply
+  async signedIn(server: string, token: string) -> bool
+  async signedOut() -> bool
+  async keep(key: string, value: string) -> bool
+  async kept(key: string) -> string
+  async saveCache(name: string, text: string) -> bool
+  async loadCache(name: string) -> string
