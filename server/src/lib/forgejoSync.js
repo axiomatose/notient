@@ -11,7 +11,7 @@ import { HttpError } from "../errors.js";
 import { assigneesAfter } from "../db/tasks.js";
 import { createListAccess } from "./listAccess.js";
 import { readNotices } from "./issueNotices.js";
-import { issueHistory } from "./issueHistory.js";
+import { issueHistory, withinRepo } from "./issueHistory.js";
 import { setCheckbox } from "./checkbox.js";
 import { ForgejoError, fetchAvatar } from "./forgejo.js";
 import { providerOf } from "./integrations.js";
@@ -323,11 +323,15 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return changed;
   }
 
-  /** Puts each card's issue, pull requests and blocks on it, for the app. */
-  function decorate(listId, tasks) {
+  /**
+   * Puts each card's issue, pull requests and blocks on it, for the app. They were read as the board's owner: anyone else is
+   * told that something in another repo is in the way, not what.
+   */
+  function decorate(listId, tasks, userId) {
     const link = store.linkFor(listId);
     if (!link) return tasks;
     const here = `${link.owner}/${link.repo}`.toLowerCase();
+    const owner = ownerOf(link) === userId;
     const rows = new Map(store.issues(link.id).map((r) => [r.taskId, r]));
     const cards = new Map(tasks.filter((t) => rows.has(t.id)).map((t) => [rows.get(t.id).number, t]));
     const pulls = store.pulls(link.id);
@@ -336,6 +340,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       if (!row) return t;
       // A blocker on this board is as its card is now.
       const blockedBy = row.blockedBy.map((b) => {
+        if (b.repo.toLowerCase() !== here && !owner) return { repo: "", number: 0, title: "An issue in another repo", url: "", open: b.open, taskId: null };
         const card = b.repo.toLowerCase() === here ? cards.get(b.number) : null;
         return card ? { ...b, title: card.title, open: !card.isDone, taskId: card.id } : { ...b, taskId: null };
       });
@@ -667,7 +672,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const found = linkOfTask(taskId);
     if (!found) return [];
     const { row, link } = found;
-    const account = store.accountFor(userId, link.baseUrl) ?? store.accountFor(ownerOf(link), link.baseUrl);
+    const own = store.accountFor(userId, link.baseUrl);
+    const account = own ?? store.accountFor(ownerOf(link), link.baseUrl);
     if (!account) return [];
     const events = (await (await clientFor(account)).repo(link.owner, link.repo).timeline(row.number)) ?? [];
     const known = new Map();
@@ -679,7 +685,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       }
       return known.get(remote.id);
     };
-    return issueHistory(events, { provider: link.provider, repoUrl: repoUrl(taskId), person });
+    const rows = await issueHistory(events, { provider: link.provider, repoUrl: repoUrl(taskId), person });
+    return own ? rows : withinRepo(rows, repoUrl(taskId)); // the owner may see repos this person may not
   }
 
   /** Where the task's repo is, for links in its text that leave the address out ("pulls/12", "#12"). */

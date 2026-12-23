@@ -5748,7 +5748,7 @@ component App:
               if e.name == "terms":
                 LegalPage(route=e.id, title="Terms of Service")
               if e.name == "settings":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0) width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   Settings(
                     wide=wide,
                     route=e.id,
@@ -7053,14 +7053,18 @@ component Settings:
     exportAll: action
     leave: action
   state picking = false
-  state nameDraft = shown
+  // Follows the profile, which may load after the page, until it is typed in.
+  state nameTyped = false
+  state nameText = ""
+  derive nameDraft = nameTyped ? nameText : shown
   state icon = avatarIcon
   state color = avatarColor
   state pwCurrent = ""
   state pwNew = ""
   state pwConfirm = ""
   action editName(v: string):
-    nameDraft = v
+    nameTyped = true
+    nameText = v
   action editCurrent(v: string):
     pwCurrent = v
   action editNew(v: string):
@@ -7624,7 +7628,7 @@ component TaskLabel:
           if isBlocked(tk):
             row gap=3 align-items="center" flex-shrink=0 testId=`task-blocked-${tk.id}`:
               LucideIcon(paths=glyph("ban"), color="#FF3B30", size=12)
-              text `Blocked by ${tk.blockedBy.filter(b => b.open).map(b => `#${b.number}`).join(", ")}` color="-exact-system-red" font="-exact-footnote"
+              text `Blocked by ${tk.blockedBy.filter(b => b.open).map(b => b.number == 0 ? "another repo" : `#${b.number}`).join(", ")}` color="-exact-system-red" font="-exact-footnote"
           for p in tk.pulls.slice(0, 3) key=p.number:
             row gap=3 align-items="center" flex-shrink=0 aria-label=`Pull request ${p.number}: ${pullSays(p)}` testId=`task-pull-${tk.id}-${p.number}`:
               LucideIcon(paths=glyph(pullIcon(p)), color=pullColor(p), size=12)
@@ -8205,7 +8209,7 @@ component TaskEditor:
                     LucideIcon(paths=glyph("ban"), color=(b.open ? "#FF3B30" : "#34C759"), size=18)
                     column flex=1 min-width=0 gap=0:
                       text b.title line-clamp=2 color=(b.open ? "-exact-label" : "-exact-secondary-label")
-                      text ((b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
+                      text ((b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
                     button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
                       image "symbol:close"
                 if canBlock.length > 0:
@@ -8484,7 +8488,7 @@ component TaskEditor:
                     LucideIcon(paths=glyph(b.open ? "ban" : "circle-check"), color=(b.open ? "#FF3B30" : "#34C759"), size=15)
                     link href=b.url aria-label=`Open ${b.title}` display="flex" flex-direction="column" flex=1 min-width=0 gap=1:
                       text b.title font-size=13 color=(b.open ? "-exact-label" : "-exact-secondary-label") line-clamp=1
-                      text ((b.open ? "Blocked by " : "Was blocked by ") + (b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`)) font-size=12 color="-exact-secondary-label" line-clamp=1
+                      text ((b.open ? "Blocked by " : "Was blocked by ") + (b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`)) font-size=12 color="-exact-secondary-label" line-clamp=1
                     button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`panel-unblock-${b.number}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                       LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
                 if task.blocks.filter(b => b.open).length > 0:

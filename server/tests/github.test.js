@@ -158,6 +158,19 @@ describe("github boards", () => {
     expect((await card("One")).blockedBy.length).toBe(1);
   });
 
+  it("tells someone the board is shared with nothing of other repos", async () => {
+    issue(1).waits = [2];
+    hub.repo.elsewhere = { number: 7, title: "Secret plan", url: "https://github.test/mona/secret/issues/7", state: "OPEN", repository: { nameWithOwner: "mona/secret" } };
+    await sync();
+    const seen = async (who) => (await agent.get("/tasks/board").query({ listId }).set(who)).body.tasks.find((t) => t.title === "One").blockedBy;
+    expect((await seen(me)).map((b) => b.title)).toEqual(["Two", "Secret plan"]);
+    const ann = { Authorization: `Bearer ${(await agent.post("/auth/register").send({ email: "ann@example.com", password: "Passw0rd!23", name: "Ann" })).body.token}` };
+    expect((await agent.post("/task-list-shares").set(me).send({ listId, sharedWithUserEmail: "ann@example.com", permission: "view" })).status).toBeLessThan(300);
+    const hers = await seen(ann);
+    expect(hers).toMatchObject([{ title: "Two" }, { title: "An issue in another repo", open: true }]);
+    expect(JSON.stringify(hers)).not.toContain("ecret");
+  });
+
   it("says which service a list is from", async () => {
     const { lists } = (await agent.get("/task-lists").set(me)).body;
     expect(lists.map((l) => [l.name, l.provider])).toContainEqual(["app", "github"]);

@@ -150,7 +150,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         parentId: query.parentId ?? null,
         includeDeleted: query.includeDeleted ?? false,
       });
-      res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks) : tasks, count: tasks.length });
+      res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks, me) : tasks, count: tasks.length });
     } catch (error) {
       if (error instanceof z.ZodError) {
         next(new HttpError(400, "Invalid query parameters", "invalid_query"));
@@ -177,7 +177,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         .flatMap((task) => repos.tasks.list({ userId, parentId: task.id }));
       res.json({
         sections: repos.taskSections.list({ userId, listId }),
-        tasks: forgejo ? forgejo.decorate(listId, tasks) : tasks,
+        tasks: forgejo ? forgejo.decorate(listId, tasks, me) : tasks,
         subtasks,
         members: access.members(listId),
       });

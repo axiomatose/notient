@@ -79,7 +79,7 @@ try {
     [`/note/${note?.id}`, 'text="From the web"'],
     ['/tasks', '[data-testid="tasks-recent"]'],
     ['/calendar', '[data-testid="today-button"]'],
-    ['/settings', 'role=tab[name="Integrations"]'],
+    ['/settings', '[data-testid="settings-tab-integrations"]'],
     ['/trash', '[data-testid="sidebar"]'],
     [`/task/${card.id}`, '[aria-label="Add a comment"], [aria-label="New note"]'],
     [`/tasks/${list.id}`, column(other.id)],

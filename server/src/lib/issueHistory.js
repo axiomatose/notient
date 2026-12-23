@@ -29,7 +29,9 @@ function fromForgejo(e, repoUrl) {
       return { kind: "renamed", text: e.new_title };
     case "commit_ref": {
       const sha = e.ref_commit_sha ?? "";
-      return { kind: "commit", text: unescape(e.body ?? "") || sha.slice(0, 10), url: /^[0-9a-f]{7,64}$/i.test(sha) ? `${repoUrl}/commit/${sha}` : "" };
+      // The commit may be another repo's: the link in the text says whose.
+      const path = /href="(\/[^"]*\/commit\/[0-9a-f]{7,64})"/i.exec(e.body ?? "")?.[1];
+      return { kind: "commit", text: unescape(e.body ?? "") || sha.slice(0, 10), url: path ? `${new URL(repoUrl).origin}${path}` : "" };
     }
     case "issue_ref":
     case "comment_ref":
@@ -54,6 +56,18 @@ function fromForgejo(e, repoUrl) {
   }
 }
 
+/** The commit's page, in the repo it is in: "https://api…/repos/o/r/commits/abc". */
+function commitPage(e, repoUrl) {
+  const of = /\/repos\/([^/]+\/[^/]+)\/commits\//.exec(e.commit_url ?? "")?.[1];
+  return of ? `${repoUrl.split("/").slice(0, -2).join("/")}/${of}/commit/${e.commit_id}` : "";
+}
+
+/** Only what is about the repo at `repoUrl`: for someone who reads it through another person's account. */
+export function withinRepo(rows, repoUrl) {
+  const about = ["mentioned", "pull", "blocked", "unblocked", "commit"];
+  return rows.filter((e) => !about.includes(e.kind) || e.url.toLowerCase().startsWith(`${repoUrl.toLowerCase()}/`));
+}
+
 function fromGithub(e, repoUrl) {
   switch (e.event) {
     case "commented":
@@ -71,7 +85,7 @@ function fromGithub(e, repoUrl) {
     case "renamed":
       return { kind: "renamed", text: e.rename?.to };
     case "referenced":
-      return e.commit_id && { kind: "commit", text: e.message || e.commit_id.slice(0, 7), url: `${repoUrl}/commit/${e.commit_id}` };
+      return e.commit_id && { kind: "commit", text: e.message || e.commit_id.slice(0, 7), url: commitPage(e, repoUrl) };
     case "cross-referenced":
       return e.source?.issue && { kind: e.source.issue.pull_request ? "pull" : "mentioned", ...issue(e.source.issue) };
     case "blocked_by_added":

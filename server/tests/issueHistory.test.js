@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { issueHistory } from "../src/lib/issueHistory.js";
+import { issueHistory, withinRepo } from "../src/lib/issueHistory.js";
 import { readNotices } from "../src/lib/issueNotices.js";
 
 const [ann, bot] = [{ id: 1, login: "ann" }, { id: 2, login: "bot" }];
@@ -31,6 +31,14 @@ describe("issue history", () => {
       ["ann", "mentioned", [], [], "", "Bad", ""],
     ]);
     expect(rows[3].self).toBe(true);
+  });
+
+  it("leaves other repos out for someone who reads through the owner's account", async () => {
+    const said = (id, repo) => ({ id, type: "issue_ref", user: ann, ref_issue: { number: id, title: `In ${repo}`, html_url: `https://x.test/${repo}/issues/${id}` }, created_at: at(id) });
+    const commit = (id, repo) => ({ id, type: "commit_ref", user: ann, body: `<a href="/${repo}/commit/abcdef1">work</a>`, ref_commit_sha: "abcdef1", created_at: at(id) });
+    const rows = await read([said(1, "o/r"), said(2, "o/secret"), commit(3, "o/r"), commit(4, "o/r-secret"), { id: 5, type: "close", user: ann, created_at: at(5) }], "forgejo");
+    expect(rows.map((e) => e.url)).toEqual(["https://x.test/o/r/issues/1", "https://x.test/o/secret/issues/2", "https://x.test/o/r/commit/abcdef1", "https://x.test/o/r-secret/commit/abcdef1", ""]);
+    expect(withinRepo(rows, "https://x.test/o/r").map((e) => e.id)).toEqual(["1", "3", "5"]);
   });
 
   it("reads GitHub's", async () => {
