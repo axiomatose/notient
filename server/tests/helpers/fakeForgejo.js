@@ -1,0 +1,128 @@
+/** The part of Forgejo's API Notient uses, in memory. The same tests run against a real one: see forgejo.test.js. */
+import { createServer } from "node:http";
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+export async function startFakeForgejo() {
+  const users = ["mike", "helper-bot", "dana"].map((login, i) => ({ id: i + 1, login, full_name: login === "dana" ? "Dana Doe" : "" }));
+  const repos = new Map();
+  let base = "";
+  let ids = 100;
+  let clock = Date.now() - 3_600_000;
+  const now = () => new Date((clock += 1000)).toISOString();
+  const shownUser = (u) => ({ ...u, avatar_url: `${base}/avatars/${u.login}` });
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, base);
+    const answer = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(body === undefined ? "" : JSON.stringify(body));
+    };
+    if (url.pathname.startsWith("/avatars/")) {
+      res.writeHead(200, { "content-type": "image/png" });
+      return res.end(PNG);
+    }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const me = users.find((u) => req.headers.authorization === `token ${u.login}-token-0123456789`);
+    if (!me) return answer(401, { message: "invalid token" });
+    const path = url.pathname.replace("/api/v1", "");
+    const page = (rows) => {
+      const limit = Number(url.searchParams.get("limit") ?? 30);
+      const at = (Number(url.searchParams.get("page") ?? 1) - 1) * limit;
+      return answer(200, rows.slice(at, at + limit));
+    };
+    if (path === "/user") return answer(200, shownUser(me));
+    if (path === "/user/repos" && req.method === "GET") return page([...repos.values()].map((r) => ({ ...r.info, open_issues_count: r.issues.filter((i) => i.state === "open").length })));
+    if (path === "/user/repos") {
+      const info = { name: body.name, full_name: `${me.login}/${body.name}`, owner: shownUser(me), has_issues: true, archived: false, permissions: { push: true } };
+      repos.set(info.full_name, { info, labels: [], people: [me], issues: [], comments: [] });
+      return answer(201, info);
+    }
+    const m = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(path);
+    const repo = m && repos.get(m[1]);
+    if (!repo) return answer(404, { message: "not found" });
+    const rest = m[2] ?? "";
+    const labelsOf = (list) => repo.labels.filter((l) => list.includes(l.id));
+    const shown = (i) => ({
+      ...i,
+      labels: labelsOf(i.labels),
+      user: shownUser(i.user),
+      assignees: i.assignees.length ? i.assignees.map((l) => shownUser(users.find((u) => u.login === l))) : null,
+      comments: repo.comments.filter((c) => c.issue === i.number).length,
+      html_url: `${base}/${m[1]}/issues/${i.number}`,
+      pull_request: null,
+    });
+    if (rest === "") return answer(200, repo.info);
+    if (rest === "/labels" && req.method === "GET") return page(repo.labels);
+    if (rest === "/labels") {
+      const label = { id: ++ids, name: body.name, color: body.color.replace("#", ""), exclusive: body.exclusive === true, is_archived: false };
+      repo.labels.push(label);
+      return answer(201, label);
+    }
+    if (rest === "/hooks" || rest.startsWith("/hooks/")) return answer(req.method === "DELETE" ? 204 : 201, req.method === "DELETE" ? undefined : { id: 900 });
+    if (rest === "/assignees") return answer(200, repo.people.map(shownUser));
+    if (rest.startsWith("/collaborators/")) {
+      repo.people.push(users.find((u) => u.login === rest.split("/")[2]));
+      return answer(204);
+    }
+    // An exclusive label takes the place of the others in its scope.
+    const exclusive = (list) => list.filter((id, i) => {
+      const l = repo.labels.find((x) => x.id === id);
+      return !l.exclusive || !list.slice(i + 1).some((o) => { const x = repo.labels.find((y) => y.id === o); return x.exclusive && x.name.split("/")[0] === l.name.split("/")[0]; });
+    });
+    const due = (b) => (b.due_date ? `${b.due_date.slice(0, 10)}T23:59:59Z` : null);
+    if (rest === "/issues" && req.method === "GET") {
+      const state = url.searchParams.get("state") ?? "open";
+      const since = Date.parse(url.searchParams.get("since") ?? 0) || 0;
+      return page(repo.issues.filter((i) => (state === "all" || i.state === state) && Date.parse(i.updated_at) >= since).map(shown));
+    }
+    if (rest === "/issues") {
+      const at = now();
+      const issue = { id: ++ids, number: repo.issues.length + 1, title: body.title, body: body.body ?? "", state: "open", labels: exclusive(body.labels ?? []), assignees: body.assignees ?? [], user: me, due_date: due(body), created_at: at, updated_at: at, closed_at: null };
+      repo.issues.push(issue);
+      return answer(201, shown(issue));
+    }
+    if (rest === "/issues/comments") {
+      const since = Date.parse(url.searchParams.get("since"));
+      return page(repo.comments.filter((c) => Date.parse(c.updated_at) >= since).map((c) => ({ ...c, issue_url: `${base}/${m[1]}/issues/${c.issue}` })));
+    }
+    if (rest.startsWith("/issues/comments/")) {
+      const c = repo.comments.find((x) => x.id === Number(rest.split("/")[3]));
+      if (!c) return answer(404, { message: "gone" });
+      if (req.method === "DELETE") repo.comments.splice(repo.comments.indexOf(c), 1);
+      else Object.assign(c, { body: body.body, updated_at: now() });
+      return answer(req.method === "DELETE" ? 204 : 200, req.method === "DELETE" ? undefined : c);
+    }
+    const im = /^\/issues\/(\d+)(\/labels|\/comments)?$/.exec(rest);
+    const issue = im && repo.issues.find((i) => i.number === Number(im[1]));
+    if (!issue) return answer(404, { message: "not found" });
+    if (req.method !== "GET") issue.updated_at = now();
+    if (im[2] === "/labels") {
+      issue.labels = exclusive(req.method === "PUT" ? body.labels : [...issue.labels, ...body.labels]);
+      return answer(200, labelsOf(issue.labels));
+    }
+    if (im[2] === "/comments" && req.method === "GET") return answer(200, repo.comments.filter((c) => c.issue === issue.number).map((c) => ({ ...c, user: shownUser(c.user) })));
+    if (im[2] === "/comments") {
+      const c = { id: ++ids, issue: issue.number, body: body.body, user: me, created_at: issue.updated_at, updated_at: issue.updated_at };
+      repo.comments.push(c);
+      return answer(201, { ...c, user: shownUser(me) });
+    }
+    if (req.method === "DELETE") {
+      repo.issues.splice(repo.issues.indexOf(issue), 1);
+      return answer(204);
+    }
+    if (req.method === "PATCH") {
+      for (const key of ["title", "body", "assignees"]) if (body[key] !== undefined) issue[key] = body[key];
+      if (body.state) Object.assign(issue, { state: body.state, closed_at: body.state === "closed" ? now() : null });
+      if (body.due_date) issue.due_date = due(body);
+      if (body.unset_due_date) issue.due_date = null;
+      return answer(201, shown(issue));
+    }
+    return answer(200, shown(issue));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${server.address().port}`;
+  return { url: base, token: (login) => `${login}-token-0123456789`, admin: "mike-token-0123456789", stop: () => new Promise((done) => server.close(done)) };
+}

@@ -7,7 +7,7 @@ export function createUserRepository(db) {
   const selectByEmailStmt = db.prepare(`
     SELECT id, email, password_hash, created_at, display_name, avatar_mime, avatar_updated_at, avatar_url
     FROM users
-    WHERE email = ?
+    WHERE email = ? AND kind IS NULL
   `);
 
   const selectByIdStmt = db.prepare(`

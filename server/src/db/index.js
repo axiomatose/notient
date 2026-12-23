@@ -6,6 +6,7 @@ import { createTaskNotificationsRepository } from "./taskNotifications.js";
 import { createTaskSharesRepository } from "./taskShares.js";
 import { createTaskAttachmentsRepository } from "./taskAttachments.js";
 import { createTaskNotesRepository } from "./taskNotes.js";
+import { createForgejoRepository } from "./forgejo.js";
 import { createTemplatesRepository } from "./templates.js";
 import { createNoteFoldersRepository } from "./noteFolders.js";
 import { createSearchRepository } from "./search.js";
@@ -164,6 +165,7 @@ export function createRepositories(db, config) {
     taskShares: createTaskSharesRepository(db),
     taskAttachments: createTaskAttachmentsRepository(db),
     taskNotes: createTaskNotesRepository(db),
+    forgejo: createForgejoRepository(db),
     templates: createTemplatesRepository(db),
     noteFolders: createNoteFoldersRepository(db),
     taskListShares: createTaskListSharesRepository(db),
