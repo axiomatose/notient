@@ -75,7 +75,9 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **Look at the phone screens without a simulator:** run `ios-source.mjs` on a copy, set `host.macos.window` to 402x874 and another id, `exact build macos`, then the background run above
 
 ## Android
-- **Build:** `EXACT_ROOT=<exact> ANDROID_HOME=<sdk> KOTLIN_HOME=<Android Studio>/Contents/plugins/Kotlin/kotlinc node app/scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--server <address>] [--quick] [--check]`. Needs JDK 17, NDK 27.1.12297006, `rustup target add --toolchain <Exact's> aarch64-linux-android`, and `exact-ts-build` (Exact's docs/site/pages/start.md, TypeScript tools). Signed with a local test key.
+- **Build:** `EXACT_ROOT=<exact> ANDROID_HOME=<sdk> KOTLIN_HOME=<Android Studio>/Contents/plugins/Kotlin/kotlinc node app/scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--build <number>] [--server <address>] [--quick] [--check]`. Needs JDK 17, NDK 27.1.12297006, `rustup target add --toolchain <Exact's> aarch64-linux-android`, and `exact-ts-build` (Exact's docs/site/pages/start.md, TypeScript tools). Signed with a local test key.
+- **Icon and version:** Exact's local build has neither and its check refuses both; `build-android.mjs` adds them after the check (`dress`: a second `aapt2 link`, zipalign, signed with `target/android/debug.keystore`). Art: `app/scripts/android-icon/`, from `app/assets/android-*-notient-logo.svg`.
+- **Keep `<exact>/target/android/debug.keystore`:** an app signed with another key cannot replace the installed one.
 - **`--quick`** = `host-dev`; else `release`. The builder's own default (`--profile web`) crashed at launch in the JavaScript engine (Exact `3f8939b6cc`; not tried since).
 - **Tests:** always `--id` and `--server http://127.0.0.1:<port>` with `adb reverse`; plain http is allowed in such a build only.
 - **`scripts/android-source.mjs`** rewrites a copy of `app.contract` and `module.contract`. Upright = the phone's screens; from 900 wide = the desktop's (`onPhone()` becomes `!wide`, `wide` stays live; width from the module's `screenSize`).

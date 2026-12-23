@@ -2,31 +2,79 @@
  * Component: the Android build (Exact 3)
  * Documentation: documentation/frontend/exact3-data.md
  *
- * usage: node scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--server <address>] [--quick] [--check]
+ * usage: node scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--build <number>] [--server <address>] [--quick] [--check]
  *        needs EXACT_ROOT, ANDROID_HOME, JDK 17, Android Studio's Kotlin, Exact's TypeScript tools and `exact` on the PATH
  *
  * Builds from a copy of the app (android-source.mjs makes it one that Android takes), signed with this computer's test key.
+ * Exact puts no icon or version in such a build; both go in once it has checked its own (`dress`). An update needs the
+ * same or a higher `--build` than the app it replaces.
  * `--id` and `--name` make a test app that sits beside the real one. A `--server` that is plain http, for a test server on
  * this computer (`adb reverse`), is allowed in that build only. `--quick` leaves out the optimising. The builder's own default
  * (`--profile web`) makes an app whose JavaScript engine crashes at launch.
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-const flags = ['--id', '--name', '--server'];
+const flags = ['--id', '--name', '--server', '--build'];
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : '');
-const [id, name, server] = flags.map(value);
+const [id, name, server, build] = flags.map(value);
 const out = resolve(args.find((a, i) => !a.startsWith('--') && !flags.includes(args[i - 1])) ?? join(app, 'dist-android/notient.apk'));
 
 // The folder's name becomes part of the build's own names, so it stays the same from one build to the next.
 const work = join(mkdtempSync(join(tmpdir(), 'notient-android-')), 'notient');
 mkdirSync(work);
 const parts = ['app.contract', 'app.forma', 'app.json', 'app.ts', '.env', 'data', 'modules/notient', 'assets', 'package.json', 'tsconfig.json'];
+
+/**
+ * The Android SDK as it is, but with an `aapt2` that, when it links the app, links it once more beside that with the icon and
+ * the version. Exact's own check refuses resources it does not know, so its build stays as it is until it has passed.
+ */
+function sdkThatKeeps(kept) {
+  const sdk = process.env.ANDROID_HOME;
+  const ours = join(dirname(work), 'sdk');
+  const newest = readdirSync(join(sdk, 'build-tools')).filter((v) => !v.startsWith('.')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
+  const tools = join(sdk, 'build-tools', newest);
+  const icon = join(dirname(work), 'icon.zip');
+  execFileSync(join(tools, 'aapt2'), ['compile', '--dir', join(app, 'scripts/android-icon'), '-o', icon]);
+  const mine = join(ours, 'build-tools', newest);
+  mkdirSync(mine, { recursive: true });
+  for (const f of readdirSync(sdk)) if (f !== 'build-tools') symlinkSync(join(sdk, f), join(ours, f));
+  for (const f of readdirSync(tools)) if (f !== 'aapt2') symlinkSync(join(tools, f), join(mine, f));
+  const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+  writeFileSync(join(mine, 'aapt2'), `#!/bin/bash
+real=${quote(join(tools, 'aapt2'))}
+"$real" "$@" || exit
+[ "$1" = link ] || exit 0
+again=() was= ours=
+for a in "$@"; do
+  if [ "$was" = -o ]; then case "$a" in */unsigned.apk) ours=1 ;; esac; again+=(${quote(kept)})
+  elif [ "$was" = --manifest ]; then sed 's/<application/<application android:icon="@mipmap\\/icon"/' "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
+  else again+=("$a"); fi
+  was=$a
+done
+[ -z "$ours" ] || "$real" "\${again[@]}" --version-code ${Number(build) || 1} --version-name 3.0.${Number(build) || 1} ${quote(icon)}
+`, { mode: 0o755 });
+  return { sdk: ours, tools };
+}
+
+/** Puts the icon and the version into the checked app, and signs it again with the same key. */
+function dress(apk, kept, tools, root) {
+  const parts = join(dirname(work), 'parts');
+  mkdirSync(parts);
+  execFileSync('unzip', ['-q', kept, 'AndroidManifest.xml', 'resources.arsc', 'res/*', '-d', parts]);
+  // Android reads the table where it lies, so it stays uncompressed; the new files lose the old signature.
+  execFileSync('zip', ['-q', '-0', '-r', apk, 'AndroidManifest.xml', 'resources.arsc', 'res'], { cwd: parts });
+  execFileSync(join(tools, 'zipalign'), ['-f', '-P', '16', '4', apk, `${kept}.aligned`]);
+  execFileSync(join(tools, 'apksigner'), ['sign', '--v1-signing-enabled', 'false', '--ks', join(root, 'target/android/debug.keystore'), '--ks-pass', 'pass:android', '--ks-key-alias', 'exact', '--key-pass', 'pass:android', '--out', apk, `${kept}.aligned`]);
+  execFileSync(join(tools, 'apksigner'), ['verify', apk], { stdio: 'inherit' });
+  rmSync(`${apk}.idsig`, { force: true });
+}
+
 try {
   for (const p of parts) if (existsSync(join(app, p))) cpSync(join(app, p), join(work, p), { recursive: true });
   execFileSync(process.execPath, [join(app, 'scripts/android-source.mjs'), work], { stdio: 'inherit' });
@@ -44,8 +92,13 @@ try {
   else {
     mkdirSync(dirname(out), { recursive: true });
     const root = process.env.EXACT_ROOT;
+    const kept = join(dirname(work), 'dressed.apk');
+    const made = join(dirname(work), 'made.apk');
+    const { sdk, tools } = sdkThatKeeps(kept);
     // From Exact's folder, so rustup takes the Rust version Exact pins.
-    execFileSync('sh', [join(root, 'android/hybrid/build.sh'), work, '--out', out, '--core', '--profile', args.includes('--quick') ? 'host-dev' : 'release', ...(server.startsWith('http://') ? ['--allow-cleartext'] : [])], { cwd: root, stdio: 'inherit' });
+    execFileSync('sh', [join(root, 'android/hybrid/build.sh'), work, '--out', made, '--core', '--profile', args.includes('--quick') ? 'host-dev' : 'release', ...(server.startsWith('http://') ? ['--allow-cleartext'] : [])], { cwd: root, stdio: 'inherit', env: { ...process.env, ANDROID_HOME: sdk } });
+    dress(made, kept, tools, root);
+    cpSync(made, out);
     console.log(out);
   }
 } finally {
