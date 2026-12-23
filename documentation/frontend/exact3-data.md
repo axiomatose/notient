@@ -1,6 +1,6 @@
 # Exact 3 Data Layer
 
-**Status:** ⏳ In Progress | Whole app runs on macOS and the web (branch `chore/exact3`); iOS, Android, Linux, Windows not started
+**Status:** ⏳ In Progress | Whole app runs on macOS and the web; iOS runs on iPhone and iPad simulators (branch `feat/ios-exact3`); Android, Linux, Windows not started
 
 ## Overview
 Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between calls or dynamic `obj[key]`. The Exact 2 functions are kept and run on a small stand-in layer over an app-owned Swift module.
@@ -9,7 +9,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **`app/app.ts`:** one named export per source the contract calls; each runs its function in `data/sources.ts` through `run` (opens the kept settings, saves changes after, also on failure). `grants` = `clock`.
 - **`app/data/sources.ts`:** the Exact 2 functions, `(args, store)`. **`data/types.ts`:** each source's arguments and answer; must match `app.contract`.
 - **`app/data/platform.ts`:** `openStore` (settings snapshot, `get`/`set` at once, `finish()` saves), `send`, `label` (English date words, 12-hour clock, device zone).
-- **`app/modules/notient/`** (Swift, macOS; iOS untested):
+- **`app/modules/notient/`** (Swift, one file for macOS and iOS):
   - `request(server, method, path, body) -> HttpReply {status, body}`; `status` 0 = unreachable; same-address reads share one request; reads retry twice
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
   - `saveCache(name, text)`, `loadCache(name)`: Application Support
@@ -23,6 +23,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - A file is `id<TAB>name`, lines joined by `\n`; the path stays in Swift. `files = ""` in `uploadNoteImages` / `uploadTaskImages` opens the picker; `uploadAvatar()` always does.
 - `upload`: png, jpeg, webp, gif go as they are, anything else (HEIC) becomes JPEG; an avatar over 2 MB is shrunk to 1024 px. Local answers: 415 unreadable image, 413 over 10 MB.
 - `findNotes`: `.md .markdown .mdown .txt`, max 2 MB each and 3000; hidden files, `node_modules` and links skipped; folders become note folders.
+- iOS: `pickImages` = `PHPickerViewController` (no permission), files copied out to the temp folder; `saveExport` = share sheet; `fileDrops` never sends; `context.displayView` exists on macOS only.
 - `saveExport`: downloads, then the save panel. `ExportReply` not `ok` with an empty `error` = cancelled.
 - Drop: `FileDropArea`, a click-through view over the window that takes `.fileURL` only, so the page's own drags are untouched. `takeDrop` (contract) sends images to the open note or task, the rest to `importNotes`.
 
@@ -43,6 +44,30 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - `exact check macos app.contract`; `exact build macos --out <dir>`
 - Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
 - `exact build` adds no icon and signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt: run `app/scripts/package-mac.sh <app>` after it.
+
+## iOS
+- **Build:** `EXACT_ROOT=<exact> node app/scripts/build-ios.mjs <out> [--device] [--id <bundle id>] [--name <name>] [--build <number>] [--server <address>] [--check]`. Simulator tests: always `--server http://127.0.0.1:<port>`. First, once per Exact version (20+ min each), in the Exact checkout: `cargo run --locked -p exact-apple-tool -- prebuild simulator` / `prebuild device`; Rust targets `aarch64-apple-ios-sim`, `aarch64-apple-ios`. `--device` = unsigned `.ipa` (AppDrop or another signer). `exact build ios` (stamped host) and `exact dev ios` refuse an app with `app.ts` or its own Swift
+- **`scripts/ios-source.mjs`:** rewrites a copy of `app.contract`: `wide` = false, `onPhone()` = true, dead branches cut; `input type="checkbox"` becomes a circle button (`aria-label` starting "Check off") or a `switch`; `outline`, `resize=` and `input hatch=` removed; `LucideIcon` strokes `currentColor`. `exact check ios app.contract` on the source itself still fails by design: use `--check`
+- **`fn onPhone()`** (`app.contract`): false in the source. `if onPhone():` = UIKit's screens, cut from the web build by `web-source.mjs` (`settled`); the Mac build compiles them unused. iPad gets the same screens
+- **Phone screens:** Notes, Tasks, one list, Calendar, `NoteEditor` (toolbar at the foot, over the keyboard), `NoteInfo` (folder, tags). Routes only used there: `noteInfo`, `sectionStyle`, `repo` (`ForgejoSheet`; `sheet = "forgejo"` still drives its loading). Settings holds Export and Sign Out
+- **UIKit's menu rules** (`exact/apple/popovers.rs`, refused as "unambiguous popover target"):
+  - Bar menu: `column popover="auto" role="menu"` as a direct child of the route; its button in the route's `header`, no `press`; each row a `button` with one `text`, `press`, `popovertarget=<menu>`, `popovertargetaction="hide"`. Submenu: a row `role="menuitem" popovertarget=<second menu>`, whose rows hide the first
+  - The header holds no components, no `if`, no computed `display`
+  - Hold menu: only on a `link href=…`, one per route, and it must hold exactly one submenu nested inside it (rows may lead with an `image`)
+  - Panels (no `role="menu"`): constant id, outside every `if` and `for`. Use a sheet route or a `dialog`
+- **Grouped lists:** a section `header` is one `text`, first, never under `if`; `footer` last; no `virtualized`
+- **Under the bar:** the page's `scroll`/`list` comes right after its `header`. Anything between them is drawn under the status bar; put it in the header, a menu or inside the scroller
+- **Name and `select` in a row:** neither may have a `flex` or width (UIKit then squeezes the name to one letter a line); `ios-source.mjs` takes them out
+- **Icon:** Exact makes it from the 1024 px PNG in `app.json` (Android's) and ignores `host.ios.icon`; `build-ios.mjs` puts in `assets/ios-mac.icon`
+- **No scroller under the bar** (note editor, board): the page's column takes `padding-top="var(--exact-safe-area-inset-top)"` and `…-bottom`; inside a `scroll` both read 0
+- **At most 4 bar buttons on the right:** more fold into a second menu, and a title needs room between the groups once the page scrolls
+- **Markdown field:** iOS has no live look; `MarkdownLook` in `Notient.swift` styles the `UITextView` of `note-body`, `task-notes`, `event-notes` (by `testId`), attributes only. Its first character keeps Exact's font and colour, which Exact compares with
+- **Caret:** `selectionchange` is missed after the first tap and after typing; `MarkdownLook.tellCaret` asks for it again, `followCaret` covers the gap
+- **Markdown text:** links are drawn as plain words; the phone lists them under the block (`webLinks`)
+- **simslim** stops the photo picker: `simslim on <udid> --except photos,store`
+- **Drag:** the hold menu and the lift are on the same `link`; "Move to" in the menu does the same without a drag
+- `navigationScroll` must name a `scroll` or `list` (a `textarea` refuses the page when it opens, `exact check` says nothing)
+- **Look at the phone screens without a simulator:** run `ios-source.mjs` on a copy, set `host.macos.window` to 402x874 and another id, `exact build macos`, then the background run above
 
 ## Web
 - **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.
@@ -69,6 +94,6 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 ## To Do
 - Instant updates for task comments, task folders, sharing and subscriptions (they show after the server answers)
-- `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for Android, Linux; `linux.yml`, `mac.yml` and `windows.yml` still build with Exact 2's commands
+- iOS: run on a simulator and a phone (hold menu with drag, keyboard, iPad, light and dark); `hatch="ai"` (sort groceries by aisle) and `hatch="formatbar"` (glass format bar) as module views; providers for Android, Linux; `linux.yml`, `mac.yml` and `windows.yml` still build with Exact 2's commands
 
 ## Related: [notes](pages/notes/rich-text.md), [exact-migration](../exact-migration.md)
