@@ -137,7 +137,7 @@ export function createTaskListSharesRepository(db) {
         FROM task_lists tl
         JOIN task_list_shares s ON tl.id = s.list_id
         JOIN users u ON s.shared_by_user_id = u.id
-        WHERE s.shared_with_user_id = ? AND tl.deleted_at IS NULL
+        WHERE s.shared_with_user_id = ? AND tl.deleted_at IS NULL AND tl.archived_at IS NULL
       `;
 
       const params = [userId];

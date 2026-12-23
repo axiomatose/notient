@@ -200,6 +200,26 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect((await card("Two")).id).toBe(two.id);
   });
 
+  it("puts a card away without touching its issue, and brings it back when the issue is opened again", async () => {
+    const one = await card("One");
+    const before = await issue(1);
+    await agent.post(`/tasks/${one.id}/archive`).set(me.auth).send({ archived: true });
+    expect(await card("One")).toBeUndefined();
+    await api("PATCH", `${repo}/issues/1`, { title: "One, renamed" });
+    await sync();
+    const away = async () => (await agent.get("/tasks/archived").set(me.auth)).body.tasks.map((t) => t.title);
+    expect(await away()).toEqual(["One, renamed"]);
+    expect((await board()).tasks.filter((t) => t.title.startsWith("One"))).toEqual([]);
+    expect((await issue(1)).state).toBe(before.state);
+    expect(names(await issue(1))).toEqual(names(before));
+    await api("PATCH", `${repo}/issues/1`, { state: "closed" });
+    await sync();
+    expect(await away()).toEqual(["One, renamed"]);
+    await api("PATCH", `${repo}/issues/1`, { state: "open" });
+    await sync();
+    expect((await card("One, renamed"))?.id).toBe(one.id);
+  });
+
   it("acts as the person who made the change, and only as them", async () => {
     const dana = await signUp("Dana");
     await agent.post("/task-list-shares").set(me.auth).send({ listId, sharedWithUserEmail: dana.email, permission: "edit" });

@@ -149,6 +149,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         listId: query.listId ?? null,
         parentId: query.parentId ?? null,
         includeDeleted: query.includeDeleted ?? false,
+        hideArchived: true,
       });
       res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks, me) : tasks, count: tasks.length });
     } catch (error) {
@@ -157,6 +158,41 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         return;
       }
       next(error);
+    }
+  });
+
+  // Open tasks due before a moment, across every list the person can see. The app gives the moment: days are its own time zone's.
+  router.get("/due", (req, res, next) => {
+    try {
+      const { before } = z.object({ before: z.coerce.number().int().positive() }).parse(req.query ?? {});
+      res.json({ tasks: repos.tasks.due({ userId: req.auth.userId, before }) });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid query parameters", "invalid_query") : error);
+    }
+  });
+
+  // What was put away: the person's lists, and single tasks of the lists they can still see.
+  router.get("/archived", (req, res, next) => {
+    try {
+      const { userId } = req.auth;
+      res.json({ lists: repos.taskLists.list({ userId, archived: true }), tasks: repos.tasks.archived({ userId }) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Puts a task away or brings it back. An issue's card is only put away here: its issue stays as it is.
+  router.post("/:id/archive", (req, res, next) => {
+    try {
+      const { archived } = z.object({ archived: z.boolean() }).parse(req.body ?? {});
+      const task = repos.tasks.findAnyById(req.params.id);
+      const shared = task ? access.forTask(task.id, req.auth.userId) : null;
+      if (!task || (!shared && task.userId !== req.auth.userId)) throw new HttpError(404, "Task not found", "task_not_found");
+      access.writeAs(shared, req.auth.userId);
+      repos.tasks.setArchived([task.id], archived);
+      res.json({ task: repos.tasks.findAnyById(task.id) });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error);
     }
   });
 
@@ -171,7 +207,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         throw new HttpError(404, "Task list not found", "task_list_not_found");
       }
       const userId = access.readAs(shared, me);
-      const tasks = repos.tasks.list({ userId, listId });
+      const tasks = repos.tasks.list({ userId, listId, hideArchived: true });
       const subtasks = tasks
         .filter((task) => (task.subtaskCount ?? 0) > 0)
         .flatMap((task) => repos.tasks.list({ userId, parentId: task.id }));

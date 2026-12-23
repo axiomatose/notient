@@ -81,6 +81,8 @@ try {
     ['/calendar', '[data-testid="today-button"]'],
     ['/settings', '[data-testid="settings-tab-integrations"]'],
     ['/trash', '[data-testid="sidebar"]'],
+    ['/due', '[data-testid="side-due"]'],
+    ['/archive', '[data-testid="sidebar"]'],
     [`/task/${card.id}`, '[aria-label="Add a comment"], [aria-label="New note"]'],
     [`/tasks/${list.id}`, column(other.id)],
   ]) {
@@ -99,6 +101,13 @@ try {
   await page.click('[aria-label="List options"]');
   const menu = await until(async () => (await page.locator('[popover]:popover-open').first().boundingBox())?.x > 700);
   check('a menu opens at its button', menu);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('archive');
+  const command = await until(() => page.isVisible('[data-testid="found-command-archive"]'));
+  await page.keyboard.press('Enter');
+  check('the search box runs a command', command && (await until(() => page.url().endsWith('/archive'))));
 
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {

@@ -76,3 +76,6 @@ button[role="tab"] { gap: 6px; }
 
 /* Behind Settings the app is blurred; the Mac does it with its own material. */
 [data-testid="settings-scrim"] { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
+/* The page that opens takes the focus, for screen readers; a ring round all of it says nothing. */
+[data-route-pane]:focus { outline: none; }

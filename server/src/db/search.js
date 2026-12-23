@@ -14,6 +14,7 @@ export function createSearchRepository(db, { notes }) {
     JOIN task_lists l ON l.id = t.list_id
     WHERE t.user_id = @userId AND (t.deleted_at IS NULL OR t.deleted_at = 0)
       AND (l.deleted_at IS NULL OR l.deleted_at = 0)
+      AND t.archived_at IS NULL AND l.archived_at IS NULL
       AND (t.title LIKE @like ESCAPE '\\' OR t.tags LIKE @like ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM task_notes n WHERE n.task_id = t.id AND n.body LIKE @like ESCAPE '\\'))
     ORDER BY t.is_done ASC, t.updated_at DESC
@@ -32,7 +33,7 @@ export function createSearchRepository(db, { notes }) {
   const folderStmt = db.prepare("SELECT path FROM note_folders WHERE user_id = ?");
   const listStmt = db.prepare(`
     SELECT id, name FROM task_lists
-    WHERE user_id = @userId AND (deleted_at IS NULL OR deleted_at = 0) AND name LIKE @like ESCAPE '\\'
+    WHERE user_id = @userId AND (deleted_at IS NULL OR deleted_at = 0) AND archived_at IS NULL AND name LIKE @like ESCAPE '\\'
     ORDER BY name COLLATE NOCASE LIMIT @limit
   `);
 

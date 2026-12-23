@@ -375,7 +375,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const list = repos.taskLists.findByIdOnly(link.listId);
     for (const { number, actor, text } of notices) {
       const task = repos.tasks.findAnyById(store.issue(link.id, number)?.taskId);
-      if (!task || task.deletedAt) continue;
+      if (!task || task.deletedAt || task.archivedAt || list?.archivedAt) continue; // put away: read, but not told
       for (const { id } of people.filter((p) => p.id !== actor.id)) {
         const [title, message] = [`#${number} ${task.title}`, `${actor.name} ${text}`];
         const now = Date.now();
