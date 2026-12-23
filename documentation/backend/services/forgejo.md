@@ -36,6 +36,7 @@ Repo → server: webhook. Server → app: the existing `/live` WebSocket. (Neith
 | assignees | `assigneeIds` (`assigneeId` = the first; an older app that sends only that changes the first) |
 | due date (day, UTC) | all-day due; a time of day set here stays local |
 | body, comments | notes (`task_notes.external_id` = `body` or comment id) |
+| a box ticked in the text or a comment | that line only: the text is read fresh, the line found by what it says (`lib/checkbox.js`), 409 when it is gone |
 | deleted card | issue closed; reopening it there brings the card back |
 
 | dependencies | `blockedBy [{repo, number, title, url, open, taskId}]` and `blocks` on the card |

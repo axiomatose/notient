@@ -42,6 +42,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 ## Build and test (macOS)
 - `exact check macos app.contract`; `exact build macos --out <dir>`
+- A script `press` on a checkbox ends the app (`turn CommitRefused`), also on ones that work: press it through accessibility (`AXPress`) in a run without `--exact-background`
 - Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
 - `exact build` adds no icon and signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt: run `app/scripts/package-mac.sh <app>` after it.
 
@@ -65,7 +66,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **At most 4 bar buttons on the right:** more fold into a second menu, and a title needs room between the groups once the page scrolls
 - **Markdown field:** iOS has no live look; `MarkdownLook` in `Notient.swift` styles the `UITextView` of `note-body`, `task-notes`, `event-notes` (by `testId`), attributes only. Its first character keeps Exact's font and colour, which Exact compares with
 - **Caret:** `selectionchange` is missed after the first tap and after typing; `MarkdownLook.tellCaret` asks for it again, `followCaret` covers the gap
-- **Markdown text:** links are drawn as plain words; the phone lists them under the block (`webLinks`)
+- **Markdown text:** links are drawn as plain words on macOS and iOS, tables raw on iOS. Where `linksDrawn()` is false (all but the web) links are listed under the block; task notes draw their own tables
 - **simslim** stops the photo picker: `simslim on <udid> --except photos,store`
 - **Drag:** the hold menu and the lift are on the same `link`; "Move to" in the menu does the same without a drag
 - `navigationScroll` must name a `scroll` or `list` (a `textarea` refuses the page when it opens, `exact check` says nothing)

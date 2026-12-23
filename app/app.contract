@@ -527,6 +527,33 @@ type TaskNote = {
   icon: string,
   color: string,
   photo: string,
+  // The text as it is shown (data/taskText.ts).
+  blocks: TextBlock[],
+}
+
+type TextLink = {
+  name: string,
+  url: string,
+}
+
+// `kind`: md, head (`depth` is its level), task, code, quote, table (`rows`, its head first), image, rule, or fold, which opens the blocks that name its key
+// in `within`. `index` and `line` are where a box stands in the text itself.
+type TextBlock = {
+  key: string,
+  kind: string,
+  text: string,
+  index: number,
+  line: string,
+  checked: bool,
+  depth: number,
+  within: string[],
+  url: string,
+  links: TextLink[],
+  rows: TextRow[],
+}
+
+type TextRow = {
+  cells: string[],
 }
 
 type TaskNotes = {
@@ -1018,7 +1045,6 @@ fn folderNameOf(folders: TaskFolder[], id: string) -> string = match first(folde
 fn withUnfiled(folders: TaskFolder[]) -> TaskFolder[] = folders.concat([TaskFolder(id="", name="")])
 fn dueLabel(dueAt: number, todayMs: number, offset: number) -> string = dueAt == 0 ? "" : formatDay(dueAt, todayMs, offset, "list")
 fn bangs(p: number) -> string = p >= 3 ? "!!!" : p == 2 ? "!!" : p == 1 ? "!" : ""
-fn firstLine(s: string) -> string = match first(s.split("\n").filter(l => l.trim() != "")) { case some(l) => l.trim(), case none => "" }
 fn dueText(t: Task, todayMs: number, offset: number) -> string = t.dueHasTime ? formatDay(t.dueAt, todayMs, offset, "list") : formatDay(t.dueAt, todayMs, offset, "day")
 fn isOverdue(t: Task, today: string, nowMs: number) -> bool = t.isDone == false && t.dueDay != "" && (t.dueDay < today || (t.dueDay == today && t.dueHasTime && t.dueAt < nowMs))
 fn reminderOf(t: Task) -> string = t.remindAt == 0 ? "none" : t.remindAt == t.dueAt ? "due" : t.dueAt - t.remindAt == 3600000 ? "1h" : t.dueAt - t.remindAt == 86400000 ? "1d" : "keep"
@@ -1147,6 +1173,8 @@ fn folderActivity(notes: Note[], folder: string) -> number = match sortBy(notes.
 // The iPhone and iPad app, whose build turns this on (scripts/ios-source.mjs) and leaves everyone else's screens out. It is
 // UIKit's own bars, menus and lists, and they take only what is written the way UIKit has it.
 fn onPhone() -> bool = false
+// Whether links in Markdown text can be clicked: only on the web (scripts/web-source.mjs). Elsewhere they are listed under it.
+fn linksDrawn() -> bool = false
 
 component App:
   state searchQ = ""
@@ -1515,7 +1543,7 @@ component App:
       none:
         if !ok:
           refused(error)
-  derive writing = pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted) || pending(sectionAdded) || pending(sectionMoved) || pending(sectionRenamed) || pending(sectionStyled) || pending(noneRenamed) || pending(boardsSaved) || pending(listSaved) || pending(listDeleted) || pending(listAdded) || pending(subtaskAdded) || pending(subtaskRenamed) || pending(taskSaved) || pending(newTaskAdded) || pending(eventAdded) || pending(eventSaved) || pending(eventDeleted) || pending(ctxEventDeleted) || pending(calendarToggled) || pending(calendarSaved) || pending(calendarCreated) || pending(calendarDeleted)
+  derive writing = pending(taskNoteTicked) || pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted) || pending(sectionAdded) || pending(sectionMoved) || pending(sectionRenamed) || pending(sectionStyled) || pending(noneRenamed) || pending(boardsSaved) || pending(listSaved) || pending(listDeleted) || pending(listAdded) || pending(subtaskAdded) || pending(subtaskRenamed) || pending(taskSaved) || pending(newTaskAdded) || pending(eventAdded) || pending(eventSaved) || pending(eventDeleted) || pending(ctxEventDeleted) || pending(calendarToggled) || pending(calendarSaved) || pending(calendarCreated) || pending(calendarDeleted)
   derive rereading = pending(tasksNow) || pending(boardSubtasksNow) || pending(subtasksNow) || pending(recentTasksNow) || pending(libNow) || pending(listsNow) || pending(sectionsNow) || pending(viewNow) || pending(recentEventsNow) || pending(calendarsNow)
   task changesLanded when changes.length > 0 && !writing && !rereading key=`${changes.length}`:
     after(120, forgetChanges)
@@ -1552,6 +1580,7 @@ component App:
   mutation personUnshared as shape Reply refreshes noteSharesRes
   mutation taskSaved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterTaskSaved
   mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteAdded
+  mutation taskNoteTicked as shape Reply queue refreshes taskNotes then saidTaskNoteTicked
   mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
   mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskDeleted
   mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionAdd
@@ -1611,6 +1640,13 @@ component App:
           unsentNote = ""
         else:
           templateNotice = `Couldn’t add that note. (${r.error})`
+      none:
+        newCount = newCount
+  action saidTaskNoteTicked:
+    match taskNoteTicked:
+      some(r):
+        if !r.ok:
+          refused(r.error)
       none:
         newCount = newCount
   action saidTaskNoteRemoved:
@@ -2514,6 +2550,10 @@ component App:
       send taskNoteAdded = addTaskNote(taskId, body.trim())
       unsentNote = body.trim()
       unsentTask = taskId
+  // A box in a note: the server finds the line in the text as it is now and sets only that.
+  action tickTaskNote(noteId: string, b: TextBlock, on: bool):
+    send taskNoteTicked = tickNote(openTask, noteId, b.index, b.line, on)
+    changes = changes.concat([change("box", `${noteId}:${b.index}`) with { done: `${on}` }])
   action dropTaskNote(taskId: string, noteId: string):
     send taskNoteRemoved = removeTaskNote(taskId, noteId)
   action addTaskImage(taskId: string):
@@ -4391,7 +4431,7 @@ component App:
                       scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type="x mandatory" scroll-padding="0 16px":
                         row gap=12 padding="8px 16px" height="100%" box-sizing="border-box" align-items="stretch" width="max-content":
                           for col in phoneCols key=col:
-                            column testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column":
+                            column testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
                               button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
                                 if sectionOf(sections.sections, col).icon != "":
                                   LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
@@ -4667,7 +4707,7 @@ component App:
                         row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
                           for col in boardIds key=col:
                             if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
-                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column" align-items="center" gap=4:
+                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
                                 // The whole collapsed column takes a card, under the name and the plus.
                                 view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
                                 button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
@@ -4687,7 +4727,7 @@ component App:
                                 button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
                                   image "symbol:add" width=16 height=16
                             else:
-                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column":
+                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
                                 row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
                                   button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
                                     row gap=6 align-items="center":
@@ -4937,7 +4977,9 @@ component App:
                             todayMs=todayMs,
                             fetched=fetchedIcons,
                             postNote=postTaskNote,
-                            dropNote=dropTaskNote
+                            dropNote=dropTaskNote,
+                            tickNoteBox=tickTaskNote,
+                            boxes=changes.filter(c => c.kind == "box")
                           )
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
@@ -5057,7 +5099,9 @@ component App:
                         todayMs=todayMs,
                         fetched=fetchedIcons,
                         postNote=postTaskNote,
-                        dropNote=dropTaskNote
+                        dropNote=dropTaskNote,
+                        tickNoteBox=tickTaskNote,
+                        boxes=changes.filter(c => c.kind == "box")
                       )
                 elif pending(tasksNow):
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
@@ -5755,7 +5799,9 @@ component App:
                     todayMs=todayMs,
                     fetched=fetchedIcons,
                     postNote=postTaskNote,
-                    dropNote=dropTaskNote
+                    dropNote=dropTaskNote,
+                    tickNoteBox=tickTaskNote,
+                    boxes=changes.filter(c => c.kind == "box")
                   )
       if wide && session.signedIn && sheet != "":
         column position="absolute" top=0 bottom=0 left="23rem" right=0 testId="sheet-layer":
@@ -6013,7 +6059,9 @@ component App:
                 todayMs=todayMs,
                 fetched=fetchedIcons,
                 postNote=postTaskNote,
-                dropNote=dropTaskNote
+                dropNote=dropTaskNote,
+                tickNoteBox=tickTaskNote,
+                boxes=changes.filter(c => c.kind == "box")
               )
       row role="tablist" testId="tabs" display=(wide ? "none" : "flex") padding-bottom="calc(env(safe-area-inset-bottom) + 6px)":
         button role="tab"
@@ -7241,7 +7289,7 @@ component TaskLabel:
             testId=`task-latest-avatar-${tk.id}`,
             show=true
           )
-          text firstLine(tk.latestBody) color="-exact-secondary-label"
+          text tk.latestBody color="-exact-secondary-label"
             font="-exact-footnote"
             line-clamp=1
             flex=1
@@ -7267,6 +7315,66 @@ component TaskLabel:
               font="-exact-footnote"
           for t in tk.tags key=t:
             text `#${t}` color="-exact-secondary-label" font="-exact-footnote"
+
+// A task note's text: Markdown, with boxes to tick and parts that fold.
+component TaskText:
+  props:
+    noteId: string
+    blocks: TextBlock[]
+    boxes: Change[]
+    tick: action
+    zoom: action
+  state opened = ""
+  action fold(key: string):
+    opened = folded(opened, key) ? opened.split(" ").filter(x => x != key && x != "").join(" ") : (opened + " " + key).trim()
+  derive shown = blocks.filter(b => b.within.filter(k => !folded(opened, k)).length == 0)
+  view:
+    column gap=8 width="100%" min-width=0 testId=`task-note-body-${noteId}`:
+      for b in shown key=b.key:
+        column gap=4 width="100%" min-width=0 box-sizing="border-box" padding-left=`${b.within.length * 14}px`:
+          if b.kind == "task":
+            row gap=8 align-items="flex-start" width="100%" box-sizing="border-box" padding-left=`${b.depth * 14}px`:
+              input type="checkbox"
+                checked=(match boxes.filter(c => c.id == `${noteId}:${b.index}`).at(-1) { case some(c) => c.done == "true", case none => b.checked })
+                change=tick(noteId, b)
+                aria-label=`Check off ${b.text}`
+                testId=`note-box-${noteId}-${b.index}`
+                flex-shrink=0
+                outline="none"
+              text b.text markup="markdown" data-markdown-links="true" line-height=1.4 flex=1 min-width=0 overflow-wrap="break-word"
+          elif b.kind == "fold":
+            button press=fold(b.key) appearance="none" aria-expanded=folded(opened, b.key) testId=`note-fold-${noteId}-${b.index}` width="100%" min-height=28 display="flex" align-items="center" gap=8 text-align="start":
+              Chevron(open=folded(opened, b.key), size=10)
+              text b.text font-weight=600 flex=1 min-width=0 overflow-wrap="break-word"
+          elif b.kind == "head":
+            text b.text markup="markdown" data-markdown-links="true" role="heading" aria-level=3 font=(b.depth == 1 ? "-exact-title2" : b.depth == 2 ? "-exact-title3" : "-exact-headline") font-weight=600 overflow-wrap="break-word" padding-top=6
+          elif b.kind == "code":
+            view width="100%" box-sizing="border-box" border-radius=8 padding="8px 10px" background-color="light-dark(#f2f2f7, #2c2c2e)":
+              text b.text font-family="monospace" font-size=13 line-height="18px" white-space="pre-wrap" overflow-wrap="anywhere"
+          elif b.kind == "quote":
+            row gap=10 width="100%" align-items="stretch":
+              view width=3 flex-shrink=0 border-radius=2 background-color="-exact-separator"
+              text b.text markup="markdown" data-markdown-links="true" line-height=1.4 flex=1 min-width=0 overflow-wrap="break-word" color="-exact-secondary-label"
+          elif b.kind == "image":
+            button press=zoom(b.url, b.url) appearance="none" aria-label="View image full size" padding=0 width="100%":
+              image b.url width="100%" max-width="20rem" max-height="15rem" object-fit="contain" aria-label=b.text
+          elif b.kind == "table":
+            column width="100%" box-sizing="border-box" border-radius=8 border="1px solid -exact-separator" overflow="hidden":
+              for r, ri in b.rows key=`${ri}`:
+                if ri > 0:
+                  view width="100%" height=1 background-color="-exact-separator" aria-hidden=true
+                row width="100%" gap=12 padding="6px 10px" box-sizing="border-box" align-items="flex-start":
+                  for c, ci in r.cells key=`${ci}`:
+                    text c markup="markdown" data-markdown-links="true" font-weight=(ri == 0 ? 600 : 400) flex=1 min-width=0 overflow-wrap="break-word"
+          elif b.kind == "rule":
+            view width="100%" height=1 background-color="-exact-separator" aria-hidden=true
+          else:
+            text b.text markup="markdown" data-markdown-links="true" data-markdown-tables="true" line-height=1.4 width="100%" overflow-wrap="break-word"
+          if !linksDrawn():
+            for l, i in b.links key=`${i}-${l.url}`:
+              link href=l.url aria-label=`Open ${l.name}` testId=`note-link-${noteId}-${b.index}-${i}` display="flex" align-items="center" gap=6 min-height=32:
+                image "symbol:icon.open-out" alt="" object-fit="none" font-size=14 color="AccentColor"
+                text l.name color="AccentColor" line-clamp=1 flex=1 min-width=0
 
 component TaskEditor:
   props:
@@ -7306,6 +7414,8 @@ component TaskEditor:
     fetched: IconPaths[]
     postNote: action
     dropNote: action
+    tickNoteBox: action
+    boxes: Change[]
   // The toolbar's collapsed-code hook is the note editor's; here it is never called.
   action noCode:
     touched = touched
@@ -7507,7 +7617,7 @@ component TaskEditor:
     autoSave()
     addImage(task.id)
   derive simple = listOf(lists, listSel).grocery
-  // The drawer lays the form out in two columns (two lists side by side); the sheet keeps one.
+  // The drawer has two columns: what the task says (title, notes) in the wider one, everything about it beside. The sheet keeps one.
   derive cols = drawer ? ["left", "right"] : ["all"]
   view:
     header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px":
@@ -7530,7 +7640,7 @@ component TaskEditor:
           image "symbol:checkmark"
     row flex=1 min-height=0 width="100%" gap=8:
       for col in cols key=col:
-        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=1 min-height=0:
+        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=1 max-width=(col == "right" ? 420 : 4000) min-height=0:
           if col != "right":
             section:
               row:
@@ -7612,32 +7722,31 @@ component TaskEditor:
                 header:
                   text "Notes" testId="task-notes-header"
                 for n in noteRows key=n.id:
-                  row gap=10 align-items="flex-start" testId=`task-note-${n.id}`:
-                    Avatar(
-                      size=28,
-                      name=n.name,
-                      icon=n.icon,
-                      color=n.color,
-                      photoUrl=n.photo,
-                      fetched=fetched,
-                      testId=`task-note-avatar-${n.id}`,
-                      show=true
-                    )
-                    column flex=1 min-width=0 gap=2:
-                      row gap=6 align-items="baseline":
-                        text (n.name == "" ? "You" : n.name) font="-exact-subheadline"
-                          line-clamp=1
-                          testId=`task-note-author-${n.id}`
-                        text (n.createdAt == 0 ? "Now" : formatDay(n.createdAt, todayMs, offset, "list")) color="-exact-secondary-label"
-                          font="-exact-footnote"
-                          flex-shrink=0
-                          testId=`task-note-time-${n.id}`
-                      text n.body white-space="pre-wrap"
-                        overflow-wrap="anywhere"
-                        testId=`task-note-body-${n.id}`
-                    if n.name == "" || n.email == me:
-                      button press=dropNote(task.id, n.id) appearance="none" aria-label="Delete note" testId=`task-note-delete-${n.id}`:
-                        image "symbol:delete"
+                  column gap=6 width="100%" min-width=0 testId=`task-note-${n.id}`:
+                    row gap=8 align-items="center" width="100%":
+                      Avatar(
+                        size=24,
+                        name=n.name,
+                        icon=n.icon,
+                        color=n.color,
+                        photoUrl=n.photo,
+                        fetched=fetched,
+                        testId=`task-note-avatar-${n.id}`,
+                        show=true
+                      )
+                      text (n.name == "" ? "You" : n.name) font="-exact-subheadline"
+                        line-clamp=1
+                        min-width=0
+                        testId=`task-note-author-${n.id}`
+                      text (n.createdAt == 0 ? "Now" : formatDay(n.createdAt, todayMs, offset, "list")) color="-exact-secondary-label"
+                        font="-exact-footnote"
+                        flex=1
+                        min-width=0
+                        testId=`task-note-time-${n.id}`
+                      if n.name == "" || n.email == me:
+                        button press=dropNote(task.id, n.id) appearance="none" aria-label="Delete note" testId=`task-note-delete-${n.id}`:
+                          image "symbol:delete"
+                    TaskText(noteId=n.id, blocks=n.blocks, boxes=boxes, tick=tickNoteBox, zoom=zoom)
                 if unsent != "":
                   row gap=8 align-items="center" testId="task-note-unsent":
                     text `Not sent: ${unsent}` color="-exact-system-red" font="-exact-footnote" flex=1 min-width=0 overflow-wrap="anywhere"
@@ -7662,113 +7771,7 @@ component TaskEditor:
                     padding="8px 0"
                   button press=submitNote disabled=(noteDraft.trim() == "") testId="task-note-add":
                     text "Add"
-          if col != "right":
-            if !simple:
-              section:
-                row:
-                  input type="url"
-                    value=url
-                    input=editUrl
-                    placeholder="URL"
-                    aria-label="URL"
-                    blur=autoSave
-                    testId="task-url"
-                    flex=1
-                    min-width=0
-                    appearance="none"
-                    outline="none"
-          if col != "right":
-            if !simple:
-              section:
-                row gap=8 align-items="center":
-                  text "Date" flex=1 min-width=0
-                  input type="checkbox" switch
-                    checked=hasDate
-                    change=toggleDate
-                    aria-label="Date"
-                    testId="task-date-toggle"
-                    outline="none"
-                if hasDate:
-                  row:
-                    input type="date"
-                      value=dueDate
-                      input=editDue
-                      aria-label="Due date"
-                      blur=autoSave
-                      testId="task-due"
-                      flex=1
-                      min-width=0
-                      outline="none"
-                if hasDate:
-                  row gap=8 align-items="center":
-                    text "Time" flex=1 min-width=0
-                    input type="checkbox" switch
-                      checked=hasTime
-                      change=toggleTime
-                      aria-label="Time"
-                      testId="task-time-toggle"
-                      outline="none"
-                if hasTime:
-                  row:
-                    input type="time"
-                      value=timeText
-                      input=editTime
-                      aria-label="Time of day"
-                      blur=autoSave
-                      testId="task-time"
-                      flex=1
-                      min-width=0
-                      outline="none"
-                if hasDate:
-                  row gap=8 align-items="center":
-                    text "Repeat" flex=1 min-width=0
-                    select value=repeatSel change=pickRepeat aria-label="Repeat" testId="task-repeat" flex=1 min-width=0:
-                      option "Never" value="none"
-                      option "Every Day" value="daily"
-                      option "Every Weekday" value="weekdays"
-                      option "Every Week" value="weekly"
-                      option "Every Month" value="monthly"
-                      option "Every Year" value="yearly"
-                if hasDate:
-                  row gap=8 align-items="center":
-                    text "Reminder" flex=1 min-width=0
-                    select value=reminderSel change=pickReminder aria-label="Reminder" testId="task-reminder" flex=1 min-width=0:
-                      option "None" value="none"
-                      option "At time of due" value="due"
-                      option "1 hour before" value="1h"
-                      option "1 day before" value="1d"
-                      option "Custom" value="keep"
-          if col != "right":
-            if !simple:
-              section:
-                row gap=8 align-items="center":
-                  text "Flag" flex=1 min-width=0
-                  input type="checkbox" switch
-                    checked=flagged
-                    change=toggleFlag
-                    aria-label="Flag"
-                    testId="task-flag"
-                    outline="none"
-                row gap=8 align-items="center":
-                  text "Priority" flex=1 min-width=0
-                  select value=prioritySel change=pickPriority aria-label="Priority" testId="task-priority" flex=1 min-width=0:
-                    option "None" value="0"
-                    option "Low" value="1"
-                    option "Medium" value="2"
-                    option "High" value="3"
-                row:
-                  text "Tags"
-                  input value=tagsText
-                    input=editTags
-                    placeholder="Comma, separated"
-                    aria-label="Tags"
-                    blur=autoSave
-                    testId="task-tags"
-                    flex=1
-                    min-width=0
-                    appearance="none"
-                    outline="none"
-          if col != "right":
+          if col != "left":
             section:
               if !creating && members.length > 1:
                 for m in onIt key=m.id:
@@ -7830,6 +7833,97 @@ component TaskEditor:
                 if task.blocks.filter(b => b.open).length > 0:
                   row:
                     text `Holds up ${task.blocks.filter(b => b.open).map(b => `#${b.number} ${b.title}`).join(", ")}` color="-exact-secondary-label" font="-exact-footnote" testId="task-blocks"
+          if col != "left":
+            if !simple:
+              section:
+                row gap=8 align-items="center":
+                  text "Date" flex=1 min-width=0
+                  input type="checkbox" switch
+                    checked=hasDate
+                    change=toggleDate
+                    aria-label="Date"
+                    testId="task-date-toggle"
+                    outline="none"
+                if hasDate:
+                  row:
+                    input type="date"
+                      value=dueDate
+                      input=editDue
+                      aria-label="Due date"
+                      blur=autoSave
+                      testId="task-due"
+                      flex=1
+                      min-width=0
+                      outline="none"
+                if hasDate:
+                  row gap=8 align-items="center":
+                    text "Time" flex=1 min-width=0
+                    input type="checkbox" switch
+                      checked=hasTime
+                      change=toggleTime
+                      aria-label="Time"
+                      testId="task-time-toggle"
+                      outline="none"
+                if hasTime:
+                  row:
+                    input type="time"
+                      value=timeText
+                      input=editTime
+                      aria-label="Time of day"
+                      blur=autoSave
+                      testId="task-time"
+                      flex=1
+                      min-width=0
+                      outline="none"
+                if hasDate:
+                  row gap=8 align-items="center":
+                    text "Repeat" flex=1 min-width=0
+                    select value=repeatSel change=pickRepeat aria-label="Repeat" testId="task-repeat" flex=1 min-width=0:
+                      option "Never" value="none"
+                      option "Every Day" value="daily"
+                      option "Every Weekday" value="weekdays"
+                      option "Every Week" value="weekly"
+                      option "Every Month" value="monthly"
+                      option "Every Year" value="yearly"
+                if hasDate:
+                  row gap=8 align-items="center":
+                    text "Reminder" flex=1 min-width=0
+                    select value=reminderSel change=pickReminder aria-label="Reminder" testId="task-reminder" flex=1 min-width=0:
+                      option "None" value="none"
+                      option "At time of due" value="due"
+                      option "1 hour before" value="1h"
+                      option "1 day before" value="1d"
+                      option "Custom" value="keep"
+          if col != "left":
+            if !simple:
+              section:
+                row gap=8 align-items="center":
+                  text "Flag" flex=1 min-width=0
+                  input type="checkbox" switch
+                    checked=flagged
+                    change=toggleFlag
+                    aria-label="Flag"
+                    testId="task-flag"
+                    outline="none"
+                row gap=8 align-items="center":
+                  text "Priority" flex=1 min-width=0
+                  select value=prioritySel change=pickPriority aria-label="Priority" testId="task-priority" flex=1 min-width=0:
+                    option "None" value="0"
+                    option "Low" value="1"
+                    option "Medium" value="2"
+                    option "High" value="3"
+                row:
+                  text "Tags"
+                  input value=tagsText
+                    input=editTags
+                    placeholder="Comma, separated"
+                    aria-label="Tags"
+                    blur=autoSave
+                    testId="task-tags"
+                    flex=1
+                    min-width=0
+                    appearance="none"
+                    outline="none"
           if col != "left":
             if !simple:
               if !creating:
@@ -7919,6 +8013,21 @@ component TaskEditor:
                     for a in images key=a.id:
                       button appearance="none" press=zoom(a.url, images.map(x => x.url).join("\n")) aria-label="View image full size" testId=`task-image-view-${a.id}` padding=0:
                         image a.url width=104 height=104 alt=""
+          if col != "left":
+            if !simple:
+              section:
+                row:
+                  input type="url"
+                    value=url
+                    input=editUrl
+                    placeholder="URL"
+                    aria-label="URL"
+                    blur=autoSave
+                    testId="task-url"
+                    flex=1
+                    min-width=0
+                    appearance="none"
+                    outline="none"
           if col != "left":
             if error != "" && !saving:
               section:
@@ -8288,7 +8397,7 @@ component NoteBlocks:
             font-size=17
             line-height="26px"
             padding="0px 16px"
-          if onPhone():
+          if !linksDrawn():
             for l, i in webLinks(b.text) key=`${i}-${l.url}`:
               link href=l.url aria-label=`Open ${l.name}` testId=`view-link-${b.index}-${i}` display="flex" align-items="center" gap=6 padding="4px 16px" min-height=36 box-sizing="border-box":
                 image "symbol:icon.open-out" alt="" object-fit="none" font-size=15 color="AccentColor"
