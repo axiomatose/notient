@@ -14,6 +14,7 @@ routes nav:
     sharedNote "/shared/:id"
     publicNote "/public/:slug"
     settings "/settings"
+    settingsPage "/settings/:page"
     notifications "/notifications"
     privacy "/privacy"
     terms "/terms"
@@ -1720,7 +1721,8 @@ component App:
   derive accountError = match forgejoConnected { case some(r) => r.error, case none => "" }
   derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoWatched, forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
   // What each connected account can reach, while Settings shows them.
-  resource accountReposNow = loadAccountRepos((sheet == "settings" || top(nav).name == "settings") && settingsTab == "integrations" ? forgejo.accounts.map(a => a.id).join("\n") : "") as shape AccountRepos else empty()
+  derive settingsUp = sheet == "settings" || top(nav).name == "settings" ? settingsTab : match first([top(nav)].filter(e => e.name == "settingsPage")) { case some(e) => e.params.page, case none => "" }
+  resource accountReposNow = loadAccountRepos(settingsUp == "integrations" ? forgejo.accounts.map(a => a.id).join("\n") : "") as shape AccountRepos else empty()
   derive accountRepos = accountReposNow.rows
   resource sharedLists = loadSharedLists() as shape SharedLists else empty()
   resource notifications = loadNotifications() as shape Notifications else empty()
@@ -1823,6 +1825,7 @@ component App:
   mutation taskSaved as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterTaskSaved
   mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteAdded
   mutation backdropSoftened as shape Reply
+  mutation unreadShown as shape Reply
   mutation taskNoteTicked as shape Reply queue refreshes taskNotes then saidTaskNoteTicked
   mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
   mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then saidTaskDeleted
@@ -2074,6 +2077,11 @@ component App:
   action clearCopied:
     codeCopied = ""
   // The form is taller than what replaces it: without this a phone is left below the steps.
+  // The number on the app's own icon, and on the iPhone's bell, which is the system's to draw: again on each page.
+  task unreadBadge when session.signedIn && notifications.owner == session.email key=`${unreadCount}-${nav.tab}-${top(nav).id}`:
+    after(1, showUnreadNow)
+  action showUnreadNow:
+    send unreadShown = showUnread(unreadCount)
   task agentSteps when agentShown != "" key=agentShown:
     after(60, showAgentSteps)
   action showAgentSteps:
@@ -2091,6 +2099,9 @@ component App:
   task liveStart when session.signedIn && liveAttempt == 0 key=session.email:
     after(1, liveConnect)
   action liveConnect:
+    // Back after a pause (the app was away): what came in meanwhile.
+    if liveAttempt > 0:
+      refresh notifications
     liveAttempt = liveAttempt + 1
     // A login the server turned away (401) is forgotten by the data module; reading the session again is what returns to sign-in.
     refresh session
@@ -2230,6 +2241,7 @@ component App:
     let c = open(b, "/")
     nav = c
     send authReply = signOut()
+    send unreadShown = showUnread(0)
   // Auto follows the system; Light and Dark pin the app's scheme.
   action showAppearance(v: string):
     appearance = v
@@ -2257,7 +2269,7 @@ component App:
   action openIntegrations:
     settingsTab = "integrations"
     if onPhone():
-      nav = push(nav, "/settings")
+      nav = push(nav, path("settingsPage", "integrations"))
     else:
       sheetBack = sheet
       sheetBackArg = sheetArg
@@ -2274,7 +2286,8 @@ component App:
       openSheet("settings", "")
       send backdropSoftened = softenBackdrop()
     else:
-      nav = push(nav, "/settings")
+      // The list of pages, or straight to the one that was asked for.
+      nav = push(nav, page == "general" ? "/settings" : path("settingsPage", page))
   action saveName(v: string):
     send profileNamed = updateName(v)
   // The icon and color are sent whole: "" clears (the initials show again).
@@ -3961,8 +3974,8 @@ component App:
                 elif onPhone():
                   column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
                     header display="flex" align-items="center" gap=8 padding="8px 16px":
-                      button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona":
-                        image "symbol:person"
+                      button press=openSettings aria-label="Settings" testId="persona":
+                        image "symbol:settings"
                       button press=openNotifications aria-label=(unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications") testId="bell":
                         image (unreadCount > 0 ? "symbol:notifications-fill" : "symbol:notifications")
                       text "Notes" role="heading" aria-level=1 flex=1 min-width=0
@@ -4083,8 +4096,8 @@ component App:
                     contextPopover="empty-notes-menu"
                     header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona":
-                          image "symbol:person"
+                        button press=openSettings aria-label="Settings" testId="persona":
+                          image "symbol:settings"
                         if nav.tab == "notes":
                           NotifBell(count=unreadCount, show=openNotifications)
                       if !wide:
@@ -4662,8 +4675,8 @@ component App:
                 elif onPhone():
                   column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
                     header display="flex" align-items="center" gap=8 padding="8px 16px":
-                      button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-tasks":
-                        image "symbol:person"
+                      button press=openSettings aria-label="Settings" testId="persona-tasks":
+                        image "symbol:settings"
                       button press=openNotifications aria-label=(unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications") testId="bell-tasks":
                         image (unreadCount > 0 ? "symbol:notifications-fill" : "symbol:notifications")
                       text "Tasks" role="heading" aria-level=1 flex=1 min-width=0
@@ -4773,8 +4786,8 @@ component App:
                     contextPopover="empty-tasks-menu"
                     header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-tasks":
-                          image "symbol:person"
+                        button press=openSettings aria-label="Settings" testId="persona-tasks":
+                          image "symbol:settings"
                         if nav.tab == "tasks":
                           NotifBell(count=unreadCount, show=openNotifications)
                       if !wide:
@@ -5768,8 +5781,8 @@ component App:
                 elif onPhone():
                   column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
                     header display="flex" align-items="center" gap=8 padding="8px 16px":
-                      button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-calendar":
-                        image "symbol:person"
+                      button press=openSettings aria-label="Settings" testId="persona-calendar":
+                        image "symbol:settings"
                       // No bell here (it is on Notes and Tasks): the bar has to keep room for the date once the page scrolls.
                       text (calMode == "day" && cells.length > 0 ? shortDay(match first(cells) { case some(c) => c.heading, case none => "" }) : view.periodLabel) role="heading" aria-level=1 testId="period-label" flex=1 min-width=0
                       button press=prevPeriod aria-label="Previous" testId="prev-period":
@@ -5933,8 +5946,8 @@ component App:
                     contextPopover="empty-cal-menu"
                     header display="flex" align-items="center" gap=8 padding=(wide ? "12px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-calendar":
-                          image "symbol:person"
+                        button press=openSettings aria-label="Settings" testId="persona-calendar":
+                          image "symbol:settings"
                         if nav.tab == "calendar":
                           NotifBell(count=unreadCount, show=openNotifications)
                       text view.periodLabel role="heading"
@@ -6188,11 +6201,12 @@ component App:
                 LegalPage(route=e.id, title="Privacy Policy")
               if e.name == "terms":
                 LegalPage(route=e.id, title="Terms of Service")
-              if e.name == "settings":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0) width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+              if e.name == "settings" || e.name == "settingsPage":
+                column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") navigationScroll=`settings-${e.id}` position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0) width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   Settings(
                     wide=wide,
                     route=e.id,
+                    page=(e.name == "settingsPage" ? e.params.page : ""),
                     serverHost=serverCheck.host,
                     serverState=serverCheck.state,
                     shown=shown,
@@ -6418,6 +6432,7 @@ component App:
               Settings(
                 wide=wide,
                 route=0,
+                page="",
                 serverHost=serverCheck.host,
                 serverState=serverCheck.state,
                 shown=shown,
@@ -7668,6 +7683,7 @@ component Settings:
   props:
     wide: bool
     route: number
+    page: string
     serverHost: string
     serverState: string
     shown: string
@@ -7968,18 +7984,34 @@ component Settings:
                         view flex-shrink=0 max-width="16rem":
                           ServerLine(host=serverHost, state=serverState)
     else:
-      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
-        text "Settings" role="heading"
-        button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="settings-done":
-          text "Done"
-      list id="settings" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
-        if integrations.supported:
+      header display="flex" align-items="center" gap=8 padding="8px 16px":
+        // An app's own bar has its way back; a browser's page has this one.
+        if !onPhone():
+          button press=done appearance="none" aria-label="Back" testId="settings-back" width=32 height=32 display="flex" align-items="center" justify-content="center":
+            LucideIcon(paths=glyph("chevron-left"), color="", size=20)
+        text (page == "" ? "Settings" : settingsPages(integrations.supported).filter(x => x.id == page).map(x => x.name).join("")) role="heading" aria-level=1 flex=1 min-width=0 testId="settings-page"
+      list id=`settings-${route}` listStyle="inset-grouped" flex=1 min-height=0 width="100%" background-color="-exact-grouped-background":
+        if page == "":
           section:
-            row role="tablist" aria-label="Settings" gap=0:
-              for t in ["general", "integrations"] key=t:
-                button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
-                  text (t == "general" ? "General" : "Integrations")
-        if tab == "integrations" && integrations.supported:
+            link href=path("settingsPage", "general") testId="settings-tab-general":
+              Avatar(size=52, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="settings-nav-avatar", show=true)
+              column flex=1 min-width=0 gap=0:
+                text shown font="-exact-headline" line-clamp=1
+                text email color="-exact-secondary-label" font="-exact-footnote" line-clamp=1 testId="settings-email"
+              image "symbol:forward-chevron"
+          for g in ["You", "App", "Connections"] key=g:
+            section:
+              for q in settingsPages(integrations.supported).filter(x => x.group == g && x.id != "general") key=q.id:
+                link href=path("settingsPage", q.id) testId=`settings-tab-${q.id}`:
+                  LucideIcon(paths=glyph(q.icon), color="-exact-secondary-label", size=20)
+                  text q.name flex=1 min-width=0 line-clamp=1
+                  if q.id == "server":
+                    text (serverState == "ok" ? "Connected" : serverState == "" ? "" : serverSays(serverState)) color=(serverState == "ok" || serverState == "" ? "-exact-secondary-label" : "-exact-system-red") line-clamp=1
+                  image "symbol:forward-chevron"
+          section:
+            button press=leave destructive=true testId="sign-out":
+              text "Sign Out"
+        elif page == "integrations":
           if agentsOn:
             AgentsCard(
               agents=agents,
@@ -8022,6 +8054,73 @@ component Settings:
                 if !onPhone():
                   button popovertarget=`help-${p.id}` appearance="none" aria-label=`About ${p.name}` testId=`help-open-${p.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
                     image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
+        elif page == "password":
+          section:
+            input type="password"
+              value=pwCurrent
+              input=editCurrent
+              placeholder="Current password"
+              aria-label="Current password"
+              testId="pw-current"
+              appearance="none"
+              outline="none"
+            input type="password"
+              value=pwNew
+              input=editNew
+              placeholder="New password (8+ characters)"
+              aria-label="New password"
+              testId="pw-new"
+              appearance="none"
+              outline="none"
+            input type="password"
+              value=pwConfirm
+              input=editConfirm
+              placeholder="Confirm new password"
+              aria-label="Confirm new password"
+              testId="pw-confirm"
+              appearance="none"
+              outline="none"
+            if pwError != "" && !pwSaving:
+              text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
+            if pwDone && !pwSaving:
+              text "Password changed" color="-exact-secondary-label"
+                font="-exact-footnote"
+                testId="pw-done"
+            button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
+              text "Change Password"
+        elif page == "appearance":
+          section:
+            text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
+            row role="radiogroup" aria-label="Appearance" gap=0:
+              for m in ["auto", "light", "dark"] key=m:
+                button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
+                  text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
+          section:
+            text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
+            Swatches(
+              choices=lightBackdrops(),
+              chosen=lightBackdrop,
+              scheme="light",
+              pick=pickBackdrop
+            )
+          section:
+            text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
+            Swatches(
+              choices=darkBackdrops(),
+              chosen=darkBackdrop,
+              scheme="dark",
+              pick=pickDarkBackdrop
+            )
+        elif page == "export":
+          section:
+            button press=exportAll testId="menu-export-library":
+              text "Export All Notes…"
+          section:
+            text "A zip of Markdown files in their folders, with their pictures." color="-exact-secondary-label" font="-exact-footnote"
+        elif page == "server":
+          section:
+            ServerLine(host=serverHost, state=serverState)
+            text "Where your notes and tasks are kept. To use another one, sign out first." color="-exact-secondary-label" font="-exact-footnote"
         else:
           section:
             row gap=14 align-items="center":
@@ -8040,8 +8139,6 @@ component Settings:
                 text email color="-exact-secondary-label"
                   font="-exact-footnote"
                   line-clamp=1
-                  testId="settings-email"
-                ServerLine(host=serverHost, state=serverState)
             button press=togglePicking testId="avatar-style":
               text "Choose icon & color"
             if picking:
@@ -8082,67 +8179,6 @@ component Settings:
                 testId="settings-name-error"
             button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
               text "Save Name"
-          section:
-            text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
-            row role="radiogroup" aria-label="Appearance" gap=0:
-              for m in ["auto", "light", "dark"] key=m:
-                button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
-                  text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
-          section:
-            text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
-            Swatches(
-              choices=lightBackdrops(),
-              chosen=lightBackdrop,
-              scheme="light",
-              pick=pickBackdrop
-            )
-          section:
-            text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
-            Swatches(
-              choices=darkBackdrops(),
-              chosen=darkBackdrop,
-              scheme="dark",
-              pick=pickDarkBackdrop
-            )
-          section:
-            input type="password"
-              value=pwCurrent
-              input=editCurrent
-              placeholder="Current password"
-              aria-label="Current password"
-              testId="pw-current"
-              appearance="none"
-              outline="none"
-            input type="password"
-              value=pwNew
-              input=editNew
-              placeholder="New password (8+ characters)"
-              aria-label="New password"
-              testId="pw-new"
-              appearance="none"
-              outline="none"
-            input type="password"
-              value=pwConfirm
-              input=editConfirm
-              placeholder="Confirm new password"
-              aria-label="Confirm new password"
-              testId="pw-confirm"
-              appearance="none"
-              outline="none"
-            if pwError != "" && !pwSaving:
-              text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
-            if pwDone && !pwSaving:
-              text "Password changed" color="-exact-secondary-label"
-                font="-exact-footnote"
-                testId="pw-done"
-            button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
-              text "Change Password"
-          section:
-            button press=exportAll testId="menu-export-library":
-              text "Export All Notes…"
-          section:
-            button press=leave destructive=true testId="sign-out":
-              text "Sign Out"
     // Help opens over the sheet; outside the list, so a closed one takes no room in it.
     if !onPhone():
       view position="absolute" top=0 left=0 width=0 height=0:
@@ -10696,8 +10732,7 @@ component DesktopSidebar:
       view position="absolute" top=0 right=0 bottom=0 width=16 overflow="hidden" pointer-events="none" aria-hidden=true:
         view position="absolute" top=-1 right=0 bottom=-1 width=60 border-radius=16 border="1px solid light-dark(#00000014, #ffffff1a)"
 
-// The notifications bell: one image in the button (a button holding anything else draws its label on Android), the count
-// beside it as a badge that does not take taps.
+// The notifications bell with its count. The iPhone's bar takes only a symbol: there the module adds the count (showUnread).
 // The server this app talks to, with a check mark when it answered and accepted the token.
 fn serverSays(state: string) -> string = state == "ok" ? "connected" : state == "auth" ? "sign-in refused" : state == "" ? "checking" : "not reachable"
 component ServerLine:
@@ -10775,6 +10810,10 @@ component NotificationList:
       button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="notif-done":
         text "Done"
     list id="notifications" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+      if rows.filter(n => !n.isRead).length > 0:
+        section:
+          button press=readAll testId="notif-read-all":
+            text "Mark All Read"
       section:
         if rows.length == 0:
           text "Nothing new." color="-exact-secondary-label" testId="notif-empty"
@@ -10789,23 +10828,24 @@ component NotificationList:
             column flex=1 min-width=0 gap=2:
               text n.title font="-exact-headline" line-clamp=1
               text n.message font="-exact-footnote" color="-exact-secondary-label" line-clamp=2
-      if rows.length > 0:
-        section:
-          button press=readAll testId="notif-read-all":
-            text "Mark all read"
 
 component NotifBell:
   props:
     count: number
     show: action
   view:
-    if count > 0:
-      button press=show aria-label=`Notifications, ${count} unread` testId="bell":
-        view min-width=18 height=18 border-radius=9 background-color="-exact-system-red" display="flex" align-items="center" justify-content="center":
-          text `${count}` color="#ffffff" font-size=11 font-weight=600
-    else:
-      button press=show aria-label="Notifications" testId="bell":
-        image "symbol:notifications"
+    button press=show aria-label=(count > 0 ? `Notifications, ${count} unread` : "Notifications") testId="bell":
+      BellCount(count=count)
+
+component BellCount:
+  props:
+    count: number
+  view:
+    view position="relative" width=26 height=26 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+      LucideIcon(paths=glyph("bell"), color="", size=20)
+      if count > 0:
+        view position="absolute" right=-3 top=-3 min-width=16 height=16 border-radius=8 padding="0 4px" box-sizing="border-box" background-color="-exact-system-red" display="flex" align-items="center" justify-content="center" pointer-events="none" aria-hidden=true:
+          text (count > 99 ? "99+" : `${count}`) color="#ffffff" font-size=10 font-weight=600
 
 component ColorSwatches:
   props:

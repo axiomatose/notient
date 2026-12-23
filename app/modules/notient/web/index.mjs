@@ -90,6 +90,14 @@ export async function signedIn({ server, token }) {
   return keep('login', { server: originOf(server), token });
 }
 
+/** The number on an installed web app's icon, where the browser has one. */
+export async function setBadge({ count }) {
+  try {
+    await (count > 0 ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.());
+  } catch { /* not installed, or not allowed */ }
+  return 'setAppBadge' in navigator;
+}
+
 /** The page's stylesheet has the blur behind Settings as it should be (web/look.css). */
 export async function softenBlur() {
   return true;

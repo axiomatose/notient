@@ -2,7 +2,7 @@
  * Component: everything the app reads from and writes to the server, one function a source
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, softenBlur, upload } from './platform';
+import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, setBadge, softenBlur, upload } from './platform';
 import type { Store } from './platform';
 import { firstWords, textBlocks } from './taskText';
 import type { AgentMade, Blocker, EventLabel, Pull, Result, Sources } from './types';
@@ -1107,6 +1107,8 @@ const labelDate = (day: string): string => {
   const [y = '', m = '', d = ''] = day.split('-');
   return `${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice((Number(m) - 1) * 3, Number(m) * 3)} ${Number(d)}, ${y}`;
 };
+// The number on the app's icon (and on the iPhone's bell).
+export const showUnreadSource: Sources['showUnread'] = async ([count]) => ({ ok: await setBadge({ count }), error: '' });
 export const softenBackdropSource: Sources['softenBackdrop'] = async () => ({ ok: await softenBlur(), error: '' });
 export const tickNoteSource: Sources['tickNote'] = async ([taskId, noteId, index, line, checked], store) =>
   reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes/${encodeURIComponent(noteId)}/checkbox`, { method: 'PATCH', body: JSON.stringify({ index, line, checked }) }));

@@ -51,6 +51,7 @@ function PublicRoute({ children }) {
 /tasks/:listId              (Protected) - Task list
 /calendar                   (Protected) - Calendar view
 /settings                   (Protected) - Settings
+/settings/:page             (Protected) - One page of Settings (phone)
 /public/share/:slug         (Public) - Shared resource
 ```
 
