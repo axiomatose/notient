@@ -2,7 +2,7 @@
  * Component: everything the app reads from and writes to the server, one function a source
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { findNotes, label, loadCache, origin, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
+import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
 import type { Store } from './platform';
 import type { Result, Sources } from './types';
 
@@ -51,13 +51,13 @@ async function call(store: Store, path: string, init: { method?: string; body?: 
 // loadTasks, loadBoardSubtasks, loadSections and loadMembers each read it; `call` makes them share one fetch.
 // Built-in templates: a note is a title and body; a list is sections and tasks (task.section indexes sections, -1 none).
 type ListTpl = { icon?: string; color?: string; viewMode?: 'list' | 'board'; sections: { name: string; icon?: string; color?: string }[]; tasks: { title: string; section: number; priority?: number; flagged?: boolean; tags?: string[]; subtasks?: string[] }[] };
-const BUILTIN_NOTES: { id: string; name: string; blurb: string; title: string; body: string }[] = [
+const builtinNotes = (): { id: string; name: string; blurb: string; title: string; body: string }[] => [
   { id: 'builtin-meeting', name: 'Meeting notes', blurb: 'Agenda, decisions, action items', title: 'Meeting notes', body: '## Agenda\n\n- \n\n## Notes\n\n\n## Decisions\n\n\n## Action items\n\n- [ ] \n' },
   { id: 'builtin-weekly', name: 'Weekly review', blurb: 'Wins, lessons, next week', title: 'Weekly review', body: '## Wins\n\n- \n\n## What I learned\n\n- \n\n## What got in the way\n\n- \n\n## Next week\n\n- [ ] \n- [ ] \n- [ ] \n' },
   { id: 'builtin-project', name: 'Project brief', blurb: 'Goal, scope, milestones, risks', title: 'Project brief', body: '## Goal\n\n\n## Scope\n\n- In: \n- Out: \n\n## Milestones\n\n- [ ] \n\n## Risks\n\n- \n' },
   { id: 'builtin-journal', name: 'Daily journal', blurb: 'Gratitude, highlights, tomorrow', title: 'Journal', body: '## Grateful for\n\n- \n\n## Highlights\n\n- \n\n## Tomorrow\n\n- [ ] \n' },
 ];
-const BUILTIN_LISTS: { id: string; name: string; blurb: string; tpl: ListTpl }[] = [
+const builtinLists = (): { id: string; name: string; blurb: string; tpl: ListTpl }[] => [
   { id: 'builtin-packing', name: 'Packing list', blurb: 'Clothes, toiletries, documents, tech', tpl: { icon: 'luggage', color: '#007AFF', sections: [{ name: 'Clothes' }, { name: 'Toiletries' }, { name: 'Documents' }, { name: 'Tech' }], tasks: [
     { title: 'Tops', section: 0 }, { title: 'Bottoms', section: 0 }, { title: 'Underwear and socks', section: 0 }, { title: 'Pajamas', section: 0 }, { title: 'Toothbrush and toothpaste', section: 1 }, { title: 'Deodorant', section: 1 }, { title: 'Medications', section: 1 },
     { title: 'Passport or ID', section: 2, priority: 3 }, { title: 'Tickets and reservations', section: 2 }, { title: 'Phone charger', section: 3 }, { title: 'Headphones', section: 3 }] } },
@@ -176,7 +176,7 @@ const isTaskBody = (v: unknown): v is TaskBody =>
   && typeof (v as TaskBody).title === 'string' && typeof (v as TaskBody).isDone === 'boolean';
 // One task as the views read it. Times the person sees are cut here, in the device zone the
 // editor parses them back in: dueDay "2026-11-20", dueTime "09:00" ("" when all-day), 0 for none.
-const clockOf = (ms: number): string => label.clock(new Date(ms));
+const clockOf = (ms: number): string => labelClock(new Date(ms));
 const taskRecord = (t: TaskBody) => {
   const due = typeof t.dueAt === 'number' ? t.dueAt : 0;
   const timed = t.dueHasTime !== false;
@@ -201,10 +201,10 @@ const isEventBody = (v: unknown): v is EventBody =>
   typeof v === 'object' && v !== null && typeof (v as EventBody).id === 'string'
   && typeof (v as EventBody).title === 'string' && typeof (v as EventBody).startTime === 'number';
 
-const dayKey = (ms: number): string => label.day(new Date(ms));
+const dayKey = (ms: number): string => labelDay(new Date(ms));
 
 // The editor's repeat choices as the API's rrule (none: no rule).
-const EVENT_REPEATS = new Map([['none', ''], ['daily', 'FREQ=DAILY'], ['weekly', 'FREQ=WEEKLY'], ['biweekly', 'FREQ=WEEKLY;INTERVAL=2'], ['monthly', 'FREQ=MONTHLY'], ['yearly', 'FREQ=YEARLY']]);
+const eventRule = (repeat: string): string => new Map([['none', ''], ['daily', 'FREQ=DAILY'], ['weekly', 'FREQ=WEEKLY'], ['biweekly', 'FREQ=WEEKLY;INTERVAL=2'], ['monthly', 'FREQ=MONTHLY'], ['yearly', 'FREQ=YEARLY']]).get(repeat) ?? '';
 // An event's start and end in the device zone (the editor's day and time strings). An all-day event runs
 // from midnight of its start day to midnight after its end day; an end before the start is refused.
 type EventSpan = { error: string } | { startTime: number; endTime: number };
@@ -230,7 +230,7 @@ const eventFields = (title: string, notes: string, url: string, location: string
   endTime: span.endTime,
   allDay,
   location: location.trim() === '' ? null : location.trim(),
-  recurrence: EVENT_REPEATS.get(repeat) || null,
+  recurrence: eventRule(repeat) || null,
   alertMinutes: alert === 'none' ? null : Number(alert),
   url: url.trim() === '' ? null : url.trim(),
   attendees: attendees.filter((a) => a.includes('@')),
@@ -266,9 +266,9 @@ async function writeCache(answer: Cached): Promise<void> {
 const dayLabel = (key: string): string => {
   const [y, m, d] = key.split('-').map(Number);
   const at = new Date(y, m - 1, d, 12);
-  return `${label.weekday(at)}, ${label.month(at)}`;
+  return `${labelWeekday(at)}, ${labelMonth(at)}`;
 };
-const timeLabel = (ms: number): string => label.time(new Date(ms));
+const timeLabel = (ms: number): string => labelTime(new Date(ms));
 // One event as the calendar and the sidebar read it: its start day, clock and span (minutes from the start day's midnight; past midnight it ends at 1440).
 const eventRowOf = (ev: EventBody): DayRow => {
   const from = new Date(ev.startTime);
@@ -277,7 +277,7 @@ const eventRowOf = (ev: EventBody): DayRow => {
   const startMin = from.getHours() * 60 + from.getMinutes();
   const endMin = dayKey(ev.endTime) === key ? to.getHours() * 60 + to.getMinutes() : 1440;
   // The editor's day and clock strings: an all-day event's end day is its last day (the midnight after is its end).
-  return { id: ev.id, title: ev.title, time: ev.allDay ? 'All day' : timeLabel(ev.startTime), location: ev.location ?? '', description: ev.description ?? '', calendarId: ev.calendarId ?? '', allDay: ev.allDay, startTime: ev.startTime, endTime: ev.endTime, recurrence: ev.recurrence ?? '', attendees: tagsOf(ev.attendees), startMin, endMin, lane: 0, lanes: 1, startDay: key, startClock: clockOf(ev.startTime), endDay: dayKey(ev.allDay ? ev.endTime - 1 : ev.endTime), endClock: clockOf(ev.endTime), url: ev.url ?? '', alertMinutes: ev.alertMinutes ?? -1, dayShort: `${from.getDate()} ${label.weekday(from)}` };
+  return { id: ev.id, title: ev.title, time: ev.allDay ? 'All day' : timeLabel(ev.startTime), location: ev.location ?? '', description: ev.description ?? '', calendarId: ev.calendarId ?? '', allDay: ev.allDay, startTime: ev.startTime, endTime: ev.endTime, recurrence: ev.recurrence ?? '', attendees: tagsOf(ev.attendees), startMin, endMin, lane: 0, lanes: 1, startDay: key, startClock: clockOf(ev.startTime), endDay: dayKey(ev.allDay ? ev.endTime - 1 : ev.endTime), endClock: clockOf(ev.endTime), url: ev.url ?? '', alertMinutes: ev.alertMinutes ?? -1, dayShort: `${from.getDate()} ${labelWeekday(from)}` };
 };
 
 async function callWith(store: Store, path: string, init?: { method?: string; body?: string }): Promise<Answered> {
@@ -288,12 +288,13 @@ async function callWith(store: Store, path: string, init?: { method?: string; bo
 // midpoint of its new neighbours when that fits strictly between them; otherwise every row in the
 // group is renumbered by STEP. The moved row always gets `extra` too (e.g. its section).
 // Syntax colouring for fenced code blocks (language-agnostic: comments, strings, numbers, keywords, calls, types).
-const KEYWORDS = new Set(('let const var function return if else for while do switch case break continue class extends implements interface type enum import export from as default new this super async await try catch finally throw typeof instanceof in of void null undefined true false def lambda None True False self elif except pass with yield not and or is fn mut pub struct impl trait use mod match loop func package go defer chan range static public private protected final abstract guard where some any init deinit override extension protocol typealias throws rethrows inout fi then done echo local readonly').split(' '));
-const SQL_UPPER = new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE DELETE CREATE TABLE ALTER DROP JOIN LEFT RIGHT INNER OUTER ON GROUP BY ORDER LIMIT AND OR NOT NULL AS SET PRIMARY KEY DEFAULT INDEX UNIQUE'.split(' '));
+const keywords = (): Set<string> => new Set(('let const var function return if else for while do switch case break continue class extends implements interface type enum import export from as default new this super async await try catch finally throw typeof instanceof in of void null undefined true false def lambda None True False self elif except pass with yield not and or is fn mut pub struct impl trait use mod match loop func package go defer chan range static public private protected final abstract guard where some any init deinit override extension protocol typealias throws rethrows inout fi then done echo local readonly').split(' '));
+const sqlWords = (): Set<string> => new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE DELETE CREATE TABLE ALTER DROP JOIN LEFT RIGHT INNER OUTER ON GROUP BY ORDER LIMIT AND OR NOT NULL AS SET PRIMARY KEY DEFAULT INDEX UNIQUE'.split(' '));
 type CodeTok = { i: number; t: string; k: string };
 function tokenizeCode(code: string): CodeTok[] {
   const src = code.slice(0, 20000);
   const out: CodeTok[] = [];
+  const [words, sql] = [keywords(), sqlWords()];
   const push = (t: string, k: string) => {
     const last = out.at(-1);
     if (last && last.k === k && (k === 'plain' || k === 'com')) last.t += t;
@@ -330,7 +331,7 @@ function tokenizeCode(code: string): CodeTok[] {
       while (j < src.length && isIdent(src.charAt(j))) j += 1;
       const word = src.slice(i, j);
       let k = 'plain';
-      if (KEYWORDS.has(word) || SQL_UPPER.has(word)) k = 'kw';
+      if (words.has(word) || sql.has(word)) k = 'kw';
       else if (/^[ \t]*\(/.test(src.slice(j, j + 8))) k = 'fn';
       else if (/^[A-Z]/.test(word)) k = 'type';
       push(word, k);
@@ -436,884 +437,896 @@ function layoutDay(rows: DayRow[]): void {
   closeCluster();
 }
 
-const lucideCache = new Map<string, { name: string; paths: string[] }>();
 
-export const sources: Sources = {
-  loadSession: (_args: [], store: Store) => {
-    const token = bearer(store);
-    return { signedIn: token !== '', name: String(store.get('name') ?? ''), email: who(store) };
-  },
-  signIn: async ([email, password], store) => {
-    const r = await callWith(store, '/auth/login', { method: 'POST', body: JSON.stringify({ email, password, rememberMe: true }) });
-    if (!r.ok) return reply(r);
-    const b = r.body as { token: string; user: { email: string; displayName: string | null } };
-    store.set('token', b.token);
-    store.set('name', b.user.displayName ?? b.user.email.split('@')[0]);
-    store.set('email', b.user.email);
-    return { ok: true, error: '' };
-  },
-  register: async ([email, password, name], store) => {
-    const body: Record<string, string> = { email, password };
-    if (name.trim() !== '') body.name = name.trim();
-    const r = await callWith(store, '/auth/register', { method: 'POST', body: JSON.stringify(body) });
-    if (!r.ok) return reply(r);
-    const b = r.body as { token: string; user: { email: string; displayName: string | null } };
-    store.set('token', b.token);
-    store.set('name', b.user.displayName ?? (name.trim() !== '' ? name.trim() : b.user.email.split('@')[0]));
-    store.set('email', b.user.email);
-    return { ok: true, error: '' };
-  },
-  // Whether this server takes sign-ups, and its demo login when it has one. An old or unreachable server reads as open, no demo.
-  loadAuthOptions: async (_args: [], store): Promise<{ registration: boolean; demoEmail: string; demoPassword: string }> => {
-    const r = await callWith(store, '/auth/options');
-    const b = (r.ok ? r.body : {}) as { registration?: boolean; demo?: { email: string; password: string } | null };
-    return { registration: b.registration !== false, demoEmail: b.demo?.email ?? '', demoPassword: b.demo?.password ?? '' };
-  },
-  // Asks the server the app is pointed at who this token is: its answer, or why there is none.
-  checkServer: async (_args: [string, string], store): Promise<Result<'checkServer'>> => {
-    const host = store.server.replace(/^https?:\/\//, '');
-    if (bearer(store) === '') return { host, state: 'auth' };
-    const got = await send(store, 'GET', '/profile', '');
-    return { host, state: got.status === 0 ? 'down' : got.status === 401 ? 'auth' : got.status >= 200 && got.status < 300 ? 'ok' : 'error' };
-  },
-  loadServer: (_args, store): Result<'loadServer'> => ({ server: store.get('server') === origin ? '' : store.get('server'), fallback: origin, saved: savedOf(store) }),
-  // Blank returns to the build's server. Signing out is the caller's: a token belongs to one server.
-  saveServer: ([url], store): Result<'saveServer'> => {
-    const v = url.trim().replace(/\/+$/, '');
-    if (v !== '' && !/^https?:\/\/[^\s/]+(:\d+)?(\/[^\s]*)?$/.test(v)) return { ok: false, error: 'Use an address like https://notes.example.com.' };
-    // Blank means the build's own server. It is written out rather than left empty, so a stored empty answer can never fall back to an older address.
-    store.set('server', v === '' ? origin : v);
-    // A new address is remembered, so it can be picked again from the list.
-    const saved = savedOf(store);
-    if (v !== '' && v !== origin && !saved.includes(v)) store.set('servers', JSON.stringify([...saved, v]));
-    store.set('token', '');
-    store.set('name', '');
-    store.set('email', '');
-    return { ok: true, error: '' };
-  },
-  signOut: (_args, store) => {
-    store.set('token', '');
-    store.set('name', '');
-    store.set('email', '');
-    return { ok: true, error: '' };
-  },
-  loadNotes: async (_args, store): Promise<Result<'loadNotes'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, notes: [], folders: [], tags: [], stale: false };
-    const r = await callWith(store, '/notes?includeDeleted=true');
-    if (!r.ok) {
-      if (r.error === OFFLINE) {
-        const cached = await readCache(owner);
-        if (cached) return { ...cached, stale: true };
-      }
-      throw new Error(r.error);
-    }
-    const body = r.body as { notes?: unknown };
-    if (!Array.isArray(body.notes) || !body.notes.every(isNoteBody)) throw new Error('The server returned an invalid note list.');
-    // Pinned first, then the most recently updated: the order the list relies on.
-    const notes = body.notes
-      .map((n) => ({ id: n.id, title: n.title, body: markdownOf(n.bodyMarkdown, n.body), isPinned: n.isPinned === true, tags: tagsOf(n.tags), folder: n.folder ?? '', updatedAt: n.updatedAt, deletedAt: n.deletedAt ?? 0, version: typeof n.version === 'number' ? n.version : 0 }))
-      .sort((a, b) => (a.isPinned === b.isPinned ? b.updatedAt - a.updatedAt : a.isPinned ? -1 : 1));
-    // Folders made on purpose come along (an older server has none: that is no failure).
-    const made = await callWith(store, '/note-folders');
-    const extra = made.ok && Array.isArray((made.body as { folders?: unknown }).folders) ? ((made.body as { folders: unknown[] }).folders.filter((f) => typeof f === 'string') as string[]) : [];
-    const folders = withAncestors([...new Set([...notes.filter((n) => n.folder !== '' && n.deletedAt === 0).map((n) => n.folder), ...extra])]);
-    const tags = [...new Set(notes.filter((n) => n.deletedAt === 0).flatMap((n) => n.tags))].sort();
-    const answer = { owner, notes, folders, tags };
-    await writeCache(answer);
-    return { ...answer, stale: false };
-  },
-  // A new note keeps the folder, tags and pin chosen before its first save.
-  createNoteDraft: async ([title, body, folder, tags, isPinned], store) => {
-    const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title, bodyMarkdown: body, ...(folder !== '' ? { folder } : {}), ...(tags.length > 0 ? { tags } : {}), ...(String(isPinned) === 'true' ? { isPinned: true } : {}) }) });
-    const id = r.ok ? String((r.body as { note?: { id?: string } }).note?.id ?? '') : '';
-    return { ok: r.ok && id !== '', error: r.ok ? '' : r.error, id, title, body };
-  },
-  updateNote: async ([id, title, body, isPinned, tags, folder], store) =>
-    reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ title, bodyMarkdown: body, isPinned, tags, folder: folder === '' ? null : folder }),
-    })),
-  // Pin, tags and folder alone, for the note context menu ("" folder = none).
-  patchNote: async ([id, isPinned, tags, folder], store) =>
-    reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isPinned, tags, folder: folder === '' ? null : folder }) })),
-  trashNote: async ([id], store) =>
-    reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) })),
-  restoreNote: async ([id], store) =>
-    reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: null }) })),
-  deleteNote: async ([id], store) =>
-    reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'DELETE' })),
-  loadNoteLinks: async ([noteId], store): Promise<Result<'loadNoteLinks'>> => {
-    const owner = who(store);
-    if (owner === '' || noteId === '') return { owner, links: [] };
-    const r = await callWith(store, `/shareable-links/resource/note/${encodeURIComponent(noteId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const links = (r.body as { links?: { id: string; slug: string }[] }).links ?? [];
-    return { owner, links: links.map((l) => ({ id: l.id, slug: l.slug })) };
-  },
-  createShareLink: async ([noteId], store) => {
-    const r = await callWith(store, '/shareable-links', { method: 'POST', body: JSON.stringify({ resourceType: 'note', resourceId: noteId }) });
-    if (!r.ok) return { ok: false, url: '', error: r.error };
-    return { ok: true, url: String((r.body as { url?: unknown }).url ?? ''), error: '' };
-  },
-  revokeLink: async ([linkId], store) =>
-    reply(await callWith(store, `/shareable-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' })),
-  loadNoteShares: async ([noteId], store): Promise<Result<'loadNoteShares'>> => {
-    const owner = who(store);
-    if (owner === '' || noteId === '') return { owner, shares: [] };
-    const r = await callWith(store, `/note-shares/note/${encodeURIComponent(noteId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const shares = (r.body as { shares?: { id: string; sharedWithUserEmail?: string | null; permission?: string }[] }).shares ?? [];
-    return { owner, shares: shares.map((s) => ({ id: s.id, email: s.sharedWithUserEmail ?? '', permission: s.permission ?? 'view' })) };
-  },
-  shareNote: async ([noteId, email, permission], store) =>
-    reply(await callWith(store, '/note-shares', { method: 'POST', body: JSON.stringify({ noteId, sharedWithUserEmail: email, permission }) })),
-  unshareNote: async ([shareId], store) =>
-    reply(await callWith(store, `/note-shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' })),
-  loadShared: async (_args, store): Promise<Result<'loadShared'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, notes: [] };
-    const r = await callWith(store, '/note-shares/shared-with-me');
-    if (!r.ok) throw new Error(r.error);
-    const notes = (r.body as { notes?: Record<string, unknown>[] }).notes ?? [];
-    return {
-      owner,
-      notes: notes.map((n) => ({
-        id: String(n.id ?? ''),
-        title: String(n.title ?? ''),
-        body: markdownOf(n.bodyMarkdown, n.body),
-        sharedBy: String(n.sharedByDisplayName || n.sharedByEmail || ''),
-      })),
-    };
-  },
-  loadPublicNote: async ([slug], store): Promise<Result<'loadPublicNote'>> => {
-    if (slug === '') return { found: false, title: '', body: '' };
-    const r = await callWith(store, `/public/notes/${encodeURIComponent(slug)}`);
-    if (!r.ok) return { found: false, title: '', body: '' }; // gone or expired
-    const b = r.body as { title?: unknown; content?: unknown; bodyMarkdown?: unknown };
-    return { found: true, title: String(b.title ?? ''), body: markdownOf(b.bodyMarkdown, b.content) };
-  },
-  // One upload after another; the answers come back as lines of "url<TAB>file name".
-  uploadNoteImages: async ([noteId, files], store) => {
-    const r = await uploadImages(store, '/uploads/images', 'image', noteId, files, true);
-    return { ok: r.ok, url: r.urls.map((u) => `${u.url}\t${u.name.replace(/[\[\]()]/g, ' ').trim()}`).join('\n'), error: r.error };
-  },
-  importNotes: async ([files], store) => {
-    const found = JSON.parse(await findNotes({ files })) as { files: { id: string; name: string; folder: string[] }[]; skipped: number };
-    let imported = 0;
-    let skipped = found.skipped;
-    let error = '';
-    for (const file of found.files) {
-      let text = '';
-      try {
-        text = await readText({ file: file.id });
-      } catch {
-        skipped++;
-        continue;
-      }
-      const n = noteFromText(file.name, text);
-      const folder = folderOf(file.folder);
-      const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title: n.title, bodyMarkdown: n.body, ...(folder !== '' ? { folder } : {}) }) });
-      if (r.ok) imported++;
-      else {
-        skipped++;
-        error = r.error;
-      }
-    }
-    return { ok: imported > 0, imported, skipped, error: imported === 0 && error === '' ? 'No Markdown or text files found.' : error };
-  },
-  // The native module downloads the file and asks where to keep it. Not ok without an error: the person cancelled.
-  exportNotes: async ([kind, id, folder, name, vaults], store) => {
-    const safe = (name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'Notient notes').slice(0, 100);
-    const query = [kind === 'folder' && folder !== '' ? `folder=${encodeURIComponent(folder)}` : '', vaults ? 'includeVaults=1' : ''].filter((q) => q !== '').join('&');
-    const path = kind === 'note' ? `/notes/${encodeURIComponent(id)}/export` : `/notes/export${query === '' ? '' : `?${query}`}`;
-    const r = await saveExport({ server: store.server, path, name: `${safe}.${kind === 'note' ? 'md' : 'zip'}` });
-    const error = r.saved || r.status === 200 ? '' : r.status === 0 ? OFFLINE : r.status === -1 ? 'The file could not be saved there.' : r.status === 401 ? 'Sign in again.' : `The server answered ${r.status}.`;
-    return { ok: r.saved, error, count: r.count, skipped: r.skipped };
-  },
-  // `supported` is false on a server without Forgejo boards: the menu leaves them out.
-  loadForgejo: async (_args, store): Promise<Result<'loadForgejo'>> => {
-    const owner = who(store);
-    const r = owner === '' ? null : await callWith(store, '/forgejo/integrations');
-    if (!r?.ok) return { owner, supported: false, providers: [], accounts: [] };
-    const b = r.body as Partial<Result<'loadForgejo'>>;
-    return { owner, supported: true, providers: b.providers ?? [], accounts: b.accounts ?? [] };
-  },
-  loadForgejoLink: async ([listId], store): Promise<Result<'loadForgejoLink'>> => {
-    const none = { listId, linked: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '' };
-    if (listId === '') return none;
-    const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`);
-    const link = r.ok ? (r.body as { link: null | { baseUrl: string; owner: string; repo: string; url: string; syncedAt: number | null; error: string | null; canEdit: boolean; isOwner: boolean; webhook?: { url: string; secret: string } } }).link : null;
-    if (!link) return none;
-    return { listId, linked: true, baseUrl: link.baseUrl, name: `${link.owner}/${link.repo}`, url: link.url, synced: link.syncedAt ?? 0, error: link.error ?? '', canEdit: link.canEdit, isOwner: link.isOwner, hookUrl: link.webhook?.url ?? '', hookSecret: link.webhook?.secret ?? '' };
-  },
-  loadForgejoRepos: async ([accountId], store): Promise<Result<'loadForgejoRepos'>> => {
-    if (accountId === '') return { accountId, repos: [], error: '' };
-    const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos`);
-    if (!r.ok) return { accountId, repos: [], error: r.error };
-    const rows = (r.body as { repos?: { fullName: string; canWrite: boolean; openIssues: number }[] }).repos ?? [];
-    return { accountId, repos: rows.filter((x) => x.canWrite).map((x) => ({ name: x.fullName, open: x.openIssues })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())), error: '' };
-  },
-  loadForgejoRepo: async ([accountId, name], store): Promise<Result<'loadForgejoRepo'>> => {
-    if (accountId === '' || name === '') return { name, labels: [], people: [], error: '' };
-    const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos/${repoPath(name)}`);
-    if (!r.ok) return { name, labels: [], people: [], error: r.error };
-    const b = r.body as { labels?: { id: number; name: string; color: string; column: boolean }[]; people?: unknown };
-    return { name, labels: (b.labels ?? []).map((l) => ({ id: String(l.id), name: l.name, color: l.color, column: l.column })), people: repoPeople(b.people), error: '' };
-  },
-  loadForgejoPeople: async ([listId], store): Promise<Result<'loadForgejoPeople'>> => {
-    if (listId === '') return { listId, people: [], error: '' };
-    const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`);
-    return r.ok ? { listId, people: repoPeople((r.body as { people?: unknown }).people), error: '' } : { listId, people: [], error: r.error };
-  },
-  connectForgejo: async ([address, token], store) => reply(await callWith(store, '/forgejo/accounts', { method: 'POST', body: JSON.stringify({ baseUrl: address.trim(), token: token.trim() }) })),
-  disconnectForgejo: async ([accountId], store) => reply(await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' })),
-  linkForgejo: async ([listId, accountId, name, labelIds, people, bots], store) => {
-    const [owner = '', repo = ''] = name.split('/');
-    const r = await callWith(store, '/forgejo/links', { method: 'POST', body: JSON.stringify({ ...(listId === '' ? {} : { listId }), accountId, owner, repo, labelIds: labelIds.map(Number), people: chosenPeople(people, bots) }) });
-    return r.ok ? { ok: true, error: '', id: (r.body as { link: { listId: string } }).link.listId } : { ok: false, error: r.error, id: '' };
-  },
-  saveForgejoPeople: async ([listId, people, bots], store) =>
-    reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`, { method: 'PUT', body: JSON.stringify({ people: chosenPeople(people, bots) }) })),
-  syncForgejo: async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/sync`, { method: 'POST' })),
-  unlinkForgejo: async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`, { method: 'DELETE' })),
-  loadLists: async (_args, store): Promise<Result<'loadLists'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, lists: [] };
-    const r = await callWith(store, '/task-lists');
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { lists?: unknown };
-    if (!Array.isArray(body.lists) || !body.lists.every(isListBody)) throw new Error('The server returned an invalid list.');
-    return { owner, lists: body.lists.map((l) => ({ id: l.id, name: l.name, folderId: (l as { folderId?: string | null }).folderId ?? '', icon: l.icon ?? '', color: l.color ?? '', uncategorizedName: (l as { uncategorizedName?: string | null }).uncategorizedName ?? '', grocery: (l as { groceryMode?: boolean }).groceryMode === true, viewMode: (l as { viewMode?: string | null }).viewMode ?? '' })) };
-  },
-  // New list: the name, its folder ("" or "-" for none), icon and color.
-  highlightCode: async ([body]): Promise<Result<'highlightCode'>> => ({ blocks: highlightBlocks(body) }),
-  createList: async ([name, folderId, icon, color, grocery], store) => {
-    const body: Record<string, unknown> = { name, groceryMode: String(grocery) === 'true' };
-    if (folderId !== '' && folderId !== '-') body.folderId = folderId;
-    if (icon !== '') body.icon = icon;
-    if (color !== '') body.color = color;
-    return reply(await callWith(store, '/task-lists', { method: 'POST', body: JSON.stringify(body) }));
-  },
-  // Templates: the built-ins, then the person's own (GET /templates). `json` is a list template's payload as text.
-  loadTemplates: async (_args, store): Promise<Result<'loadTemplates'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, notes: [], lists: [] };
-    const notes: Result<'loadTemplates'>['notes'] = BUILTIN_NOTES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, builtin: true, title: t.title, body: t.body, json: '' }));
-    const lists: Result<'loadTemplates'>['lists'] = BUILTIN_LISTS.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, builtin: true, title: '', body: '', json: JSON.stringify(t.tpl) }));
-    const r = await callWith(store, '/templates');
-    if (r.ok) {
-      const saved = (r.body as { templates?: { id: string; kind: string; name: string; payload: Record<string, unknown> }[] }).templates ?? [];
-      for (const t of saved) {
-        if (t.kind === 'note') notes.push({ id: t.id, name: t.name, blurb: 'Your template', builtin: false, title: String(t.payload.title ?? ''), body: String(t.payload.body ?? ''), json: '' });
-        else if (t.kind === 'list') lists.push({ id: t.id, name: t.name, blurb: listSummary(t.payload as unknown as ListTpl), builtin: false, title: '', body: '', json: JSON.stringify(t.payload) });
-      }
-    }
-    return { owner, notes, lists };
-  },
-  // Search across the person's own notes, tasks and events (the server decides what matches).
-  searchAll: async ([q], store): Promise<Result<'searchAll'>> => {
-    const query = String(q).trim();
-    if (who(store) === '' || query === '') return { q: query, notes: [], tasks: [], events: [], folders: [], lists: [] };
-    const r = await callWith(store, `/search?q=${encodeURIComponent(query)}&limit=8`);
-    if (!r.ok) return { q: query, notes: [], tasks: [], events: [], folders: [], lists: [] };
-    const b = r.body as { notes?: { id: string; title: string; folder?: string; snippet?: string; vault?: boolean }[]; tasks?: { id: string; title: string; listId: string; listName: string; isDone?: boolean }[]; events?: { id: string; title: string; startTime: number; allDay?: boolean; location?: string | null }[]; folders?: string[]; lists?: { id: string; name: string }[] };
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const when = (ms: number, allDay: boolean) => {
-      const d = new Date(ms);
-      const day = `${months.at(d.getMonth())} ${d.getDate()}, ${d.getFullYear()}`;
-      return allDay ? day : `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    };
-    return {
-      q: query,
-      notes: (b.notes ?? []).map((n) => ({ id: n.id, title: n.title, sub: n.snippet && n.snippet !== '' ? n.snippet : n.vault ? 'Vault note' : (n.folder ?? '') })),
-      tasks: (b.tasks ?? []).map((t) => ({ id: t.id, title: t.title, listId: t.listId, sub: t.listName, done: t.isDone === true })),
-      folders: (b.folders ?? []).map((f) => ({ id: f, title: f.split('/').at(-1) ?? f, sub: f.includes('/') ? f : '' })),
-      lists: (b.lists ?? []).map((l) => ({ id: l.id, title: l.name, sub: '' })),
-      events: (b.events ?? []).map((e) => ({ id: e.id, title: e.title, sub: `${when(e.startTime, e.allDay === true)}${e.location ? ` · ${e.location}` : ''}` })),
-    };
-  },
-  // A folder made on purpose, before any note is filed in it; the parent path is optional.
-  makeNoteFolder: async ([name, parent], store) =>
-    reply(await callWith(store, '/note-folders', { method: 'POST', body: JSON.stringify({ name, parent }) })),
-  // An empty folder (and its empty subfolders) goes; the server refuses while a note is still in it.
-  deleteNoteFolder: async ([path], store) => reply(await callWith(store, `/note-folders?path=${encodeURIComponent(path)}`, { method: 'DELETE' })),
-  saveNoteTemplate: async ([name, title, body], store) =>
-    reply(await callWith(store, '/templates', { method: 'POST', body: JSON.stringify({ kind: 'note', name, payload: { title, body } }) })),
-  // A list becomes a template: its sections in order and its open tasks (with their open subtasks), without dates or people.
-  saveListTemplate: async ([listId, name], store) => {
-    const r = await boardOf(store, listId);
-    if (!r.ok) return { ok: false, error: r.error };
-    const b = r.body as { sections?: { id: string; name: string; icon?: string | null; color?: string | null; sortOrder?: number | null }[]; tasks?: { id: string; title: string; sectionId?: string | null; priority?: number | null; flagged?: boolean; tags?: unknown; isDone?: boolean; sortOrder?: number | null; parentId?: string | null }[]; subtasks?: { title: string; parentId?: string | null; isDone?: boolean }[] };
-    const sections = [...(b.sections ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0));
-    const tasks = (b.tasks ?? []).filter((t) => !t.isDone && !t.parentId).sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0));
-    const subs = (b.subtasks ?? []).filter((t) => !t.isDone);
-    const payload = {
-      sections: sections.map((x) => ({ name: x.name, icon: x.icon ?? '', color: x.color ?? '' })),
-      tasks: tasks.map((t) => ({
-        title: t.title,
-        section: sections.findIndex((x) => x.id === t.sectionId),
-        priority: Math.min(3, Math.max(0, t.priority ?? 0)),
-        flagged: t.flagged === true,
-        tags: tagsOf(t.tags),
-        subtasks: subs.filter((x) => x.parentId === t.id).map((x) => x.title),
-      })),
-    };
-    return reply(await callWith(store, '/templates', { method: 'POST', body: JSON.stringify({ kind: 'list', name, payload }) }));
-  },
-  deleteTemplate: async ([id], store) => reply(await callWith(store, `/templates/${encodeURIComponent(id)}`, { method: 'DELETE' })),
-  // A new list from a list template: the list, its sections, then its tasks and subtasks, one after another.
-  makeListFromTemplate: async ([name, json], store) => {
-    let tpl: ListTpl;
-    try {
-      tpl = JSON.parse(json) as ListTpl;
-    } catch {
-      return { ok: false, error: 'That template could not be read.', id: '' };
-    }
-    const made = await callWith(store, '/task-lists', { method: 'POST', body: JSON.stringify({ name, groceryMode: false, ...(tpl.icon ? { icon: tpl.icon } : {}), ...(tpl.color ? { color: tpl.color } : {}), ...(tpl.viewMode ? { viewMode: tpl.viewMode } : {}) }) });
-    const listId = made.ok ? String((made.body as { list?: { id?: string } }).list?.id ?? '') : '';
-    if (listId === '') return { ok: false, error: made.ok ? 'The list was not created.' : made.error, id: '' };
-    const sectionIds: string[] = [];
-    for (const [i, sec] of tpl.sections.entries()) {
-      const r = await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name: sec.name, sortOrder: (i + 1) * STEP, ...(sec.icon ? { icon: sec.icon } : {}), ...(sec.color ? { color: sec.color } : {}) }) });
-      sectionIds.push(r.ok ? String((r.body as { section?: { id?: string } }).section?.id ?? '') : '');
-    }
-    for (const t of tpl.tasks) {
-      const sectionId = t.section >= 0 ? sectionIds.at(t.section) ?? '' : '';
-      const r = await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, title: t.title, ...(sectionId !== '' ? { sectionId } : {}), ...(t.priority ? { priority: t.priority } : {}), ...(t.flagged ? { flagged: true } : {}), ...(t.tags && t.tags.length > 0 ? { tags: t.tags } : {}) }) });
-      const taskId = r.ok ? String((r.body as { task?: { id?: string } }).task?.id ?? '') : '';
-      if (taskId !== '') for (const sub of t.subtasks ?? []) await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, parentId: taskId, title: sub }) });
-    }
-    return { ok: true, error: '', id: listId };
-  },
-  // The name of a list's Uncategorized section ("" restores the default).
-  renameUncategorized: async ([id, name], store) =>
-    reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ uncategorizedName: name }) })),
-  loadTasks: async ([listId], store): Promise<Result<'loadTasks'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, listId, tasks: [] };
-    const r = await boardOf(store, listId);
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    // Not done first, in the server's order: the order the list relies on.
-    const tasks = body.tasks
-      .map((t) => taskRecord(t))
-      .sort((a, b) => (a.isDone === b.isDone ? 0 : a.isDone ? 1 : -1));
-    return { owner, listId, tasks };
-  },
-  createTask: async ([listId, sectionId, title], store) => {
-    const body: Record<string, unknown> = { listId, title };
-    if (sectionId !== '') body.sectionId = sectionId;
-    return reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify(body) }));
-  },
-  createTaskFull: async ([listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags], store) => {
-    const due = dueBody(dueDay, dueTime, reminder, recurrence);
-    if ('error' in due) return { ok: false, error: due.error };
-    return reply(await callWith(store, '/tasks', {
-      method: 'POST',
-      body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId, title, notes, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags }),
-    }));
-  },
-  updateTask: async ([id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId], store) => {
-    const due = dueBody(dueDay, dueTime, reminder, recurrence);
-    if ('error' in due) return { ok: false, error: due.error };
-    // A task's notes are its own thread (loadTaskNotes), not part of this save.
-    return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ title, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags, listId, sectionId: sectionId === '' ? null : sectionId }),
-    }));
-  },
-  // Finishing a task in a list with a Done section moves it there (`doneSection` "" leaves it where it is); unchecking a task
-  // that sits in Done (`doneSection` "-") puts it back in Uncategorized.
-  setTaskDoneIn: async ([id, done, doneSection], store) => {
-    const body: Record<string, unknown> = { isDone: String(done) === 'true' };
-    if (doneSection === '-') body.sectionId = null;
-    else if (doneSection !== '') body.sectionId = doneSection;
-    return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
-  },
-  setTaskDone: async ([id, done], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isDone: done }) })),
-  // Flag and priority alone (0 clears the priority), for the task context menu.
-  patchTask: async ([id, flagged, priority], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ flagged, priority: priority === 0 ? null : priority }) })),
-  moveTask: async ([id, listId, sectionId], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId }) })),
-  deleteTask: async ([id], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) })),
-  reorderTasks: async ([listId, dragged, before], store): Promise<Result<'reorderTasks'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, listId, order: [] };
-    const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    const draggedRow = body.tasks.find((t) => t.id === dragged);
-    if (!draggedRow) return { owner, listId, order: body.tasks.map((t) => t.id) };
-    const group = body.tasks
-      .filter((t) => t.isDone === draggedRow.isDone && (t.sectionId ?? '') === (draggedRow.sectionId ?? ''))
-      .sort((a, b) => ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)))
-      .map((t) => t.id);
-    const from = group.indexOf(dragged);
-    if (from >= 0) group.splice(from, 1);
-    const at = before === '' || !group.includes(before) ? group.length : group.indexOf(before);
-    group.splice(at < 0 ? group.length : at, 0, dragged);
-    let moved = 0;
-    for (let i = 0; i < group.length; i++) {
-      const row = body.tasks.find((t) => t.id === (group.at(i) as string));
-      const wanted = i * 100;
-      if (row && (row.sortOrder ?? 0) !== wanted) {
-        await callWith(store, `/tasks/${encodeURIComponent((group.at(i) as string))}`, { method: 'PATCH', body: JSON.stringify({ sortOrder: wanted }) });
-        moved++;
-      }
-    }
-    return { owner, listId, order: group };
-  },
-  loadSubtasks: async ([parentId], store): Promise<Result<'loadSubtasks'>> => {
-    const owner = who(store);
-    if (owner === '' || parentId === '') return { owner, parentId, tasks: [] };
-    const r = await callWith(store, `/tasks?parentId=${encodeURIComponent(parentId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    return { owner, parentId, tasks: body.tasks.map((t) => taskRecord(t)) };
-  },
-  // The board shows every card's subtasks at once: the list call returns only top-level tasks,
-  // so each parent with subtasks is fetched in parallel; each Task carries its `parentId`.
-  // The people on a list (its owner and who it is shared with), for the assignee picker and the row avatars.
-  loadMembers: async ([listId], store): Promise<Result<'loadMembers'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, listId, members: [] };
-    const r = await boardOf(store, listId);
-    if (!r.ok) return { owner, listId, members: [] };
-    const rows = (r.body as { members?: Record<string, unknown>[] }).members ?? [];
-    return { owner, listId, members: rows.map((m) => ({ id: String(m.id ?? ''), role: String(m.role ?? ''), name: String(m.displayName || m.email || ''), email: String(m.email ?? ''), icon: String(m.avatarIcon ?? ''), color: String(m.avatarColor ?? ''), photo: m.avatarUrl ? `${m.avatarUrl}?v=${m.avatarUpdatedAt ?? 0}` : '' })) };
-  },
-  assignTask: async ([id, assigneeId], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ assigneeId: assigneeId === '' ? null : assigneeId }) })),
-  loadNotifications: async (_args, store): Promise<Result<'loadNotifications'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, items: [] };
-    const r = await callWith(store, '/notifications');
-    if (!r.ok) return { owner, items: [] };
-    const rows = (r.body as { notifications?: Record<string, unknown>[] }).notifications ?? [];
-    return {
-      owner,
-      items: rows.map((n) => ({
-        id: String(n.id ?? ''),
-        type: String(n.type ?? ''),
-        title: String(n.title ?? ''),
-        message: String(n.message ?? ''),
-        isRead: n.isRead === true,
-        createdAt: typeof n.createdAt === 'number' ? n.createdAt : 0,
-        resourceId: String(n.resourceId ?? ''),
-        resourceType: String(n.resourceType ?? ''),
-        listId: String(n.listId ?? ''),
-      })),
-    };
-  },
-  markNotificationsRead: async (_args, store) =>
-    reply(await callWith(store, '/notifications/read-all', { method: 'PATCH' })),
-  loadBoardSubtasks: async ([listId], store): Promise<Result<'loadBoardSubtasks'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, listId, tasks: [] };
-    const r = await boardOf(store, listId);
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { subtasks?: unknown };
-    const rows = body.subtasks ?? [];
-    if (!Array.isArray(rows) || !rows.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    return { owner, listId, tasks: rows.map((t) => taskRecord(t)) };
-  },
-  createSubtask: async ([listId, parentId, title], store) =>
-    reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, parentId, title }) })),
-  loadSections: async ([listId], store): Promise<Result<'loadSections'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, listId, sections: [] };
-    const r = await boardOf(store, listId);
-    if (!r.ok) throw new Error(r.error);
-    const rawSections = [...((r.body as { sections?: { id: string; name: string; icon?: string | null; color?: string | null; sortOrder?: number | null }[] }).sections ?? [])];
-    const rawTasks = (r.body as { tasks?: unknown }).tasks ?? [];
-    if (!Array.isArray(rawTasks) || !rawTasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    // Each section carries its own tasks, so the view never filters per row.
-    type TaskRow = Result<'loadTasks'>['tasks'][number];
-    const bySection = new Map<string, TaskRow[]>();
-    for (const raw of rawTasks) {
-      const bucket = bySection.get(raw.sectionId ?? '') ?? [];
-      bucket.push(taskRecord(raw));
-      bySection.set(raw.sectionId ?? '', bucket);
-    }
-    const ordered = (rows: TaskRow[]): TaskRow[] => rows.sort((a, b) => (a.isDone === b.isDone ? 0 : a.isDone ? 1 : -1));
-    const sections = rawSections
-      .sort((a, b) => ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)))
-      .map((s) => ({ id: s.id, name: s.name, icon: s.icon ?? '', color: s.color ?? '', tasks: ordered(bySection.get(s.id) ?? []) }));
-    return { owner, listId, sections };
-  },
-  // A new section goes after the list's others: the server lists equal sortOrders newest first, so it is given the next position.
-  createSection: async ([listId, name, icon, color], store) => {
-    const existing = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
-    const rows = existing.ok ? ((existing.body as { sections?: { sortOrder?: number | null }[] }).sections ?? []) : [];
-    const sortOrder = Math.max(0, ...rows.map((x) => x.sortOrder ?? 0)) + STEP;
-    return reply(await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name, sortOrder, ...(icon !== '' ? { icon } : {}), ...(color !== '' ? { color } : {}) }) }));
-  },
-  // Section rename: PATCH /task-sections/:id { name } (the server accepts name on update).
-  renameSection: async ([, sectionId, name], store) =>
-    reply(await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
-  // Section style: PATCH /task-sections/:id { icon, color }; "" clears either.
-  updateSection: async ([, sectionId, icon, color], store) =>
-    reply(await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ icon, color }) })),
-  // Lucide icons: GET /lucide/:name (paths, 24x24 stroke icons). Answers are cached per name; a
-  // failure (unknown name, offline) is an icon with no paths, and is not cached.
-  lucideIcon: async ([name], store): Promise<Result<'lucideIcon'>> => {
-    const known = lucideCache.get(name);
-    if (known) return known;
-    const r = await callWith(store, `/lucide/${encodeURIComponent(name)}`);
-    if (!r.ok) return { name, paths: [] };
-    const paths = (r.body as { paths?: unknown }).paths;
-    const icon = { name, paths: Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [] };
-    lucideCache.set(name, icon);
-    return icon;
-  },
-  // Icon search: GET /lucide-search?q= (names). An empty query asks nothing.
-  lucideSearch: async ([q], store): Promise<Result<'lucideSearch'>> => {
-    if (q.trim() === '') return { names: [] };
-    const r = await callWith(store, `/lucide-search?q=${encodeURIComponent(q.trim())}`);
-    if (!r.ok) return { names: [] };
-    const names = (r.body as { names?: unknown }).names;
-    return { names: Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [] };
-  },
-  loadTaskFolders: async (_args, store): Promise<Result<'loadTaskFolders'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, folders: [] };
-    const r = await callWith(store, '/tasklist-folders');
-    if (!r.ok) throw new Error(r.error);
-    const folders = (r.body as { folders?: { id: string; name: string }[] }).folders ?? [];
-    return { owner, folders: folders.map((f) => ({ id: f.id, name: f.name })) };
-  },
-  createFolder: async ([name], store) =>
-    reply(await callWith(store, '/tasklist-folders', { method: 'POST', body: JSON.stringify({ name }) })),
-  updateList: async ([id, name, folderId, icon, color, grocery], store) => {
-    const body: Record<string, unknown> = { name, icon, color, groceryMode: String(grocery) === 'true' };
-    if (folderId === '-') body.folderId = null;
-    else if (folderId !== '') body.folderId = folderId;
-    return reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
-  },
-  deleteList: async ([id], store) =>
-    reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) })),
-  loadListShares: async ([listId], store): Promise<Result<'loadListShares'>> => {
-    const owner = who(store);
-    if (owner === '' || listId === '') return { owner, shares: [] };
-    const r = await callWith(store, `/task-list-shares/list/${encodeURIComponent(listId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const shares = (r.body as { shares?: { id: string; sharedWithUserEmail?: string | null; permission?: string }[] }).shares ?? [];
-    return { owner, shares: shares.map((s) => ({ id: s.id, email: s.sharedWithUserEmail ?? '', permission: s.permission ?? 'view' })) };
-  },
-  shareListWith: async ([listId, email, permission], store) =>
-    reply(await callWith(store, '/task-list-shares', { method: 'POST', body: JSON.stringify({ listId, sharedWithUserEmail: email, permission }) })),
-  unshareList: async ([shareId], store) =>
-    reply(await callWith(store, `/task-list-shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' })),
-  loadSharedLists: async (_args, store): Promise<Result<'loadSharedLists'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, lists: [] };
-    const r = await callWith(store, '/task-list-shares/shared-with-me');
-    if (!r.ok) throw new Error(r.error);
-    const lists = (r.body as { lists?: Record<string, unknown>[] }).lists ?? [];
-    return { owner, lists: lists.map((l) => ({ id: String(l.id ?? ''), name: String(l.name ?? ''), sharedBy: String(l.sharedByDisplayName || l.sharedByEmail || ''), permission: String(l.permission ?? 'view'), icon: String(l.icon ?? ''), color: String(l.color ?? ''), uncategorizedName: String(l.uncategorized_name ?? ''), grocery: l.grocery_mode === 1, viewMode: String(l.view_mode ?? '') })) };
-  },
-  // A task's notes: one entry per note, with who wrote it and when.
-  loadTaskNotes: async ([taskId], store): Promise<Result<'loadTaskNotes'>> => {
-    const owner = who(store);
-    if (owner === '' || taskId === '') return { owner, taskId, notes: [] };
-    const r = await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`);
-    if (!r.ok) throw new Error(r.error);
-    const rows = (r.body as { notes?: { id: string; body: string; createdAt: number; userId: string; author?: { name?: string; email?: string; avatarIcon?: string | null; avatarColor?: string | null; avatarUrl?: string | null; avatarUpdatedAt?: number | null } }[] }).notes ?? [];
-    return { owner, taskId, notes: rows.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, userId: n.userId, name: n.author?.name || n.author?.email || '', email: n.author?.email ?? '', icon: n.author?.avatarIcon ?? '', color: n.author?.avatarColor ?? '', photo: n.author?.avatarUrl ? `${n.author.avatarUrl}?v=${n.author.avatarUpdatedAt ?? 0}` : '' })) };
-  },
-  addTaskNote: async ([taskId, body], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`, { method: 'POST', body: JSON.stringify({ body }) })),
-  removeTaskNote: async ([taskId, noteId], store) =>
-    reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' })),
-  loadAttachments: async ([taskId], store): Promise<Result<'loadAttachments'>> => {
-    const owner = who(store);
-    if (owner === '' || taskId === '') return { owner, taskId, items: [] };
-    const r = await callWith(store, `/task-attachments/task/${encodeURIComponent(taskId)}`);
-    if (!r.ok) throw new Error(r.error);
-    const items = (r.body as { attachments?: { id: string; url?: string | null }[] }).attachments ?? [];
-    return { owner, taskId, items: items.filter((a) => a.url).map((a) => ({ id: a.id, url: String(a.url) })) };
-  },
-  uploadTaskImages: async ([taskId, files], store) => {
-    const r = await uploadImages(store, `/task-attachments/task/${encodeURIComponent(taskId)}/images`, 'image', '', files, true);
-    return { ok: r.ok, url: '', error: r.error };
-  },
-  // The profile (GET /profile). The photo's file name never changes on the server, so its url
-  // carries the update time: a new photo is a new address for the image cache.
-  loadProfile: async (_args, store): Promise<Result<'loadProfile'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, displayName: '', avatarUrl: '', avatarIcon: '', avatarColor: '' };
-    const r = await callWith(store, '/profile');
-    if (!r.ok) throw new Error(r.error);
-    const b = r.body as { displayName?: string | null; avatarIcon?: string | null; avatarColor?: string | null; avatar?: { url?: string; updatedAt?: number } | null };
-    const url = b.avatar?.url ?? '';
-    return {
-      owner,
-      displayName: b.displayName ?? '',
-      avatarUrl: url === '' ? '' : `${url}?v=${b.avatar?.updatedAt ?? 0}`,
-      avatarIcon: b.avatarIcon ?? '',
-      avatarColor: b.avatarColor ?? '',
-    };
-  },
-  updateName: async ([name], store): Promise<Result<'updateName'>> => {
-    const r = await callWith(store, '/profile', { method: 'PUT', body: JSON.stringify({ displayName: name }) });
-    if (!r.ok) return reply(r);
-    // Sign-in keeps the shown name in the store; the same name shows from here on.
-    store.set('name', name);
-    return { ok: true, error: '' };
-  },
-  // An empty icon or color clears it (the server's "" clears; the initials show again).
-  updateStyle: async ([icon, color], store): Promise<Result<'updateStyle'>> =>
-    reply(await callWith(store, '/profile', { method: 'PUT', body: JSON.stringify({ avatarIcon: icon, avatarColor: color }) })),
-  uploadAvatar: async (_args, store) => {
-    const r = await uploadImages(store, '/profile/avatar', 'avatar', '', '', false);
-    return { ok: r.ok, error: r.error };
-  },
-  removeAvatar: async (_args, store): Promise<Result<'removeAvatar'>> =>
-    reply(await callWith(store, '/profile/avatar', { method: 'DELETE' })),
-  // The server answers a wrong current password with invalid_credentials (shown as the sign-in text by `call`).
-  changePassword: async ([current, next], store): Promise<Result<'changePassword'>> => {
-    const r = await callWith(store, '/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword: current, newPassword: next }) });
-    if (r.ok) return { ok: true, error: '' };
-    if (r.error === friendly('invalid_credentials')) return { ok: false, error: 'Wrong current password.' };
-    if (r.error === friendly('invalid_body')) return { ok: false, error: 'Use at least 8 characters.' };
-    return { ok: false, error: r.error };
-  },
-  // The appearance the person chose: "auto" follows the system, "light" or "dark" pins it.
-  loadPrefs: (_args, store): Result<'loadPrefs'> => ({ appearance: String(store.get('appearance') ?? 'auto'), boards: String(store.get('boards') ?? ''), background: String(store.get('background') ?? 'none'), backgroundDark: String(store.get('background-dark') ?? 'none') }),
-  saveBackground: ([scheme, value], store): Result<'saveBackground'> => {
-    store.set(scheme === 'dark' ? 'background-dark' : 'background', value);
-    return { ok: true, error: '' };
-  },
-  saveAppearance: ([value], store): Result<'saveAppearance'> => {
-    store.set('appearance', value);
-    return { ok: true, error: '' };
-  },
-  // A list's view ("list" or "board") is kept on the server, so every device shows it the same.
-  setListView: async ([id, mode], store) =>
-    reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ viewMode: mode === 'board' ? 'board' : 'list' }) })),
-  // The calendar's cells for the viewed period: a month grid (padded to whole
-  // weeks), a week of seven days, or a single day — each cell with its events.
-  loadCalendarView: async ([today, anchor, mode, offset], store): Promise<Result<'loadCalendarView'>> => {
-    const owner = who(store);
-    if (owner === '' || today === '' || anchor === '') return { owner, periodLabel: '', cells: [] };
-    const day = 60 * 60 * 24 * 1000;
-    const [y, m, d] = anchor.split('-').map(Number);
-    const midnight = Date.parse(`${anchor}T00:00:00`);
-    let start: number;
-    let end: number;
-    let title: string;
-    let inMonthOf: { y: number; m: number } | null = null;
-    if (mode === 'day') {
-      start = midnight + offset * day;
-      end = start + day;
-      title = `${label.long(new Date(start))}, ${new Date(start).getFullYear()}`;
-    } else if (mode === 'week') {
-      const weekday = new Date(midnight).getDay(); // 0 = Sunday
-      start = midnight - weekday * day + offset * 7 * day;
-      end = start + 7 * day;
-      title = `${label.month(new Date(start))} – ${label.month(new Date(end - day))}, ${new Date(end - day).getFullYear()}`;
-    } else {
-      const first = new Date(y, m - 1 + offset, 1);
-      inMonthOf = { y: first.getFullYear(), m: first.getMonth() + 1 };
-      start = first.getTime() - new Date(first).getDay() * day;
-      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0); // the month's last day
-      end = last.getTime() + (6 - new Date(last).getDay()) * day + day;
-      title = label.monthYear(first);
-    }
-    const e = await callWith(store, `/calendars/user/events?startTime=${start}&endTime=${end}`);
-    if (!e.ok) throw new Error(e.error);
-    const events = (e.body as { events?: unknown }).events ?? [];
-    if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
-    const byDay = new Map<string, DayRow[]>();
-    for (const ev of events) {
-      if (ev.endTime <= start || ev.startTime >= end) continue;
-      const key = dayKey(ev.startTime);
-      const rows = byDay.get(key) ?? [];
-      rows.push(eventRowOf(ev));
-      byDay.set(key, rows);
-    }
-    // All-day events first, then by start: the agenda and the week list read in this order.
-    for (const rows of byDay.values()) {
-      rows.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startTime - b.startTime);
-      layoutDay(rows);
-    }
-    type Cell = Result<'loadCalendarView'>['cells'][number];
-    const cells: Cell[] = [];
-    const cursor = new Date(start);
-    const cellCount = Math.round((end - start) / day);
-    for (let i = 0; i < cellCount; i++) {
-      // Local date arithmetic: adding 24h-ms walks into DST and repeats a day.
-      const t = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + i);
-      const key = dayKey(t.getTime());
-      const rows = byDay.get(key) ?? [];
-      const inPeriod = inMonthOf == null ? true : t.getMonth() + 1 === inMonthOf.m && t.getFullYear() === inMonthOf.y;
-      const short = mode === 'week' ? `${label.weekday(t)} ${t.getDate()}` : String(t.getDate());
-      cells.push({ day: key, label: mode === 'day' ? title : short, heading: label.long(t), inPeriod, isToday: key === today, events: rows });
-    }
-    return { owner, periodLabel: title, cells };
-  },
-  // Live changes (documentation/backend/collaboration.md): an authorized request gets a single-use ticket, then
-  // `liveEvents` (asked for that attempt) opens the WebSocket with it. Each message bumps `ticks`.
-  liveTicket: async ([attempt], store) => {
-    const r = await callWith(store, '/live/ticket', { method: 'POST' });
-    if (!r.ok) throw new Error(r.error);
-    const ticket = (r.body as { ticket?: unknown }).ticket;
-    if (typeof ticket !== 'string' || ticket === '') throw new Error('The server returned no live ticket.');
-    await prepareLive({ server: store.server, ticket });
-    return attempt;
-  },
-  // The sidebar's open tasks, the five newest of each list (GET /tasks without listId returns all top-level tasks).
-  loadRecentTasks: async (_args, store): Promise<Result<'loadRecentTasks'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, tasks: [] };
-    const r = await callWith(store, '/tasks');
-    if (!r.ok) throw new Error(r.error);
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    const tasks = body.tasks
-      .filter((t) => !t.isDone)
-      .map((t) => ({ id: t.id, title: t.title, listId: (t as { listId?: string | null }).listId ?? '', updatedAt: (t as { updatedAt?: number }).updatedAt ?? 0 }))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-    const perList = new Map<string, number>();
-    const recent = tasks.filter((t) => {
-      const n = perList.get(t.listId) ?? 0;
-      perList.set(t.listId, n + 1);
-      return n < 5;
-    });
-    return { owner, tasks: recent.map((t) => ({ id: t.id, title: t.title, listId: t.listId })) };
-  },
-  // The sidebar's ten events: upcoming from the start of today (soonest first), then the latest past ones from the last 90 days. Hidden calendars are left out.
-  loadRecentEvents: async ([today, hidden], store): Promise<Result<'loadRecentEvents'>> => {
-    const owner = who(store);
-    if (owner === '' || today === '') return { owner, events: [] };
-    const day = 60 * 60 * 24 * 1000;
-    const start = Date.parse(`${today}T00:00:00`);
-    const e = await callWith(store, `/calendars/user/events?startTime=${start - 90 * day}&endTime=${start + 366 * day}`);
-    if (!e.ok) throw new Error(e.error);
-    const events = (e.body as { events?: unknown }).events ?? [];
-    if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
-    const visible = events.filter((ev) => !hidden.includes(ev.calendarId ?? ''));
-    const upcoming = visible.filter((ev) => ev.startTime >= start).sort((a, b) => a.startTime - b.startTime);
-    const past = visible.filter((ev) => ev.startTime < start).sort((a, b) => b.startTime - a.startTime);
-    return { owner, events: upcoming.concat(past).slice(0, 10).map((ev) => eventRowOf(ev)) };
-  },
-  loadCalendars: async (_args, store): Promise<Result<'loadCalendars'>> => {
-    const owner = who(store);
-    if (owner === '') return { owner, calendars: [] };
-    // ensure-defaults creates the default calendars once (not safe to run concurrently) and returns the list.
-    const r = await callWith(store, '/calendars/ensure-defaults', { method: 'POST' });
-    if (!r.ok) throw new Error(r.error);
-    const list = (r.body as { calendars?: { id: string; name: string; color: string | null; type: string; isActive?: boolean; syncKind?: string | null; syncError?: string | null }[] }).calendars ?? [];
-    return { owner, calendars: list.map((c) => ({ id: c.id, name: c.name, color: c.color ?? '', isActive: c.isActive !== false, type: c.type, syncKind: c.syncKind ?? '', syncError: c.syncError ?? '' })) };
-  },
-  // Subscriptions are read-only copies of a server's calendar: an ICS link (iCloud public calendar, Google's secret iCal address, Outlook) or a CalDAV account.
-  subscribeCalendar: async ([url, name, username, password], store) =>
-    reply(await callWith(store, '/calendars/subscribe', { method: 'POST', body: JSON.stringify({ url, name: name === '' ? undefined : name, username: username === '' ? undefined : username, password: password === '' ? undefined : password }) })),
-  discoverCaldav: async ([url, username, password], store): Promise<Result<'discoverCaldav'>> => {
-    const r = await callWith(store, '/calendars/caldav/discover', { method: 'POST', body: JSON.stringify({ url, username, password }) });
-    if (!r.ok) return { ok: false, error: r.error, found: [] };
-    const list = (r.body as { calendars?: { url: string; name: string; color?: string }[] }).calendars ?? [];
-    return { ok: true, error: '', found: list.map((c) => ({ url: c.url, name: c.name, color: c.color ?? '' })) };
-  },
-  // `picked` is the chosen calendars' urls, one per line (the account's calendars are looked up again, so names and colors are the server's).
-  connectCaldav: async ([url, username, password, picked], store) => {
-    const want = new Set(picked.split('\n').filter((u) => u !== ''));
-    const found = await callWith(store, '/calendars/caldav/discover', { method: 'POST', body: JSON.stringify({ url, username, password }) });
-    if (!found.ok) return reply(found);
-    const list = ((found.body as { calendars?: { url: string; name: string; color?: string }[] }).calendars ?? []).filter((c) => want.has(c.url));
-    if (list.length === 0) return { ok: false, error: 'Choose at least one calendar.' };
-    return reply(await callWith(store, '/calendars/caldav/connect', { method: 'POST', body: JSON.stringify({ url, username, password, calendars: list }) }));
-  },
-  syncCalendar: async ([id], store) =>
-    reply(await callWith(store, `/calendars/${encodeURIComponent(id)}/sync`, { method: 'POST' })),
-  createCalendar: async ([name], store) =>
-    reply(await callWith(store, '/calendars', { method: 'POST', body: JSON.stringify({ name, color: '#007AFF', type: 'internal' }) })),
-  // A full PATCH: the caller sends the calendar's name, color and visibility (hiding is isActive: false).
-  updateCalendar: async ([id, name, color, isActive], store) =>
-    reply(await callWith(store, `/calendars/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name, color, isActive }) })),
-  deleteCalendar: async ([id], store) =>
-    reply(await callWith(store, `/calendars/${encodeURIComponent(id)}`, { method: 'DELETE' })),
-  createEvent: async ([calendarId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees], store) => {
-    const span = eventSpan(allDay, startDay, startTime, endDay, endTime);
-    if ('error' in span) return { ok: false, error: span.error };
-    return reply(await callWith(store, `/calendars/${encodeURIComponent(calendarId)}/events`, {
-      method: 'POST',
-      body: JSON.stringify(eventFields(title, notes, url, location, allDay, span, repeat, alert, attendees)),
-    }));
-  },
-  updateEvent: async ([eventId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees], store) => {
-    const span = eventSpan(allDay, startDay, startTime, endDay, endTime);
-    if ('error' in span) return { ok: false, error: span.error };
-    return reply(await callWith(store, `/calendars/events/${encodeURIComponent(eventId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(eventFields(title, notes, url, location, allDay, span, repeat, alert, attendees)),
-    }));
-  },
-  deleteEvent: async ([eventId], store) =>
-    reply(await callWith(store, `/calendars/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })),
-  // Drag & drop: a fresh read, then one PATCH for the moved row (its new sortOrder and section).
-  // `doneFlag`: "done" when the target is the list's Done section (the task becomes done), "open" when it is another section while a
-  // Done section exists (a task dragged out of Done reopens), "" when the list has no Done section.
-  placeTask: async ([listId, taskId, sectionId, before, doneFlag], store) => {
-    const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
-    if (!r.ok) return { ok: false, error: r.error };
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    const column = body.tasks.filter((t) => (doneFlag === 'done' ? t.isDone : !t.isDone) && (t.sectionId ?? '') === sectionId);
-    const extra: Record<string, unknown> = { sectionId: sectionId === '' ? null : sectionId };
-    if (doneFlag === 'done') extra.isDone = true;
-    else if (doneFlag === 'open') extra.isDone = false;
-    return placeRow(store, '/tasks', column, taskId, before, extra);
-  },
-  // Smart sort: `spec` is "Department|id id;Department|id id" in walking order. Each department becomes a section
-  // (an existing one of that name is reused) and its open tasks move there, in that order.
-  sortTasks: async ([listId, spec], store) => {
-    const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
-    if (!r.ok) return { ok: false, error: r.error };
-    const body = r.body as { tasks?: unknown };
-    if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-    const open = new Set(body.tasks.filter((t) => !t.isDone).map((t) => t.id));
-    const sr = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
-    if (!sr.ok) return { ok: false, error: sr.error };
-    const existing = (sr.body as { sections?: { id: string; name: string; sortOrder?: number | null }[] }).sections ?? [];
-    const sections = new Map(existing.map((x) => [x.name.trim().toLowerCase(), x.id]));
-    const groups = spec.split(';').map((g) => g.split('|')[0].trim().toLowerCase());
-    // The departments follow the sections already there, in walking order (a new section would otherwise come first).
-    const base = Math.max(0, ...existing.filter((x) => !groups.includes(x.name.trim().toLowerCase())).map((x) => x.sortOrder ?? 0));
-    let slot = 0;
-    for (const group of spec.split(';')) {
-      const [name, list = ''] = group.split('|');
-      const ids = list.split(' ').filter((id) => open.has(id));
-      if (name.trim() === '' || ids.length === 0) continue;
-      let sectionId = sections.get(name.trim().toLowerCase());
-      if (sectionId === undefined) {
-        const c = await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name: name.trim() }) });
-        if (!c.ok) return { ok: false, error: c.error };
-        sectionId = (c.body as { section?: { id: string } }).section?.id;
-        if (sectionId === undefined) return { ok: false, error: 'The section could not be made.' };
-        sections.set(name.trim().toLowerCase(), sectionId);
-      }
-      slot += 1;
-      const o = await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ sortOrder: base + slot * STEP }) });
-      if (!o.ok) return { ok: false, error: o.error };
-      for (const [position, id] of ids.entries()) {
-        const p = await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ sectionId, sortOrder: position * STEP }) });
-        if (!p.ok) return { ok: false, error: p.error };
-      }
-    }
-    return { ok: true, error: '' };
-  },
-  placeSection: async ([listId, id, before], store) => {
-    const r = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
-    if (!r.ok) return { ok: false, error: r.error };
-    const raw = (r.body as { sections?: { id: string; sortOrder?: number | null }[] }).sections ?? [];
-    return placeRow(store, '/task-sections', raw, id, before, {});
-  },
+export const loadSessionSource: Sources['loadSession'] = (_args: [], store: Store) => {
+  const token = bearer(store);
+  return { signedIn: token !== '', name: String(store.get('name') ?? ''), email: who(store) };
 };
+export const signInSource: Sources['signIn'] = async ([email, password], store) => {
+  const r = await callWith(store, '/auth/login', { method: 'POST', body: JSON.stringify({ email, password, rememberMe: true }) });
+  if (!r.ok) return reply(r);
+  const b = r.body as { token: string; user: { email: string; displayName: string | null } };
+  store.set('token', b.token);
+  store.set('name', b.user.displayName ?? b.user.email.split('@')[0]);
+  store.set('email', b.user.email);
+  return { ok: true, error: '' };
+};
+export const registerSource: Sources['register'] = async ([email, password, name], store) => {
+  const body: Record<string, string> = { email, password };
+  if (name.trim() !== '') body.name = name.trim();
+  const r = await callWith(store, '/auth/register', { method: 'POST', body: JSON.stringify(body) });
+  if (!r.ok) return reply(r);
+  const b = r.body as { token: string; user: { email: string; displayName: string | null } };
+  store.set('token', b.token);
+  store.set('name', b.user.displayName ?? (name.trim() !== '' ? name.trim() : b.user.email.split('@')[0]));
+  store.set('email', b.user.email);
+  return { ok: true, error: '' };
+};
+// Whether this server takes sign-ups, and its demo login when it has one. An old or unreachable server reads as open, no demo.
+export const loadAuthOptionsSource: Sources['loadAuthOptions'] = async (_args: [], store): Promise<{ registration: boolean; demoEmail: string; demoPassword: string }> => {
+  const r = await callWith(store, '/auth/options');
+  const b = (r.ok ? r.body : {}) as { registration?: boolean; demo?: { email: string; password: string } | null };
+  return { registration: b.registration !== false, demoEmail: b.demo?.email ?? '', demoPassword: b.demo?.password ?? '' };
+};
+// Asks the server the app is pointed at who this token is: its answer, or why there is none.
+export const checkServerSource: Sources['checkServer'] = async (_args: [string, string], store): Promise<Result<'checkServer'>> => {
+  const host = store.server.replace(/^https?:\/\//, '');
+  if (bearer(store) === '') return { host, state: 'auth' };
+  const got = await send(store, 'GET', '/profile', '');
+  return { host, state: got.status === 0 ? 'down' : got.status === 401 ? 'auth' : got.status >= 200 && got.status < 300 ? 'ok' : 'error' };
+};
+export const loadServerSource: Sources['loadServer'] = (_args, store): Result<'loadServer'> => ({ server: store.get('server') === store.fallback ? '' : store.get('server'), fallback: store.fallback, saved: savedOf(store) });
+// Blank returns to the build's server. Signing out is the caller's: a token belongs to one server.
+export const saveServerSource: Sources['saveServer'] = ([url], store): Result<'saveServer'> => {
+  const v = url.trim().replace(/\/+$/, '');
+  if (v !== '' && !/^https?:\/\/[^\s/]+(:\d+)?(\/[^\s]*)?$/.test(v)) return { ok: false, error: 'Use an address like https://notes.example.com.' };
+  // Blank means the build's own server. It is written out rather than left empty, so a stored empty answer can never fall back to an older address.
+  store.set('server', v === '' ? store.fallback : v);
+  // A new address is remembered, so it can be picked again from the list.
+  const saved = savedOf(store);
+  if (v !== '' && v !== store.fallback && !saved.includes(v)) store.set('servers', JSON.stringify([...saved, v]));
+  store.set('token', '');
+  store.set('name', '');
+  store.set('email', '');
+  return { ok: true, error: '' };
+};
+export const signOutSource: Sources['signOut'] = (_args, store) => {
+  store.set('token', '');
+  store.set('name', '');
+  store.set('email', '');
+  return { ok: true, error: '' };
+};
+export const loadNotesSource: Sources['loadNotes'] = async (_args, store): Promise<Result<'loadNotes'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, notes: [], folders: [], tags: [], stale: false };
+  const r = await callWith(store, '/notes?includeDeleted=true');
+  if (!r.ok) {
+    if (r.error === OFFLINE) {
+      const cached = await readCache(owner);
+      if (cached) return { ...cached, stale: true };
+    }
+    throw new Error(r.error);
+  }
+  const body = r.body as { notes?: unknown };
+  if (!Array.isArray(body.notes) || !body.notes.every(isNoteBody)) throw new Error('The server returned an invalid note list.');
+  // Pinned first, then the most recently updated: the order the list relies on.
+  const notes = body.notes
+    .map((n) => ({ id: n.id, title: n.title, body: markdownOf(n.bodyMarkdown, n.body), isPinned: n.isPinned === true, tags: tagsOf(n.tags), folder: n.folder ?? '', updatedAt: n.updatedAt, deletedAt: n.deletedAt ?? 0, version: typeof n.version === 'number' ? n.version : 0 }))
+    .sort((a, b) => (a.isPinned === b.isPinned ? b.updatedAt - a.updatedAt : a.isPinned ? -1 : 1));
+  // Folders made on purpose come along (an older server has none: that is no failure).
+  const made = await callWith(store, '/note-folders');
+  const extra = made.ok && Array.isArray((made.body as { folders?: unknown }).folders) ? ((made.body as { folders: unknown[] }).folders.filter((f) => typeof f === 'string') as string[]) : [];
+  const folders = withAncestors([...new Set([...notes.filter((n) => n.folder !== '' && n.deletedAt === 0).map((n) => n.folder), ...extra])]);
+  const tags = [...new Set(notes.filter((n) => n.deletedAt === 0).flatMap((n) => n.tags))].sort();
+  const answer = { owner, notes, folders, tags };
+  await writeCache(answer);
+  return { ...answer, stale: false };
+};
+// A new note keeps the folder, tags and pin chosen before its first save.
+export const createNoteDraftSource: Sources['createNoteDraft'] = async ([title, body, folder, tags, isPinned], store) => {
+  const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title, bodyMarkdown: body, ...(folder !== '' ? { folder } : {}), ...(tags.length > 0 ? { tags } : {}), ...(String(isPinned) === 'true' ? { isPinned: true } : {}) }) });
+  const id = r.ok ? String((r.body as { note?: { id?: string } }).note?.id ?? '') : '';
+  return { ok: r.ok && id !== '', error: r.ok ? '' : r.error, id, title, body };
+};
+export const updateNoteSource: Sources['updateNote'] = async ([id, title, body, isPinned, tags, folder], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title, bodyMarkdown: body, isPinned, tags, folder: folder === '' ? null : folder }),
+  }));
+// Pin, tags and folder alone, for the note context menu ("" folder = none).
+export const patchNoteSource: Sources['patchNote'] = async ([id, isPinned, tags, folder], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isPinned, tags, folder: folder === '' ? null : folder }) }));
+export const trashNoteSource: Sources['trashNote'] = async ([id], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) }));
+export const restoreNoteSource: Sources['restoreNote'] = async ([id], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: null }) }));
+export const deleteNoteSource: Sources['deleteNote'] = async ([id], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+export const loadNoteLinksSource: Sources['loadNoteLinks'] = async ([noteId], store): Promise<Result<'loadNoteLinks'>> => {
+  const owner = who(store);
+  if (owner === '' || noteId === '') return { owner, links: [] };
+  const r = await callWith(store, `/shareable-links/resource/note/${encodeURIComponent(noteId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const links = (r.body as { links?: { id: string; slug: string }[] }).links ?? [];
+  return { owner, links: links.map((l) => ({ id: l.id, slug: l.slug })) };
+};
+export const createShareLinkSource: Sources['createShareLink'] = async ([noteId], store) => {
+  const r = await callWith(store, '/shareable-links', { method: 'POST', body: JSON.stringify({ resourceType: 'note', resourceId: noteId }) });
+  if (!r.ok) return { ok: false, url: '', error: r.error };
+  return { ok: true, url: String((r.body as { url?: unknown }).url ?? ''), error: '' };
+};
+export const revokeLinkSource: Sources['revokeLink'] = async ([linkId], store) =>
+  reply(await callWith(store, `/shareable-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' }));
+export const loadNoteSharesSource: Sources['loadNoteShares'] = async ([noteId], store): Promise<Result<'loadNoteShares'>> => {
+  const owner = who(store);
+  if (owner === '' || noteId === '') return { owner, shares: [] };
+  const r = await callWith(store, `/note-shares/note/${encodeURIComponent(noteId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const shares = (r.body as { shares?: { id: string; sharedWithUserEmail?: string | null; permission?: string }[] }).shares ?? [];
+  return { owner, shares: shares.map((s) => ({ id: s.id, email: s.sharedWithUserEmail ?? '', permission: s.permission ?? 'view' })) };
+};
+export const shareNoteSource: Sources['shareNote'] = async ([noteId, email, permission], store) =>
+  reply(await callWith(store, '/note-shares', { method: 'POST', body: JSON.stringify({ noteId, sharedWithUserEmail: email, permission }) }));
+export const unshareNoteSource: Sources['unshareNote'] = async ([shareId], store) =>
+  reply(await callWith(store, `/note-shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' }));
+export const loadSharedSource: Sources['loadShared'] = async (_args, store): Promise<Result<'loadShared'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, notes: [] };
+  const r = await callWith(store, '/note-shares/shared-with-me');
+  if (!r.ok) throw new Error(r.error);
+  const notes = (r.body as { notes?: Record<string, unknown>[] }).notes ?? [];
+  return {
+    owner,
+    notes: notes.map((n) => ({
+      id: String(n.id ?? ''),
+      title: String(n.title ?? ''),
+      body: markdownOf(n.bodyMarkdown, n.body),
+      sharedBy: String(n.sharedByDisplayName || n.sharedByEmail || ''),
+    })),
+  };
+};
+export const loadPublicNoteSource: Sources['loadPublicNote'] = async ([slug], store): Promise<Result<'loadPublicNote'>> => {
+  if (slug === '') return { found: false, title: '', body: '' };
+  const r = await callWith(store, `/public/notes/${encodeURIComponent(slug)}`);
+  if (!r.ok) return { found: false, title: '', body: '' }; // gone or expired
+  const b = r.body as { title?: unknown; content?: unknown; bodyMarkdown?: unknown };
+  return { found: true, title: String(b.title ?? ''), body: markdownOf(b.bodyMarkdown, b.content) };
+};
+// One upload after another; the answers come back as lines of "url<TAB>file name".
+export const uploadNoteImagesSource: Sources['uploadNoteImages'] = async ([noteId, files], store) => {
+  const r = await uploadImages(store, '/uploads/images', 'image', noteId, files, true);
+  return { ok: r.ok, url: r.urls.map((u) => `${u.url}\t${u.name.replace(/[\[\]()]/g, ' ').trim()}`).join('\n'), error: r.error };
+};
+export const importNotesSource: Sources['importNotes'] = async ([files], store) => {
+  const found = JSON.parse(await findNotes({ files })) as { files: { id: string; name: string; folder: string[] }[]; skipped: number };
+  let imported = 0;
+  let skipped = found.skipped;
+  let error = '';
+  for (const file of found.files) {
+    let text = '';
+    try {
+      text = await readText({ file: file.id });
+    } catch {
+      skipped++;
+      continue;
+    }
+    const n = noteFromText(file.name, text);
+    const folder = folderOf(file.folder);
+    const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title: n.title, bodyMarkdown: n.body, ...(folder !== '' ? { folder } : {}) }) });
+    if (r.ok) imported++;
+    else {
+      skipped++;
+      error = r.error;
+    }
+  }
+  return { ok: imported > 0, imported, skipped, error: imported === 0 && error === '' ? 'No Markdown or text files found.' : error };
+};
+// The native module downloads the file and asks where to keep it. Not ok without an error: the person cancelled.
+export const exportNotesSource: Sources['exportNotes'] = async ([kind, id, folder, name, vaults], store) => {
+  const safe = (name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'Notient notes').slice(0, 100);
+  const query = [kind === 'folder' && folder !== '' ? `folder=${encodeURIComponent(folder)}` : '', vaults ? 'includeVaults=1' : ''].filter((q) => q !== '').join('&');
+  const path = kind === 'note' ? `/notes/${encodeURIComponent(id)}/export` : `/notes/export${query === '' ? '' : `?${query}`}`;
+  const r = await saveExport({ server: store.server, path, name: `${safe}.${kind === 'note' ? 'md' : 'zip'}` });
+  const error = r.saved || r.status === 200 ? '' : r.status === 0 ? OFFLINE : r.status === -1 ? 'The file could not be saved there.' : r.status === 401 ? 'Sign in again.' : `The server answered ${r.status}.`;
+  return { ok: r.saved, error, count: r.count, skipped: r.skipped };
+};
+// `supported` is false on a server without Forgejo boards: the menu leaves them out.
+export const loadForgejoSource: Sources['loadForgejo'] = async (_args, store): Promise<Result<'loadForgejo'>> => {
+  const owner = who(store);
+  const r = owner === '' ? null : await callWith(store, '/forgejo/integrations');
+  if (!r?.ok) return { owner, supported: false, providers: [], accounts: [] };
+  const b = r.body as { providers?: Result<'loadForgejo'>['providers']; accounts?: { id: string; provider?: string; baseUrl: string; login: string; avatarUrl?: string; boards?: number }[] };
+  return { owner, supported: true, providers: (b.providers ?? []).map((p) => ({ ...p, home: p.home ?? '' })), accounts: (b.accounts ?? []).map((a) => ({ id: a.id, provider: a.provider ?? 'forgejo', baseUrl: a.baseUrl, login: a.login, photo: a.avatarUrl ?? '', boards: a.boards ?? 0 })) };
+};
+export const loadForgejoLinkSource: Sources['loadForgejoLink'] = async ([listId], store): Promise<Result<'loadForgejoLink'>> => {
+  const none = { listId, linked: false, provider: 'forgejo', live: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '' };
+  if (listId === '') return none;
+  const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`);
+  const link = r.ok ? (r.body as { link: null | { provider?: string; live?: boolean; baseUrl: string; owner: string; repo: string; url: string; syncedAt: number | null; error: string | null; canEdit: boolean; isOwner: boolean; webhook?: { url: string; secret: string } } }).link : null;
+  if (!link) return none;
+  return { listId, linked: true, provider: link.provider ?? 'forgejo', live: link.live === true, baseUrl: link.baseUrl, name: `${link.owner}/${link.repo}`, url: link.url, synced: link.syncedAt ?? 0, error: link.error ?? '', canEdit: link.canEdit, isOwner: link.isOwner, hookUrl: link.webhook?.url ?? '', hookSecret: link.webhook?.secret ?? '' };
+};
+export const loadForgejoReposSource: Sources['loadForgejoRepos'] = async ([accountId], store): Promise<Result<'loadForgejoRepos'>> => {
+  if (accountId === '') return { accountId, repos: [], open: 0, error: '' };
+  const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos`);
+  if (!r.ok) return { accountId, repos: [], open: 0, error: r.error };
+  const rows = (r.body as { repos?: { fullName: string; canWrite: boolean; openIssues: number }[] }).repos ?? [];
+  return { accountId, open: rows.reduce((n, x) => n + (x.canWrite ? x.openIssues : 0), 0), repos: rows.filter((x) => x.canWrite).map((x) => ({ name: x.fullName, open: x.openIssues })).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())), error: '' };
+};
+// Several accounts at once (ids, one a line). One resource, not one per account: with `for ... in` resources in the app,
+// Exact's web build never starts the module's streams (the live channel, dropped files, dragged cards).
+export const loadAccountReposSource: Sources['loadAccountRepos'] = async ([ids], store): Promise<Result<'loadAccountRepos'>> => ({
+  rows: await Promise.all(ids.split('\n').filter((id) => id !== '').map((id) => loadForgejoReposSource([id], store))),
+});
+export const loadForgejoRepoSource: Sources['loadForgejoRepo'] = async ([accountId, name], store): Promise<Result<'loadForgejoRepo'>> => {
+  if (accountId === '' || name === '') return { name, labels: [], people: [], error: '' };
+  const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos/${repoPath(name)}`);
+  if (!r.ok) return { name, labels: [], people: [], error: r.error };
+  const b = r.body as { labels?: { id: number; name: string; color: string; column: boolean }[]; people?: unknown };
+  return { name, labels: (b.labels ?? []).map((l) => ({ id: String(l.id), name: l.name, color: l.color, column: l.column })), people: repoPeople(b.people), error: '' };
+};
+export const loadForgejoPeopleSource: Sources['loadForgejoPeople'] = async ([listId], store): Promise<Result<'loadForgejoPeople'>> => {
+  if (listId === '') return { listId, people: [], error: '' };
+  const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`);
+  return r.ok ? { listId, people: repoPeople((r.body as { people?: unknown }).people), error: '' } : { listId, people: [], error: r.error };
+};
+export const connectForgejoSource: Sources['connectForgejo'] = async ([provider, address, token], store) => reply(await callWith(store, '/forgejo/accounts', { method: 'POST', body: JSON.stringify({ provider, baseUrl: address.trim(), token: token.trim() }) }));
+export const disconnectForgejoSource: Sources['disconnectForgejo'] = async ([accountId], store) => reply(await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' }));
+export const linkForgejoSource: Sources['linkForgejo'] = async ([listId, accountId, name, labelIds, people, bots], store) => {
+  const [owner = '', repo = ''] = name.split('/');
+  const r = await callWith(store, '/forgejo/links', { method: 'POST', body: JSON.stringify({ ...(listId === '' ? {} : { listId }), accountId, owner, repo, labelIds: labelIds.map(Number), people: chosenPeople(people, bots) }) });
+  return r.ok ? { ok: true, error: '', id: (r.body as { link: { listId: string } }).link.listId } : { ok: false, error: r.error, id: '' };
+};
+export const saveForgejoPeopleSource: Sources['saveForgejoPeople'] = async ([listId, people, bots], store) =>
+  reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`, { method: 'PUT', body: JSON.stringify({ people: chosenPeople(people, bots) }) }));
+export const watchForgejoSource: Sources['watchForgejo'] = async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/webhook`, { method: 'POST' }));
+export const syncForgejoSource: Sources['syncForgejo'] = async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/sync`, { method: 'POST' }));
+export const unlinkForgejoSource: Sources['unlinkForgejo'] = async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`, { method: 'DELETE' }));
+export const loadListsSource: Sources['loadLists'] = async (_args, store): Promise<Result<'loadLists'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, lists: [] };
+  const r = await callWith(store, '/task-lists');
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { lists?: unknown };
+  if (!Array.isArray(body.lists) || !body.lists.every(isListBody)) throw new Error('The server returned an invalid list.');
+  return { owner, lists: body.lists.map((l) => ({ id: l.id, name: l.name, folderId: (l as { folderId?: string | null }).folderId ?? '', icon: l.icon ?? '', color: l.color ?? '', uncategorizedName: (l as { uncategorizedName?: string | null }).uncategorizedName ?? '', grocery: (l as { groceryMode?: boolean }).groceryMode === true, viewMode: (l as { viewMode?: string | null }).viewMode ?? '' })) };
+};
+// New list: the name, its folder ("" or "-" for none), icon and color.
+export const highlightCodeSource: Sources['highlightCode'] = async ([body]): Promise<Result<'highlightCode'>> => ({ blocks: highlightBlocks(body) });
+export const createListSource: Sources['createList'] = async ([name, folderId, icon, color, grocery], store) => {
+  const body: Record<string, unknown> = { name, groceryMode: String(grocery) === 'true' };
+  if (folderId !== '' && folderId !== '-') body.folderId = folderId;
+  if (icon !== '') body.icon = icon;
+  if (color !== '') body.color = color;
+  return reply(await callWith(store, '/task-lists', { method: 'POST', body: JSON.stringify(body) }));
+};
+// Templates: the built-ins, then the person's own (GET /templates). `json` is a list template's payload as text.
+export const loadTemplatesSource: Sources['loadTemplates'] = async (_args, store): Promise<Result<'loadTemplates'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, notes: [], lists: [] };
+  const notes: Result<'loadTemplates'>['notes'] = builtinNotes().map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, builtin: true, title: t.title, body: t.body, json: '' }));
+  const lists: Result<'loadTemplates'>['lists'] = builtinLists().map((t) => ({ id: t.id, name: t.name, blurb: t.blurb, builtin: true, title: '', body: '', json: JSON.stringify(t.tpl) }));
+  const r = await callWith(store, '/templates');
+  if (r.ok) {
+    const saved = (r.body as { templates?: { id: string; kind: string; name: string; payload: Record<string, unknown> }[] }).templates ?? [];
+    for (const t of saved) {
+      if (t.kind === 'note') notes.push({ id: t.id, name: t.name, blurb: 'Your template', builtin: false, title: String(t.payload.title ?? ''), body: String(t.payload.body ?? ''), json: '' });
+      else if (t.kind === 'list') lists.push({ id: t.id, name: t.name, blurb: listSummary(t.payload as unknown as ListTpl), builtin: false, title: '', body: '', json: JSON.stringify(t.payload) });
+    }
+  }
+  return { owner, notes, lists };
+};
+// Search across the person's own notes, tasks and events (the server decides what matches).
+export const searchAllSource: Sources['searchAll'] = async ([q], store): Promise<Result<'searchAll'>> => {
+  const query = String(q).trim();
+  if (who(store) === '' || query === '') return { q: query, notes: [], tasks: [], events: [], folders: [], lists: [] };
+  const r = await callWith(store, `/search?q=${encodeURIComponent(query)}&limit=8`);
+  if (!r.ok) return { q: query, notes: [], tasks: [], events: [], folders: [], lists: [] };
+  const b = r.body as { notes?: { id: string; title: string; folder?: string; snippet?: string; vault?: boolean }[]; tasks?: { id: string; title: string; listId: string; listName: string; isDone?: boolean }[]; events?: { id: string; title: string; startTime: number; allDay?: boolean; location?: string | null }[]; folders?: string[]; lists?: { id: string; name: string }[] };
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const when = (ms: number, allDay: boolean) => {
+    const d = new Date(ms);
+    const day = `${months.at(d.getMonth())} ${d.getDate()}, ${d.getFullYear()}`;
+    return allDay ? day : `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  return {
+    q: query,
+    notes: (b.notes ?? []).map((n) => ({ id: n.id, title: n.title, sub: n.snippet && n.snippet !== '' ? n.snippet : n.vault ? 'Vault note' : (n.folder ?? '') })),
+    tasks: (b.tasks ?? []).map((t) => ({ id: t.id, title: t.title, listId: t.listId, sub: t.listName, done: t.isDone === true })),
+    folders: (b.folders ?? []).map((f) => ({ id: f, title: f.split('/').at(-1) ?? f, sub: f.includes('/') ? f : '' })),
+    lists: (b.lists ?? []).map((l) => ({ id: l.id, title: l.name, sub: '' })),
+    events: (b.events ?? []).map((e) => ({ id: e.id, title: e.title, sub: `${when(e.startTime, e.allDay === true)}${e.location ? ` · ${e.location}` : ''}` })),
+  };
+};
+// A folder made on purpose, before any note is filed in it; the parent path is optional.
+export const makeNoteFolderSource: Sources['makeNoteFolder'] = async ([name, parent], store) =>
+  reply(await callWith(store, '/note-folders', { method: 'POST', body: JSON.stringify({ name, parent }) }));
+// An empty folder (and its empty subfolders) goes; the server refuses while a note is still in it.
+export const deleteNoteFolderSource: Sources['deleteNoteFolder'] = async ([path], store) => reply(await callWith(store, `/note-folders?path=${encodeURIComponent(path)}`, { method: 'DELETE' }));
+export const saveNoteTemplateSource: Sources['saveNoteTemplate'] = async ([name, title, body], store) =>
+  reply(await callWith(store, '/templates', { method: 'POST', body: JSON.stringify({ kind: 'note', name, payload: { title, body } }) }));
+// A list becomes a template: its sections in order and its open tasks (with their open subtasks), without dates or people.
+export const saveListTemplateSource: Sources['saveListTemplate'] = async ([listId, name], store) => {
+  const r = await boardOf(store, listId);
+  if (!r.ok) return { ok: false, error: r.error };
+  const b = r.body as { sections?: { id: string; name: string; icon?: string | null; color?: string | null; sortOrder?: number | null }[]; tasks?: { id: string; title: string; sectionId?: string | null; priority?: number | null; flagged?: boolean; tags?: unknown; isDone?: boolean; sortOrder?: number | null; parentId?: string | null }[]; subtasks?: { title: string; parentId?: string | null; isDone?: boolean }[] };
+  const sections = [...(b.sections ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0));
+  const tasks = (b.tasks ?? []).filter((t) => !t.isDone && !t.parentId).sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0));
+  const subs = (b.subtasks ?? []).filter((t) => !t.isDone);
+  const payload = {
+    sections: sections.map((x) => ({ name: x.name, icon: x.icon ?? '', color: x.color ?? '' })),
+    tasks: tasks.map((t) => ({
+      title: t.title,
+      section: sections.findIndex((x) => x.id === t.sectionId),
+      priority: Math.min(3, Math.max(0, t.priority ?? 0)),
+      flagged: t.flagged === true,
+      tags: tagsOf(t.tags),
+      subtasks: subs.filter((x) => x.parentId === t.id).map((x) => x.title),
+    })),
+  };
+  return reply(await callWith(store, '/templates', { method: 'POST', body: JSON.stringify({ kind: 'list', name, payload }) }));
+};
+export const deleteTemplateSource: Sources['deleteTemplate'] = async ([id], store) => reply(await callWith(store, `/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+// A new list from a list template: the list, its sections, then its tasks and subtasks, one after another.
+export const makeListFromTemplateSource: Sources['makeListFromTemplate'] = async ([name, json], store) => {
+  let tpl: ListTpl;
+  try {
+    tpl = JSON.parse(json) as ListTpl;
+  } catch {
+    return { ok: false, error: 'That template could not be read.', id: '' };
+  }
+  const made = await callWith(store, '/task-lists', { method: 'POST', body: JSON.stringify({ name, groceryMode: false, ...(tpl.icon ? { icon: tpl.icon } : {}), ...(tpl.color ? { color: tpl.color } : {}), ...(tpl.viewMode ? { viewMode: tpl.viewMode } : {}) }) });
+  const listId = made.ok ? String((made.body as { list?: { id?: string } }).list?.id ?? '') : '';
+  if (listId === '') return { ok: false, error: made.ok ? 'The list was not created.' : made.error, id: '' };
+  const sectionIds: string[] = [];
+  for (const [i, sec] of tpl.sections.entries()) {
+    const r = await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name: sec.name, sortOrder: (i + 1) * STEP, ...(sec.icon ? { icon: sec.icon } : {}), ...(sec.color ? { color: sec.color } : {}) }) });
+    sectionIds.push(r.ok ? String((r.body as { section?: { id?: string } }).section?.id ?? '') : '');
+  }
+  for (const t of tpl.tasks) {
+    const sectionId = t.section >= 0 ? sectionIds.at(t.section) ?? '' : '';
+    const r = await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, title: t.title, ...(sectionId !== '' ? { sectionId } : {}), ...(t.priority ? { priority: t.priority } : {}), ...(t.flagged ? { flagged: true } : {}), ...(t.tags && t.tags.length > 0 ? { tags: t.tags } : {}) }) });
+    const taskId = r.ok ? String((r.body as { task?: { id?: string } }).task?.id ?? '') : '';
+    if (taskId !== '') for (const sub of t.subtasks ?? []) await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, parentId: taskId, title: sub }) });
+  }
+  return { ok: true, error: '', id: listId };
+};
+// The name of a list's Uncategorized section ("" restores the default).
+export const renameUncategorizedSource: Sources['renameUncategorized'] = async ([id, name], store) =>
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ uncategorizedName: name }) }));
+export const loadTasksSource: Sources['loadTasks'] = async ([listId], store): Promise<Result<'loadTasks'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, listId, tasks: [] };
+  const r = await boardOf(store, listId);
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  // Not done first, in the server's order: the order the list relies on.
+  const tasks = body.tasks
+    .map((t) => taskRecord(t))
+    .sort((a, b) => (a.isDone === b.isDone ? 0 : a.isDone ? 1 : -1));
+  return { owner, listId, tasks };
+};
+export const createTaskSource: Sources['createTask'] = async ([listId, sectionId, title], store) => {
+  const body: Record<string, unknown> = { listId, title };
+  if (sectionId !== '') body.sectionId = sectionId;
+  return reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify(body) }));
+};
+export const createTaskFullSource: Sources['createTaskFull'] = async ([listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags], store) => {
+  const due = dueBody(dueDay, dueTime, reminder, recurrence);
+  if ('error' in due) return { ok: false, error: due.error };
+  return reply(await callWith(store, '/tasks', {
+    method: 'POST',
+    body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId, title, notes, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags }),
+  }));
+};
+export const updateTaskSource: Sources['updateTask'] = async ([id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId], store) => {
+  const due = dueBody(dueDay, dueTime, reminder, recurrence);
+  if ('error' in due) return { ok: false, error: due.error };
+  // A task's notes are its own thread (loadTaskNotes), not part of this save.
+  return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags, listId, sectionId: sectionId === '' ? null : sectionId }),
+  }));
+};
+// Finishing a task in a list with a Done section moves it there (`doneSection` "" leaves it where it is); unchecking a task
+// that sits in Done (`doneSection` "-") puts it back in Uncategorized.
+export const setTaskDoneInSource: Sources['setTaskDoneIn'] = async ([id, done, doneSection], store) => {
+  const body: Record<string, unknown> = { isDone: String(done) === 'true' };
+  if (doneSection === '-') body.sectionId = null;
+  else if (doneSection !== '') body.sectionId = doneSection;
+  return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
+};
+export const setTaskDoneSource: Sources['setTaskDone'] = async ([id, done], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isDone: done }) }));
+// Flag and priority alone (0 clears the priority), for the task context menu.
+export const patchTaskSource: Sources['patchTask'] = async ([id, flagged, priority], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ flagged, priority: priority === 0 ? null : priority }) }));
+export const moveTaskSource: Sources['moveTask'] = async ([id, listId, sectionId], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId }) }));
+export const deleteTaskSource: Sources['deleteTask'] = async ([id], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) }));
+export const reorderTasksSource: Sources['reorderTasks'] = async ([listId, dragged, before], store): Promise<Result<'reorderTasks'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, listId, order: [] };
+  const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  const draggedRow = body.tasks.find((t) => t.id === dragged);
+  if (!draggedRow) return { owner, listId, order: body.tasks.map((t) => t.id) };
+  const group = body.tasks
+    .filter((t) => t.isDone === draggedRow.isDone && (t.sectionId ?? '') === (draggedRow.sectionId ?? ''))
+    .sort((a, b) => ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)))
+    .map((t) => t.id);
+  const from = group.indexOf(dragged);
+  if (from >= 0) group.splice(from, 1);
+  const at = before === '' || !group.includes(before) ? group.length : group.indexOf(before);
+  group.splice(at < 0 ? group.length : at, 0, dragged);
+  let moved = 0;
+  for (let i = 0; i < group.length; i++) {
+    const row = body.tasks.find((t) => t.id === (group.at(i) as string));
+    const wanted = i * 100;
+    if (row && (row.sortOrder ?? 0) !== wanted) {
+      await callWith(store, `/tasks/${encodeURIComponent((group.at(i) as string))}`, { method: 'PATCH', body: JSON.stringify({ sortOrder: wanted }) });
+      moved++;
+    }
+  }
+  return { owner, listId, order: group };
+};
+export const loadSubtasksSource: Sources['loadSubtasks'] = async ([parentId], store): Promise<Result<'loadSubtasks'>> => {
+  const owner = who(store);
+  if (owner === '' || parentId === '') return { owner, parentId, tasks: [] };
+  const r = await callWith(store, `/tasks?parentId=${encodeURIComponent(parentId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  return { owner, parentId, tasks: body.tasks.map((t) => taskRecord(t)) };
+};
+// The board shows every card's subtasks at once: the list call returns only top-level tasks,
+// so each parent with subtasks is fetched in parallel; each Task carries its `parentId`.
+// The people on a list (its owner and who it is shared with), for the assignee picker and the row avatars.
+export const loadMembersSource: Sources['loadMembers'] = async ([listId], store): Promise<Result<'loadMembers'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, listId, members: [] };
+  const r = await boardOf(store, listId);
+  if (!r.ok) return { owner, listId, members: [] };
+  const rows = (r.body as { members?: Record<string, unknown>[] }).members ?? [];
+  return { owner, listId, members: rows.map((m) => ({ id: String(m.id ?? ''), role: String(m.role ?? ''), name: String(m.displayName || m.email || ''), email: String(m.email ?? ''), icon: String(m.avatarIcon ?? ''), color: String(m.avatarColor ?? ''), photo: m.avatarUrl ? `${m.avatarUrl}?v=${m.avatarUpdatedAt ?? 0}` : '' })) };
+};
+export const assignTaskSource: Sources['assignTask'] = async ([id, assigneeId], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ assigneeId: assigneeId === '' ? null : assigneeId }) }));
+export const loadNotificationsSource: Sources['loadNotifications'] = async (_args, store): Promise<Result<'loadNotifications'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, items: [] };
+  const r = await callWith(store, '/notifications');
+  if (!r.ok) return { owner, items: [] };
+  const rows = (r.body as { notifications?: Record<string, unknown>[] }).notifications ?? [];
+  return {
+    owner,
+    items: rows.map((n) => ({
+      id: String(n.id ?? ''),
+      type: String(n.type ?? ''),
+      title: String(n.title ?? ''),
+      message: String(n.message ?? ''),
+      isRead: n.isRead === true,
+      createdAt: typeof n.createdAt === 'number' ? n.createdAt : 0,
+      resourceId: String(n.resourceId ?? ''),
+      resourceType: String(n.resourceType ?? ''),
+      listId: String(n.listId ?? ''),
+    })),
+  };
+};
+export const markNotificationsReadSource: Sources['markNotificationsRead'] = async (_args, store) =>
+  reply(await callWith(store, '/notifications/read-all', { method: 'PATCH' }));
+export const loadBoardSubtasksSource: Sources['loadBoardSubtasks'] = async ([listId], store): Promise<Result<'loadBoardSubtasks'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, listId, tasks: [] };
+  const r = await boardOf(store, listId);
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { subtasks?: unknown };
+  const rows = body.subtasks ?? [];
+  if (!Array.isArray(rows) || !rows.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  return { owner, listId, tasks: rows.map((t) => taskRecord(t)) };
+};
+export const createSubtaskSource: Sources['createSubtask'] = async ([listId, parentId, title], store) =>
+  reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, parentId, title }) }));
+type TaskRow = Result<'loadTasks'>['tasks'][number];
+export const loadSectionsSource: Sources['loadSections'] = async ([listId], store): Promise<Result<'loadSections'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, listId, sections: [] };
+  const r = await boardOf(store, listId);
+  if (!r.ok) throw new Error(r.error);
+  const rawSections = [...((r.body as { sections?: { id: string; name: string; icon?: string | null; color?: string | null; sortOrder?: number | null }[] }).sections ?? [])];
+  const rawTasks = (r.body as { tasks?: unknown }).tasks ?? [];
+  if (!Array.isArray(rawTasks) || !rawTasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  // Each section carries its own tasks, so the view never filters per row.
+  const bySection = new Map<string, TaskRow[]>();
+  for (const raw of rawTasks) {
+    const bucket = bySection.get(raw.sectionId ?? '') ?? [];
+    bucket.push(taskRecord(raw));
+    bySection.set(raw.sectionId ?? '', bucket);
+  }
+  const ordered = (rows: TaskRow[]): TaskRow[] => rows.sort((a, b) => (a.isDone === b.isDone ? 0 : a.isDone ? 1 : -1));
+  const sections = rawSections
+    .sort((a, b) => ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)))
+    .map((s) => ({ id: s.id, name: s.name, icon: s.icon ?? '', color: s.color ?? '', tasks: ordered(bySection.get(s.id) ?? []) }));
+  return { owner, listId, sections };
+};
+// A new section goes after the list's others: the server lists equal sortOrders newest first, so it is given the next position.
+export const createSectionSource: Sources['createSection'] = async ([listId, name, icon, color], store) => {
+  const existing = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
+  const rows = existing.ok ? ((existing.body as { sections?: { sortOrder?: number | null }[] }).sections ?? []) : [];
+  const sortOrder = Math.max(0, ...rows.map((x) => x.sortOrder ?? 0)) + STEP;
+  return reply(await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name, sortOrder, ...(icon !== '' ? { icon } : {}), ...(color !== '' ? { color } : {}) }) }));
+};
+// Section rename: PATCH /task-sections/:id { name } (the server accepts name on update).
+export const renameSectionSource: Sources['renameSection'] = async ([, sectionId, name], store) =>
+  reply(await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ name }) }));
+// Section style: PATCH /task-sections/:id { icon, color }; "" clears either.
+export const updateSectionSource: Sources['updateSection'] = async ([, sectionId, icon, color], store) =>
+  reply(await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ icon, color }) }));
+// Lucide icons: GET /lucide/:name (paths, 24x24 stroke icons). Answers are cached per name; a
+// failure (unknown name, offline) is an icon with no paths, and is not cached.
+// (names, one a line; one resource for the reason at loadAccountRepos)
+export const lucideIconsSource: Sources['lucideIcons'] = async ([names], store): Promise<Result<'lucideIcons'>> => ({
+  icons: await Promise.all(
+    names.split('\n').filter((name) => name !== '').map(async (name) => {
+      const r = await callWith(store, `/lucide/${encodeURIComponent(name)}`);
+      const paths = r.ok ? (r.body as { paths?: unknown }).paths : [];
+      return { name, paths: Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [] };
+    }),
+  ),
+});
+// Icon search: GET /lucide-search?q= (names). An empty query asks nothing.
+export const lucideSearchSource: Sources['lucideSearch'] = async ([q], store): Promise<Result<'lucideSearch'>> => {
+  if (q.trim() === '') return { names: [] };
+  const r = await callWith(store, `/lucide-search?q=${encodeURIComponent(q.trim())}`);
+  if (!r.ok) return { names: [] };
+  const names = (r.body as { names?: unknown }).names;
+  return { names: Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [] };
+};
+export const loadTaskFoldersSource: Sources['loadTaskFolders'] = async (_args, store): Promise<Result<'loadTaskFolders'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, folders: [] };
+  const r = await callWith(store, '/tasklist-folders');
+  if (!r.ok) throw new Error(r.error);
+  const folders = (r.body as { folders?: { id: string; name: string }[] }).folders ?? [];
+  return { owner, folders: folders.map((f) => ({ id: f.id, name: f.name })) };
+};
+export const createFolderSource: Sources['createFolder'] = async ([name], store) =>
+  reply(await callWith(store, '/tasklist-folders', { method: 'POST', body: JSON.stringify({ name }) }));
+export const updateListSource: Sources['updateList'] = async ([id, name, folderId, icon, color, grocery], store) => {
+  const body: Record<string, unknown> = { name, icon, color, groceryMode: String(grocery) === 'true' };
+  if (folderId === '-') body.folderId = null;
+  else if (folderId !== '') body.folderId = folderId;
+  return reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
+};
+export const deleteListSource: Sources['deleteList'] = async ([id], store) =>
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ deletedAt: 1 }) }));
+export const loadListSharesSource: Sources['loadListShares'] = async ([listId], store): Promise<Result<'loadListShares'>> => {
+  const owner = who(store);
+  if (owner === '' || listId === '') return { owner, shares: [] };
+  const r = await callWith(store, `/task-list-shares/list/${encodeURIComponent(listId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const shares = (r.body as { shares?: { id: string; sharedWithUserEmail?: string | null; permission?: string }[] }).shares ?? [];
+  return { owner, shares: shares.map((s) => ({ id: s.id, email: s.sharedWithUserEmail ?? '', permission: s.permission ?? 'view' })) };
+};
+export const shareListWithSource: Sources['shareListWith'] = async ([listId, email, permission], store) =>
+  reply(await callWith(store, '/task-list-shares', { method: 'POST', body: JSON.stringify({ listId, sharedWithUserEmail: email, permission }) }));
+export const unshareListSource: Sources['unshareList'] = async ([shareId], store) =>
+  reply(await callWith(store, `/task-list-shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' }));
+export const loadSharedListsSource: Sources['loadSharedLists'] = async (_args, store): Promise<Result<'loadSharedLists'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, lists: [] };
+  const r = await callWith(store, '/task-list-shares/shared-with-me');
+  if (!r.ok) throw new Error(r.error);
+  const lists = (r.body as { lists?: Record<string, unknown>[] }).lists ?? [];
+  return { owner, lists: lists.map((l) => ({ id: String(l.id ?? ''), name: String(l.name ?? ''), sharedBy: String(l.sharedByDisplayName || l.sharedByEmail || ''), permission: String(l.permission ?? 'view'), icon: String(l.icon ?? ''), color: String(l.color ?? ''), uncategorizedName: String(l.uncategorized_name ?? ''), grocery: l.grocery_mode === 1, viewMode: String(l.view_mode ?? '') })) };
+};
+// The list a task is in ("" when it is not found), for a task opened by its address with no list open.
+export const loadTaskHomeSource: Sources['loadTaskHome'] = async ([taskId], store): Promise<string> => {
+  if (who(store) === '' || taskId === '') return '';
+  const r = await callWith(store, '/tasks');
+  if (!r.ok) throw new Error(r.error);
+  const rows = (r.body as { tasks?: { id?: string; listId?: string }[] }).tasks ?? [];
+  return rows.find((t) => t.id === taskId)?.listId ?? '';
+};
+// A task's notes: one entry per note, with who wrote it and when.
+export const loadTaskNotesSource: Sources['loadTaskNotes'] = async ([taskId], store): Promise<Result<'loadTaskNotes'>> => {
+  const owner = who(store);
+  if (owner === '' || taskId === '') return { owner, taskId, notes: [] };
+  const r = await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`);
+  if (!r.ok) throw new Error(r.error);
+  const rows = (r.body as { notes?: { id: string; body: string; createdAt: number; userId: string; author?: { name?: string; email?: string; avatarIcon?: string | null; avatarColor?: string | null; avatarUrl?: string | null; avatarUpdatedAt?: number | null } }[] }).notes ?? [];
+  return { owner, taskId, notes: rows.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, userId: n.userId, name: n.author?.name || n.author?.email || '', email: n.author?.email ?? '', icon: n.author?.avatarIcon ?? '', color: n.author?.avatarColor ?? '', photo: n.author?.avatarUrl ? `${n.author.avatarUrl}?v=${n.author.avatarUpdatedAt ?? 0}` : '' })) };
+};
+export const addTaskNoteSource: Sources['addTaskNote'] = async ([taskId, body], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`, { method: 'POST', body: JSON.stringify({ body }) }));
+export const removeTaskNoteSource: Sources['removeTaskNote'] = async ([taskId, noteId], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' }));
+export const loadAttachmentsSource: Sources['loadAttachments'] = async ([taskId], store): Promise<Result<'loadAttachments'>> => {
+  const owner = who(store);
+  if (owner === '' || taskId === '') return { owner, taskId, items: [] };
+  const r = await callWith(store, `/task-attachments/task/${encodeURIComponent(taskId)}`);
+  if (!r.ok) throw new Error(r.error);
+  const items = (r.body as { attachments?: { id: string; url?: string | null }[] }).attachments ?? [];
+  return { owner, taskId, items: items.filter((a) => a.url).map((a) => ({ id: a.id, url: String(a.url) })) };
+};
+export const uploadTaskImagesSource: Sources['uploadTaskImages'] = async ([taskId, files], store) => {
+  const r = await uploadImages(store, `/task-attachments/task/${encodeURIComponent(taskId)}/images`, 'image', '', files, true);
+  return { ok: r.ok, url: '', error: r.error };
+};
+// The profile (GET /profile). The photo's file name never changes on the server, so its url
+// carries the update time: a new photo is a new address for the image cache.
+export const loadProfileSource: Sources['loadProfile'] = async (_args, store): Promise<Result<'loadProfile'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, displayName: '', avatarUrl: '', avatarIcon: '', avatarColor: '' };
+  const r = await callWith(store, '/profile');
+  if (!r.ok) throw new Error(r.error);
+  const b = r.body as { displayName?: string | null; avatarIcon?: string | null; avatarColor?: string | null; avatar?: { url?: string; updatedAt?: number } | null };
+  const url = b.avatar?.url ?? '';
+  return {
+    owner,
+    displayName: b.displayName ?? '',
+    avatarUrl: url === '' ? '' : `${url}?v=${b.avatar?.updatedAt ?? 0}`,
+    avatarIcon: b.avatarIcon ?? '',
+    avatarColor: b.avatarColor ?? '',
+  };
+};
+export const updateNameSource: Sources['updateName'] = async ([name], store): Promise<Result<'updateName'>> => {
+  const r = await callWith(store, '/profile', { method: 'PUT', body: JSON.stringify({ displayName: name }) });
+  if (!r.ok) return reply(r);
+  // Sign-in keeps the shown name in the store; the same name shows from here on.
+  store.set('name', name);
+  return { ok: true, error: '' };
+};
+// An empty icon or color clears it (the server's "" clears; the initials show again).
+export const updateStyleSource: Sources['updateStyle'] = async ([icon, color], store): Promise<Result<'updateStyle'>> =>
+  reply(await callWith(store, '/profile', { method: 'PUT', body: JSON.stringify({ avatarIcon: icon, avatarColor: color }) }));
+export const uploadAvatarSource: Sources['uploadAvatar'] = async (_args, store) => {
+  const r = await uploadImages(store, '/profile/avatar', 'avatar', '', '', false);
+  return { ok: r.ok, error: r.error };
+};
+export const removeAvatarSource: Sources['removeAvatar'] = async (_args, store): Promise<Result<'removeAvatar'>> =>
+  reply(await callWith(store, '/profile/avatar', { method: 'DELETE' }));
+// The server answers a wrong current password with invalid_credentials (shown as the sign-in text by `call`).
+export const changePasswordSource: Sources['changePassword'] = async ([current, next], store): Promise<Result<'changePassword'>> => {
+  const r = await callWith(store, '/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword: current, newPassword: next }) });
+  if (r.ok) return { ok: true, error: '' };
+  if (r.error === friendly('invalid_credentials')) return { ok: false, error: 'Wrong current password.' };
+  if (r.error === friendly('invalid_body')) return { ok: false, error: 'Use at least 8 characters.' };
+  return { ok: false, error: r.error };
+};
+// The appearance the person chose: "auto" follows the system, "light" or "dark" pins it.
+export const loadPrefsSource: Sources['loadPrefs'] = (_args, store): Result<'loadPrefs'> => ({ appearance: String(store.get('appearance') ?? 'auto'), boards: String(store.get('boards') ?? ''), background: String(store.get('background') ?? 'none'), backgroundDark: String(store.get('background-dark') ?? 'none') });
+export const saveBackgroundSource: Sources['saveBackground'] = ([scheme, value], store): Result<'saveBackground'> => {
+  store.set(scheme === 'dark' ? 'background-dark' : 'background', value);
+  return { ok: true, error: '' };
+};
+export const saveAppearanceSource: Sources['saveAppearance'] = ([value], store): Result<'saveAppearance'> => {
+  store.set('appearance', value);
+  return { ok: true, error: '' };
+};
+// A list's view ("list" or "board") is kept on the server, so every device shows it the same.
+export const setListViewSource: Sources['setListView'] = async ([id, mode], store) =>
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ viewMode: mode === 'board' ? 'board' : 'list' }) }));
+// The calendar's cells for the viewed period: a month grid (padded to whole
+// weeks), a week of seven days, or a single day — each cell with its events.
+type Cell = Result<'loadCalendarView'>['cells'][number];
+export const loadCalendarViewSource: Sources['loadCalendarView'] = async ([today, anchor, mode, offset], store): Promise<Result<'loadCalendarView'>> => {
+  const owner = who(store);
+  if (owner === '' || today === '' || anchor === '') return { owner, periodLabel: '', cells: [] };
+  const day = 60 * 60 * 24 * 1000;
+  const [y, m, d] = anchor.split('-').map(Number);
+  const midnight = Date.parse(`${anchor}T00:00:00`);
+  let start: number;
+  let end: number;
+  let title: string;
+  let inMonthOf: { y: number; m: number } | null = null;
+  if (mode === 'day') {
+    start = midnight + offset * day;
+    end = start + day;
+    title = `${labelLong(new Date(start))}, ${new Date(start).getFullYear()}`;
+  } else if (mode === 'week') {
+    const weekday = new Date(midnight).getDay(); // 0 = Sunday
+    start = midnight - weekday * day + offset * 7 * day;
+    end = start + 7 * day;
+    title = `${labelMonth(new Date(start))} – ${labelMonth(new Date(end - day))}, ${new Date(end - day).getFullYear()}`;
+  } else {
+    const first = new Date(y, m - 1 + offset, 1);
+    inMonthOf = { y: first.getFullYear(), m: first.getMonth() + 1 };
+    start = first.getTime() - new Date(first).getDay() * day;
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0); // the month's last day
+    end = last.getTime() + (6 - new Date(last).getDay()) * day + day;
+    title = labelMonthYear(first);
+  }
+  const e = await callWith(store, `/calendars/user/events?startTime=${start}&endTime=${end}`);
+  if (!e.ok) throw new Error(e.error);
+  const events = (e.body as { events?: unknown }).events ?? [];
+  if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
+  const byDay = new Map<string, DayRow[]>();
+  for (const ev of events) {
+    if (ev.endTime <= start || ev.startTime >= end) continue;
+    const key = dayKey(ev.startTime);
+    const rows = byDay.get(key) ?? [];
+    rows.push(eventRowOf(ev));
+    byDay.set(key, rows);
+  }
+  // All-day events first, then by start: the agenda and the week list read in this order.
+  for (const rows of byDay.values()) {
+    rows.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startTime - b.startTime);
+    layoutDay(rows);
+  }
+  const cells: Cell[] = [];
+  const cursor = new Date(start);
+  const cellCount = Math.round((end - start) / day);
+  for (let i = 0; i < cellCount; i++) {
+    // Local date arithmetic: adding 24h-ms walks into DST and repeats a day.
+    const t = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + i);
+    const key = dayKey(t.getTime());
+    const rows = byDay.get(key) ?? [];
+    const inPeriod = inMonthOf == null ? true : t.getMonth() + 1 === inMonthOf.m && t.getFullYear() === inMonthOf.y;
+    const short = mode === 'week' ? `${labelWeekday(t)} ${t.getDate()}` : String(t.getDate());
+    cells.push({ day: key, label: mode === 'day' ? title : short, heading: labelLong(t), inPeriod, isToday: key === today, events: rows });
+  }
+  return { owner, periodLabel: title, cells };
+};
+// Live changes (documentation/backend/collaboration.md): an authorized request gets a single-use ticket, then
+// `liveEvents` (asked for that attempt) opens the WebSocket with it. Each message bumps `ticks`.
+export const liveTicketSource: Sources['liveTicket'] = async ([attempt], store) => {
+  const r = await callWith(store, '/live/ticket', { method: 'POST' });
+  if (!r.ok) throw new Error(r.error);
+  const ticket = (r.body as { ticket?: unknown }).ticket;
+  if (typeof ticket !== 'string' || ticket === '') throw new Error('The server returned no live ticket.');
+  await prepareLive({ server: store.server, ticket });
+  return attempt;
+};
+// The sidebar's open tasks, the five newest of each list (GET /tasks without listId returns all top-level tasks).
+export const loadRecentTasksSource: Sources['loadRecentTasks'] = async (_args, store): Promise<Result<'loadRecentTasks'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, tasks: [] };
+  const r = await callWith(store, '/tasks');
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  const tasks = body.tasks
+    .filter((t) => !t.isDone)
+    .map((t) => ({ id: t.id, title: t.title, listId: (t as { listId?: string | null }).listId ?? '', updatedAt: (t as { updatedAt?: number }).updatedAt ?? 0 }))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const perList = new Map<string, number>();
+  const recent = tasks.filter((t) => {
+    const n = perList.get(t.listId) ?? 0;
+    perList.set(t.listId, n + 1);
+    return n < 5;
+  });
+  return { owner, tasks: recent.map((t) => ({ id: t.id, title: t.title, listId: t.listId })) };
+};
+// The sidebar's ten events: upcoming from the start of today (soonest first), then the latest past ones from the last 90 days. Hidden calendars are left out.
+export const loadRecentEventsSource: Sources['loadRecentEvents'] = async ([today, hidden], store): Promise<Result<'loadRecentEvents'>> => {
+  const owner = who(store);
+  if (owner === '' || today === '') return { owner, events: [] };
+  const day = 60 * 60 * 24 * 1000;
+  const start = Date.parse(`${today}T00:00:00`);
+  const e = await callWith(store, `/calendars/user/events?startTime=${start - 90 * day}&endTime=${start + 366 * day}`);
+  if (!e.ok) throw new Error(e.error);
+  const events = (e.body as { events?: unknown }).events ?? [];
+  if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
+  const visible = events.filter((ev) => !hidden.includes(ev.calendarId ?? ''));
+  const upcoming = visible.filter((ev) => ev.startTime >= start).sort((a, b) => a.startTime - b.startTime);
+  const past = visible.filter((ev) => ev.startTime < start).sort((a, b) => b.startTime - a.startTime);
+  return { owner, events: upcoming.concat(past).slice(0, 10).map((ev) => eventRowOf(ev)) };
+};
+export const loadCalendarsSource: Sources['loadCalendars'] = async (_args, store): Promise<Result<'loadCalendars'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, calendars: [] };
+  // ensure-defaults creates the default calendars once (not safe to run concurrently) and returns the list.
+  const r = await callWith(store, '/calendars/ensure-defaults', { method: 'POST' });
+  if (!r.ok) throw new Error(r.error);
+  const list = (r.body as { calendars?: { id: string; name: string; color: string | null; type: string; isActive?: boolean; syncKind?: string | null; syncError?: string | null }[] }).calendars ?? [];
+  return { owner, calendars: list.map((c) => ({ id: c.id, name: c.name, color: c.color ?? '', isActive: c.isActive !== false, type: c.type, syncKind: c.syncKind ?? '', syncError: c.syncError ?? '' })) };
+};
+// Subscriptions are read-only copies of a server's calendar: an ICS link (iCloud public calendar, Google's secret iCal address, Outlook) or a CalDAV account.
+export const subscribeCalendarSource: Sources['subscribeCalendar'] = async ([url, name, username, password], store) =>
+  reply(await callWith(store, '/calendars/subscribe', { method: 'POST', body: JSON.stringify({ url, name: name === '' ? undefined : name, username: username === '' ? undefined : username, password: password === '' ? undefined : password }) }));
+export const discoverCaldavSource: Sources['discoverCaldav'] = async ([url, username, password], store): Promise<Result<'discoverCaldav'>> => {
+  const r = await callWith(store, '/calendars/caldav/discover', { method: 'POST', body: JSON.stringify({ url, username, password }) });
+  if (!r.ok) return { ok: false, error: r.error, found: [] };
+  const list = (r.body as { calendars?: { url: string; name: string; color?: string }[] }).calendars ?? [];
+  return { ok: true, error: '', found: list.map((c) => ({ url: c.url, name: c.name, color: c.color ?? '' })) };
+};
+// `picked` is the chosen calendars' urls, one per line (the account's calendars are looked up again, so names and colors are the server's).
+export const connectCaldavSource: Sources['connectCaldav'] = async ([url, username, password, picked], store) => {
+  const want = new Set(picked.split('\n').filter((u) => u !== ''));
+  const found = await callWith(store, '/calendars/caldav/discover', { method: 'POST', body: JSON.stringify({ url, username, password }) });
+  if (!found.ok) return reply(found);
+  const list = ((found.body as { calendars?: { url: string; name: string; color?: string }[] }).calendars ?? []).filter((c) => want.has(c.url));
+  if (list.length === 0) return { ok: false, error: 'Choose at least one calendar.' };
+  return reply(await callWith(store, '/calendars/caldav/connect', { method: 'POST', body: JSON.stringify({ url, username, password, calendars: list }) }));
+};
+export const syncCalendarSource: Sources['syncCalendar'] = async ([id], store) =>
+  reply(await callWith(store, `/calendars/${encodeURIComponent(id)}/sync`, { method: 'POST' }));
+export const createCalendarSource: Sources['createCalendar'] = async ([name], store) =>
+  reply(await callWith(store, '/calendars', { method: 'POST', body: JSON.stringify({ name, color: '#007AFF', type: 'internal' }) }));
+// A full PATCH: the caller sends the calendar's name, color and visibility (hiding is isActive: false).
+export const updateCalendarSource: Sources['updateCalendar'] = async ([id, name, color, isActive], store) =>
+  reply(await callWith(store, `/calendars/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name, color, isActive }) }));
+export const deleteCalendarSource: Sources['deleteCalendar'] = async ([id], store) =>
+  reply(await callWith(store, `/calendars/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+export const createEventSource: Sources['createEvent'] = async ([calendarId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees], store) => {
+  const span = eventSpan(allDay, startDay, startTime, endDay, endTime);
+  if ('error' in span) return { ok: false, error: span.error };
+  return reply(await callWith(store, `/calendars/${encodeURIComponent(calendarId)}/events`, {
+    method: 'POST',
+    body: JSON.stringify(eventFields(title, notes, url, location, allDay, span, repeat, alert, attendees)),
+  }));
+};
+export const updateEventSource: Sources['updateEvent'] = async ([eventId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees], store) => {
+  const span = eventSpan(allDay, startDay, startTime, endDay, endTime);
+  if ('error' in span) return { ok: false, error: span.error };
+  return reply(await callWith(store, `/calendars/events/${encodeURIComponent(eventId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(eventFields(title, notes, url, location, allDay, span, repeat, alert, attendees)),
+  }));
+};
+export const deleteEventSource: Sources['deleteEvent'] = async ([eventId], store) =>
+  reply(await callWith(store, `/calendars/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' }));
+// Drag & drop: a fresh read, then one PATCH for the moved row (its new sortOrder and section).
+// `doneFlag`: "done" when the target is the list's Done section (the task becomes done), "open" when it is another section while a
+// Done section exists (a task dragged out of Done reopens), "" when the list has no Done section.
+export const placeTaskSource: Sources['placeTask'] = async ([listId, taskId, sectionId, before, doneFlag], store) => {
+  const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
+  if (!r.ok) return { ok: false, error: r.error };
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  const column = body.tasks.filter((t) => (doneFlag === 'done' ? t.isDone : !t.isDone) && (t.sectionId ?? '') === sectionId);
+  const extra: Record<string, unknown> = { sectionId: sectionId === '' ? null : sectionId };
+  if (doneFlag === 'done') extra.isDone = true;
+  else if (doneFlag === 'open') extra.isDone = false;
+  return placeRow(store, '/tasks', column, taskId, before, extra);
+};
+// Smart sort: `spec` is "Department|id id;Department|id id" in walking order. Each department becomes a section
+// (an existing one of that name is reused) and its open tasks move there, in that order.
+export const sortTasksSource: Sources['sortTasks'] = async ([listId, spec], store) => {
+  const r = await callWith(store, `/tasks?listId=${encodeURIComponent(listId)}`);
+  if (!r.ok) return { ok: false, error: r.error };
+  const body = r.body as { tasks?: unknown };
+  if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  const open = new Set(body.tasks.filter((t) => !t.isDone).map((t) => t.id));
+  const sr = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
+  if (!sr.ok) return { ok: false, error: sr.error };
+  const existing = (sr.body as { sections?: { id: string; name: string; sortOrder?: number | null }[] }).sections ?? [];
+  const sections = new Map(existing.map((x) => [x.name.trim().toLowerCase(), x.id]));
+  const groups = spec.split(';').map((g) => g.split('|')[0].trim().toLowerCase());
+  // The departments follow the sections already there, in walking order (a new section would otherwise come first).
+  const base = Math.max(0, ...existing.filter((x) => !groups.includes(x.name.trim().toLowerCase())).map((x) => x.sortOrder ?? 0));
+  let slot = 0;
+  for (const group of spec.split(';')) {
+    const [name, list = ''] = group.split('|');
+    const ids = list.split(' ').filter((id) => open.has(id));
+    if (name.trim() === '' || ids.length === 0) continue;
+    let sectionId = sections.get(name.trim().toLowerCase());
+    if (sectionId === undefined) {
+      const c = await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name: name.trim() }) });
+      if (!c.ok) return { ok: false, error: c.error };
+      sectionId = (c.body as { section?: { id: string } }).section?.id;
+      if (sectionId === undefined) return { ok: false, error: 'The section could not be made.' };
+      sections.set(name.trim().toLowerCase(), sectionId);
+    }
+    slot += 1;
+    const o = await callWith(store, `/task-sections/${encodeURIComponent(sectionId)}`, { method: 'PATCH', body: JSON.stringify({ sortOrder: base + slot * STEP }) });
+    if (!o.ok) return { ok: false, error: o.error };
+    for (const [position, id] of ids.entries()) {
+      const p = await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ sectionId, sortOrder: position * STEP }) });
+      if (!p.ok) return { ok: false, error: p.error };
+    }
+  }
+  return { ok: true, error: '' };
+};
+export const placeSectionSource: Sources['placeSection'] = async ([listId, id, before], store) => {
+  const r = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
+  if (!r.ok) return { ok: false, error: r.error };
+  const raw = (r.body as { sections?: { id: string; sortOrder?: number | null }[] }).sections ?? [];
+  return placeRow(store, '/task-sections', raw, id, before, {});
+};
+

@@ -1,6 +1,6 @@
 # Exact 3 Data Layer
 
-**Status:** ⏳ In Progress | Whole app builds and runs on macOS (branch `chore/exact3`); other platforms not started
+**Status:** ⏳ In Progress | Whole app runs on macOS and the web (branch `chore/exact3`); iOS, Android, Linux, Windows not started
 
 ## Overview
 Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between calls or dynamic `obj[key]`. The Exact 2 functions are kept and run on a small stand-in layer over an app-owned Swift module.
@@ -8,7 +8,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 ## Key Details
 - **`app/app.ts`:** one named export per source the contract calls; each runs its function in `data/sources.ts` through `run` (opens the kept settings, saves changes after, also on failure). `grants` = `clock`.
 - **`app/data/sources.ts`:** the Exact 2 functions, `(args, store)`. **`data/types.ts`:** each source's arguments and answer; must match `app.contract`.
-- **`app/data/platform.ts`:** `Store` (settings snapshot, `get`/`set` at once, `finish()` saves), `send`, `label` (English date words, 12-hour clock, device zone).
+- **`app/data/platform.ts`:** `openStore` (settings snapshot, `get`/`set` at once, `finish()` saves), `send`, `label` (English date words, 12-hour clock, device zone).
 - **`app/modules/notient/`** (Swift, macOS; iOS untested):
   - `request(server, method, path, body) -> HttpReply {status, body}`; `status` 0 = unreachable; same-address reads share one request; reads retry twice
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
@@ -34,10 +34,27 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - The task and event forms close as they send. `sent` (oldest first) matches answers to forms; a refused one moves to `again`, which refills the form when it is next opened (`taskAgain`, `eventAgain`, `detailShown`, `unsaved`).
 - A new write: `queue`, add its mutation to `writing`, `refreshes` the `…Now` resources, and end in a `then` that calls `refused`.
 
+## Settings ▸ Integrations (`ServiceCard`, `LinkStage`, `ServiceHelp`)
+- Services come from `GET /forgejo/integrations`; marks are `servicePath` (simple-icons, CC0; Forgejo's logo is CC BY-SA 4.0, by the Forgejo contributors)
+- `tokenPage(id, address)` opens the service's token form filled in: GitHub `issues=write&repository_hooks=write`, Forgejo 17+ `scope=write:issue&scope=write:repository&scope=read:user&resource=all` ("Specific repositories" there blocks `read:user`)
+- Phases idle, busy, done. macOS keyframes take opacity, translate and rotate only; `scale` moves by `transition`; no SVG stroke animation, no `border-color` transition with a bound colour
+
 ## Build and test (macOS)
 - `exact check macos app.contract`; `exact build macos --out <dir>`
 - Background run: `<app>/Contents/MacOS/<bin> --exact-background --exact-probe r.json --exact-snapshot-png s.png --exact-exit-after-probe --exact-script 'wait:2500;press:<testId>;type:<testId>:<text>'`
 - `exact build` adds no icon and signs ad hoc, so every rebuild is a new app to the Keychain and hangs at launch on its prompt: run `app/scripts/package-mac.sh <app>` after it.
+
+## Web
+- **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.
+- **Serve:** `server/src/lib/webPages.js`: page per route from `routes.json`, compressed files as they are, hashed names kept for good.
+- **Test:** `node app/scripts/test-web.mjs <out> [server]` (CI job "App tests (Exact, web)").
+- **`modules/notient/web/index.mjs`:** the Swift module's operations in the browser. Login and settings in localStorage `notient3.*`; the page's own address is the server (`home`).
+- **Colours:** a web style takes values from a fixed set only: `web/paints.mjs` has 24, any other colour shows as the nearest.
+- **Drags** (cards, notes): done by `innerDrags` in the web module, sent through `fileDrops` as `status` `card` (`images` = task, `notes` = `section<TAB>before`) or `note` (`notes` = folder). `web-source.mjs` strips the native ones.
+- **`web/look.css`:** the look of buttons, fields, switches and menus that say nothing about it (a Mac draws those itself). **`web/page.js`:** menus open at their button.
+- **Never** a `resource x = f(i) for i in …`: with one in the app the web build starts no module stream (live channel, drops, drags), silently. Load the list in one resource (`lucideIcons`, `loadAccountRepos`).
+- **Never** `symbol:sf/…`: an unknown picture stops the whole page from drawing. Use a role or an `icon.*` token of `app.forma`; `web-source.mjs` refuses it.
+- A tab in the background gets no animation frames, so nothing starts there until it is shown.
 
 ## Critical Issues (macOS rules `exact check` does not catch or explain)
 - **`failure(x).code` = `error`, message `layout.fragmentation`:** a button's text sits in a clipped or positioned box; the answer that showed it is rejected whole. No `overflow="hidden"` or `position="absolute"` around text in a button.
@@ -52,6 +69,6 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 ## To Do
 - Instant updates for task comments, task folders, sharing and subscriptions (they show after the server answers)
-- `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for web, Android, Linux; CI and `.github/exact-ref`
+- `hatch="ai"` and `hatch="formatbar"` (iOS) as module views; providers for Android, Linux; `linux.yml`, `mac.yml` and `windows.yml` still build with Exact 2's commands
 
 ## Related: [notes](pages/notes/rich-text.md), [exact-migration](../exact-migration.md)

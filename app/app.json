@@ -5,6 +5,9 @@
   ],
   "packages": ["local/notient"],
   "grants": ["clipboard.write"],
+  "web_live_markdown": true,
+  "web_styled_markdown": true,
+  "web_mounted_references": true,
   "name": "Notient",
   "short_name": "Notient",
   "id": "cc.notient.app-2f9d41",
@@ -72,8 +75,7 @@
     "unavailable",
     "link",
     "images",
-    "request"
-  ],
+    "request", "markdown-links", "markdown-tables"],
   "hatches": {
     "formatbar": [
       "ios"

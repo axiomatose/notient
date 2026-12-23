@@ -52,8 +52,7 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # The Exact app: compiles app.contract and runs app.test.contract in headless Chrome against server.ts on an empty database.
-  # Needs Exact checked out beside this repo (the app reaches it as ../../exact).
+  # The Exact app: builds it for the web and uses it in headless Chromium against the API on an empty database (app/scripts/test-web.mjs).
   app:
     name: App tests (Exact, web)
     runs-on: ubuntu-latest
@@ -78,69 +77,47 @@ jobs:
           path: exact
           token: ${{ secrets.EXACT_TOKEN || github.token }}
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-
-      # server.ts runs the Express API from ../server, which needs its packages (and Node's npm to install them).
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: notient/server/package-lock.json
       - run: npm install -g npm@11
-      - name: Install the API's packages
+      - name: Install the API's packages and a browser
         working-directory: notient/server
-        run: npm ci
+        run: |
+          npm ci
+          npm install --no-save playwright-core
+          npx playwright-core install --with-deps --only-shell chromium
 
-      # Exact pins its Rust toolchain in exact/rust-toolchain.toml; rustup reads it on first use.
-      - name: Install Rust
-        working-directory: exact
-        run: rustup show
-
-      - name: Find Exact's revision
-        id: rev
-        run: echo "sha=$(git -C exact rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the build cache
-        id: cache
-        uses: actions/cache/restore@v6
+      # Exact 3's command line tool, built from the pinned commit and kept between runs.
+      - name: Restore Exact
+        id: exact-bin
+        uses: actions/cache@v6
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cache/exact
-            ~/.cache/ms-playwright
-            notient/app/target
-          key: app-web-${{ steps.rev.outputs.sha }}-${{ hashFiles('notient/app/app.json', 'notient/app/app.contract', 'notient/app/app.ts') }}
-          restore-keys: |
-            app-web-${{ steps.rev.outputs.sha }}-
-            app-web-
+          path: exact-bin
+          key: exact3-${{ runner.os }}-${{ runner.arch }}-${{ steps.exact.outputs.ref }}
 
-      # Installs the pinned Rust targets, wasm tools and Chromium for `test web`.
-      - name: Set up Exact for the web
-        working-directory: notient/app
-        run: bun ../../exact/scripts/exact.mjs setup --platform web
+      - name: Build Exact
+        if: steps.exact-bin.outputs.cache-hit != 'true'
+        working-directory: exact
+        env:
+          CARGO_INCREMENTAL: 0
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --profile host-dev --locked -p exact-cli --bin exact
+          mkdir -p ../exact-bin
+          cp target/host-dev/exact ../exact-bin/exact
+          strip ../exact-bin/exact
 
-      - name: Install Chromium's system libraries
-        run: bun exact/node_modules/playwright-core/cli.js install-deps chromium
-
-      # The committed app/.env points builds at the live server; tests must talk to the server.ts they start on loopback.
-      - name: Run the app tests
+      - name: Build the web app
         working-directory: notient/app
         env:
-          API_BASE_URL: http://127.0.0.1:8787
-          SOCKET_URL: ws://127.0.0.1:8787
-        run: bun exact.mjs test web
+          EXACT_ROOT: ${{ github.workspace }}/exact
+        run: |
+          export PATH="$GITHUB_WORKSPACE/exact-bin:$PATH"
+          node scripts/build-web.mjs dist
 
-      - name: Save the build cache
-        if: always() && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cache/exact
-            ~/.cache/ms-playwright
-            notient/app/target
-          key: app-web-${{ steps.rev.outputs.sha }}-${{ hashFiles('notient/app/app.json', 'notient/app/app.contract', 'notient/app/app.ts') }}
+      - name: Test the web app
+        working-directory: notient/app
+        run: node scripts/test-web.mjs dist

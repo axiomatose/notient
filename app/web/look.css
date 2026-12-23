@@ -1,0 +1,75 @@
+/*
+ * Component: how plain controls look on the web (Exact 3)
+ * Documentation: documentation/frontend/exact3-data.md
+ *
+ * A Mac draws a button or field that says nothing about its look; a browser draws its own 1990s one. These rules give
+ * those a look that fits. scripts/build-web.mjs puts them in every page. A style the app sets itself is inline and wins.
+ */
+button { font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+button:is([style*="appearance:auto"], [style*="appearance: auto"]) {
+  appearance: none !important;
+  border: 0; border-radius: 8px; padding: 6px 12px;
+  align-items: center; justify-content: center; text-align: center;
+  background: light-dark(#0000000f, #ffffff1a);
+  color: light-dark(#1c1c1e, #ffffff);
+  transition: background-color .12s, opacity .12s;
+}
+button:is([style*="appearance:auto"], [style*="appearance: auto"]):enabled:hover { background: light-dark(#0000001a, #ffffff29); }
+button:is([style*="appearance:auto"], [style*="appearance: auto"]):enabled:active { opacity: .7; }
+button:is([style*="appearance:auto"], [style*="appearance: auto"], [style*="AccentColor"], [style*="accentcolor"]):disabled { opacity: .45; }
+
+/* Menus and tabs */
+[role="menu"] button:is([style*="appearance:auto"], [style*="appearance: auto"]) {
+  display: flex !important; flex-direction: row !important; gap: 10px !important;
+  width: 100%; justify-content: flex-start; text-align: start; background: transparent; border-radius: 6px; padding: 6px 10px;
+}
+[role="menu"] button:is([style*="appearance:auto"], [style*="appearance: auto"]):enabled:is(:hover, :focus-visible) { background: AccentColor; color: AccentColorText; }
+button[role="tab"]:is([style*="appearance:auto"], [style*="appearance: auto"]) { background: transparent; }
+button[role="tab"][aria-selected="true"]:is([style*="appearance:auto"], [style*="appearance: auto"]) { background: light-dark(#0000001a, #ffffff29); }
+[popover] { border: 1px solid light-dark(#0000001f, #ffffff24); border-radius: 12px; box-shadow: 0 8px 30px #00000038; }
+
+/* Fields the app gave no border of its own */
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not([style*="border-top-width"]) {
+  box-sizing: border-box; min-height: 32px;
+  border: 1px solid light-dark(#c6c6c8, #48484a); border-radius: 8px; padding: 5px 10px;
+  background: light-dark(#ffffff, #2c2c2e); color: inherit; font: inherit;
+}
+input:not([type="checkbox"], [type="radio"]):focus-visible, select:focus-visible, textarea:not([style*="border-top-width"]):focus-visible { border-color: AccentColor; }
+input[type="checkbox"] { accent-color: AccentColor; }
+textarea { padding: 6px 10px; resize: vertical; }
+
+/* On/off switches */
+input[role="switch"], input[switch] {
+  appearance: none; width: 38px; height: 22px; flex-shrink: 0; margin: 0; border-radius: 11px; cursor: pointer;
+  background: light-dark(#e5e5ea, #48484a) radial-gradient(circle at center, #ffffff 0 8.5px, transparent 9px) no-repeat -8px 0 / 38px 22px;
+  transition: background-color .15s, background-position .15s;
+}
+input[role="switch"]:checked, input[switch]:checked { background-color: #34c759; background-position: 8px 0; }
+
+/* Where a dragged card or note would land (modules/notient/web) */
+[data-drop="in"] { outline: 2px solid AccentColor; outline-offset: -2px; border-radius: 10px; }
+[data-drop="before"] { box-shadow: 0 -2px 0 AccentColor; }
+
+/* The note's title is a button that turns into a field; it reads as a title until then. */
+button[data-testid="note-title-display"] { background: transparent; justify-content: flex-start; }
+button[data-testid="note-title-display"]:hover { background: light-dark(#0000000a, #ffffff12); }
+
+/* Rows and cards that open something are links; only a link in text looks like one. */
+a[data-testid] { color: inherit; text-decoration: none; }
+
+/* The note's text fills the page, without a field around it. */
+[data-testid="note-body"] { border: 0 !important; border-radius: 0; background: transparent; resize: none; }
+
+/* Room for the page's title and path beside search in a narrower window. */
+@media (max-width: 1439px) { div:has(> [data-testid="search-all"]) { max-width: 11rem; } }
+
+[role="menu"] hr, [popover] hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid light-dark(#0000001f, #ffffff24); }
+/* A menu row whose picture changes comes without the plain-button mark the rules above go by. */
+[role="menu"] button[style*="appearance:none"]:not([style*="display"]) {
+  display: flex !important; gap: 10px; align-items: center; justify-content: flex-start;
+  width: 100%; padding: 6px 10px !important; border-radius: 6px !important; text-align: start !important;
+}
+[role="menu"] button[style*="appearance:none"]:not([style*="display"]):is(:hover, :focus-visible) { background: AccentColor !important; color: AccentColorText !important; }
+[role="menu"] button { box-sizing: border-box; }
+button[role="tab"] { gap: 6px; }

@@ -32,6 +32,66 @@ routes nav:
     addCalendar "/add-calendar"
   tab search "/search"
 
+// The Integrations tab: dots that run between the two marks while a token is checked, sparks when it is taken, and a shake
+// (two names, so a second refusal shakes again) when it is not.
+keyframes LinkDot:
+  0%, 100% opacity=0.2
+  40% opacity=1
+keyframes Settle:
+  from opacity=0 translate="0px 8px"
+  to opacity=1 translate="0px 0px"
+keyframes RingOut:
+  from opacity=0.9
+  to opacity=0
+keyframes ShakeA:
+  0%, 100% translate="0px 0px"
+  20%, 60% translate="-6px 0px"
+  40%, 80% translate="6px 0px"
+keyframes ShakeB:
+  0%, 100% translate="0px 0px"
+  20%, 60% translate="-6px 0px"
+  40%, 80% translate="6px 0px"
+keyframes Spark0:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="0px -46px"
+keyframes Spark1:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="20px -28px"
+keyframes Spark2:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="44px -14px"
+keyframes Spark3:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="32px 11px"
+keyframes Spark4:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="27px 37px"
+keyframes Spark5:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="0px 34px"
+keyframes Spark6:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="-27px 37px"
+keyframes Spark7:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="-32px 11px"
+keyframes Spark8:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="-44px -14px"
+keyframes Spark9:
+  from opacity=1 translate="0px 0px"
+  70% opacity=1
+  to opacity=0 translate="-20px -28px"
+
 // A blink, not a pop: macOS animates no scale in keyframes.
 keyframes DropPop:
   0% opacity=1
@@ -277,12 +337,14 @@ type ListMade = {
   id: string,
 }
 
-// Boards linked to a Forgejo repo (documentation/backend/services/forgejo.md).
+// Boards linked to a repo on Forgejo or GitHub (documentation/backend/services/forgejo.md); `forgejo` in names means either.
 type ForgejoAccount = {
   id: string,
   provider: string,
   baseUrl: string,
   login: string,
+  photo: string,
+  boards: number,
 }
 
 // A service boards can be linked to; `available` false is one to come.
@@ -290,6 +352,8 @@ type Provider = {
   id: string,
   name: string,
   available: bool,
+  // Its address when there is only one, else "": the person gives theirs.
+  home: string,
 }
 
 type Forgejo = {
@@ -302,6 +366,9 @@ type Forgejo = {
 type ForgejoLink = {
   listId: string,
   linked: bool,
+  provider: string,
+  // Its webhook reaches Notient: changes there show at once.
+  live: bool,
   baseUrl: string,
   name: string,
   url: string,
@@ -318,9 +385,15 @@ type RepoChoice = {
   open: number,
 }
 
+type AccountRepos = {
+  rows: ForgejoRepos[],
+}
+
 type ForgejoRepos = {
   accountId: string,
   repos: RepoChoice[],
+  // Open issues in all of them.
+  open: number,
   error: string,
 }
 
@@ -455,6 +528,10 @@ type Section = {
 type IconPaths = {
   name: string,
   paths: string[],
+}
+
+type IconSet = {
+  icons: IconPaths[],
 }
 
 type IconNames = {
@@ -751,12 +828,26 @@ fn bundledIcons() -> BundledIcon[] = [
 fn bundledNames() -> string[] = bundledIcons().map(b => b.name)
 fn isBundled(name: string) -> bool = bundledNames().includes(name)
 fn iconPaths(name: string) -> string[] = match first(bundledIcons().filter(b => b.name == name)) { case some(b) => b.paths, case none => [] }
-// An icon's paths: the bundle first, else the fetched answer (lucideIcon, one per name in the lists' and sections' icons).
+// An icon's paths: the bundle first, else the fetched answer (lucideIcons, for the names in the lists' and sections' icons).
 fn iconPathsOf(name: string, fetched: IconPaths[]) -> string[] = name == "" ? [] : isBundled(name) ? iconPaths(name) : match first(fetched.filter(f => f.name == name)) { case some(f) => f.paths, case none => [] }
 // The 15 colors a list or section takes, stored as their hex.
 fn colorPalette() -> string[] = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#00C7BE", "#30B0C7", "#32ADE6", "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93", "#3A3A3C", "#7A8F3A"]
 // Text takes the label color until a color is set; a board column takes its color at 12% opacity.
 fn colorOr(c: string) -> string = c == "" ? "-exact-label" : c
+// The services' own marks, one shape each (simple-icons, CC0; Forgejo's is CC BY-SA 4.0 by the Forgejo contributors), in their colours.
+fn servicePath(id: string) -> string = id == "forgejo" ? "M16.7773 0c1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.1175a7.0759 7.0759 0 0 1 4.148-1.4205l.1176-.001 1.3385.0002c.4973-.8827 1.4434-1.4788 2.5288-1.4788 1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.319c.8827.4973 1.4788 1.4434 1.4788 2.5287 0 1.602-1.2986 2.9005-2.9005 2.9005-1.6018 0-2.9004-1.2986-2.9004-2.9005 0-1.0853.596-2.0314 1.4788-2.5287l-.0002-9.9831c0-3.887 3.1195-7.0453 6.9915-7.108l.1176-.001h1.3385C14.7458.5962 15.692 0 16.7773 0ZM7.2227 19.9052c-.6596 0-1.1943.5347-1.1943 1.1943s.5347 1.1943 1.1943 1.1943 1.1944-.5347 1.1944-1.1943-.5348-1.1943-1.1944-1.1943Zm9.5546-10.4644c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Zm0-7.7346c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Z" : id == "gitea" ? "M4.209 4.603c-.247 0-.525.02-.84.088-.333.07-1.28.283-2.054 1.027C-.403 7.25.035 9.685.089 10.052c.065.446.263 1.687 1.21 2.768 1.749 2.141 5.513 2.092 5.513 2.092s.462 1.103 1.168 2.119c.955 1.263 1.936 2.248 2.89 2.367 2.406 0 7.212-.004 7.212-.004s.458.004 1.08-.394c.535-.324 1.013-.893 1.013-.893s.492-.527 1.18-1.73c.21-.37.385-.729.538-1.068 0 0 2.107-4.471 2.107-8.823-.042-1.318-.367-1.55-.443-1.627-.156-.156-.366-.153-.366-.153s-4.475.252-6.792.306c-.508.011-1.012.023-1.512.027v4.474l-.634-.301c0-1.39-.004-4.17-.004-4.17-1.107.016-3.405-.084-3.405-.084s-5.399-.27-5.987-.324c-.187-.011-.401-.032-.648-.032zm.354 1.832h.111s.271 2.269.6 3.597C5.549 11.147 6.22 13 6.22 13s-.996-.119-1.641-.348c-.99-.324-1.409-.714-1.409-.714s-.73-.511-1.096-1.52C1.444 8.73 2.021 7.7 2.021 7.7s.32-.859 1.47-1.145c.395-.106.863-.12 1.072-.12zm8.33 2.554c.26.003.509.127.509.127l.868.422-.529 1.075a.686.686 0 0 0-.614.359.685.685 0 0 0 .072.756l-.939 1.924a.69.69 0 0 0-.66.527.687.687 0 0 0 .347.763.686.686 0 0 0 .867-.206.688.688 0 0 0-.069-.882l.916-1.874a.667.667 0 0 0 .237-.02.657.657 0 0 0 .271-.137 8.826 8.826 0 0 1 1.016.512.761.761 0 0 1 .286.282c.073.21-.073.569-.073.569-.087.29-.702 1.55-.702 1.55a.692.692 0 0 0-.676.477.681.681 0 1 0 1.157-.252c.073-.141.141-.282.214-.431.19-.397.515-1.16.515-1.16.035-.066.218-.394.103-.814-.095-.435-.48-.638-.48-.638-.467-.301-1.116-.58-1.116-.58s0-.156-.042-.27a.688.688 0 0 0-.148-.241l.516-1.062 2.89 1.401s.48.218.583.619c.073.282-.019.534-.069.657-.24.587-2.1 4.317-2.1 4.317s-.232.554-.748.588a1.065 1.065 0 0 1-.393-.045l-.202-.08-4.31-2.1s-.417-.218-.49-.596c-.083-.31.104-.691.104-.691l2.073-4.272s.183-.37.466-.497a.855.855 0 0 1 .35-.077z" : id == "github" ? "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" : id == "gitlab" ? "m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z" : id == "linear" ? "M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" : ""
+fn serviceColor(id: string) -> string = id == "forgejo" ? "light-dark(#d9480f, #fb923c)" : id == "gitea" ? "light-dark(#4c7a1e, #7fb83a)" : id == "github" ? "light-dark(#181717, #ffffff)" : id == "gitlab" ? "#fc6d26" : id == "linear" ? "light-dark(#4a55c0, #8b95ea)" : "-exact-secondary-label"
+// The page that makes the token, filled in: its name and exactly what Notient needs. Both services take that from the address.
+fn withScheme(url: string) -> string = url.trim() == "" || url.trim().startsWith("http://") || url.trim().startsWith("https://") ? url.trim() : `https://${url.trim()}`
+fn trimSlash(url: string) -> string = url.endsWith("/") ? url.slice(0, url.length - 1) : url
+fn tokenPage(id: string, address: string) -> string = id == "github" ? "https://github.com/settings/personal-access-tokens/new?name=Notient&description=Boards%20in%20Notient&expires_in=366&issues=write&repository_hooks=write" : `${trimSlash(withScheme(address))}/user/settings/applications/tokens/new?name=Notient&resource=all&scope=write:issue&scope=write:repository&scope=read:user`
+// "good", "odd" (does not look like one of its tokens) or "" while there is nothing to judge.
+fn tokenLook(id: string, token: string) -> string:
+  let t = token.trim()
+  let good = id == "github" ? (t.startsWith("github_pat_") || t.startsWith("ghp_") || t.startsWith("gho_")) && t.length >= 36 : t.length == 40 && t.split("").filter(c => !"0123456789abcdef".includes(c)).length == 0
+  t == "" ? "" : good ? "good" : "odd"
+fn plural(n: number, one: string, many: string) -> string = `${n} ${n == 1 ? one : many}`
+fn repoStats(rows: ForgejoRepos[], id: string) -> string = match rows.filter(r => r.accountId == id).at(0) { case some(r) => r.error != "" ? r.error : r.repos.length == 0 ? "No repos you can write to" : `${plural(r.repos.length, "repo", "repos")}, ${plural(r.open, "open issue", "open issues")}`, case none => "" }
 // "https://forge.example.com/x" as "forge.example.com/x".
 fn hostOf(url: string) -> string = url.replaceAll("https://", "").replaceAll("http://", "")
 fn dotOf(c: string) -> string = c == "" ? "-exact-system-blue" : c
@@ -1123,7 +1214,9 @@ component App:
   derive crumbOnNote = top(nav).name == "note" || top(nav).name == "newNote"
   derive crumbFolder = crumbOnList ? (listOf(allLists, openList).folderId == "" ? "Unfiled" : folderNameOf(taskFolders.folders, listOf(allLists, openList).folderId)) : editorFolder == "" ? "Unfiled" : editorFolder
   derive crumbLeaf = crumbOnList ? listName(allLists, openList) : editorTitle.trim() == "" ? "Untitled" : editorTitle.trim()
-  derive openList = match stack(nav).filter(e => e.name == "taskList").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive listInNav = match stack(nav).filter(e => e.name == "taskList").at(-1) { case some(e) => e.params.id, case none => "" }
+  // A task opened by its address has no list under it: its own list stands in.
+  derive openList = listInNav != "" ? listInNav : taskHome
   derive openTask = drawerTask != "" ? drawerTask : match stack(nav).filter(e => e.name == "taskDetail").at(-1) { case some(e) => e.params.id, case none => "" }
   derive editListId = match stack(nav).filter(e => e.name == "editList").at(-1) { case some(e) => e.params.id, case none => "" }
   derive shareListId = match stack(nav).filter(e => e.name == "shareList").at(-1) { case some(e) => e.params.id, case none => "" }
@@ -1300,11 +1393,15 @@ component App:
   derive boardLinked = onRepo && sheetArg != ""
   state forgejoFrom = ""
   derive forgejoAccounts = forgejo.accounts.filter(a => !boardLinked || a.baseUrl == forgejoLink.baseUrl)
-  derive forgejoAccount = match first(forgejoAccounts.filter(a => forgejoFrom == "" || a.id == forgejoFrom)) { case some(a) => a, case none => ForgejoAccount(id="", provider="", baseUrl="", login="") }
+  derive forgejoAccount = match first(forgejoAccounts.filter(a => forgejoFrom == "" || a.id == forgejoFrom)) { case some(a) => a, case none => ForgejoAccount(id="", provider="", baseUrl="", login="", photo="", boards=0) }
   derive accountError = match forgejoConnected { case some(r) => r.error, case none => "" }
-  derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
+  derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoWatched, forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
+  // What each connected account can reach, while Settings shows them.
+  resource accountReposNow = loadAccountRepos(sheet == "settings" && settingsTab == "integrations" ? forgejo.accounts.map(a => a.id).join("\n") : "") as shape AccountRepos else empty()
+  derive accountRepos = accountReposNow.rows
   resource sharedLists = loadSharedLists() as shape SharedLists else empty()
   resource notifications = loadNotifications() as shape Notifications else empty()
+  resource taskHome = loadTaskHome(listInNav == "" ? openTask : "") as shape string else empty()
   resource taskNotes = loadTaskNotes(openTask) as shape TaskNotes else empty()
   resource attachments = loadAttachments(openTask) as shape Attachments else empty()
   resource calendarsNow = loadCalendars() as shape Calendars else empty()
@@ -1322,7 +1419,8 @@ component App:
   resource serverCheck = checkServer(session.email, tasksError) when session.signedIn as shape ServerCheck else empty()
   resource authOptions = loadAuthOptions() as shape AuthOptions else empty()
   resource iconHits = lucideSearch(iconQuery) as shape IconNames else empty()
-  resource fetchedIcons = lucideIcon(n) for n in iconNames as shape IconPaths
+  resource iconSet = lucideIcons(iconNames.join("\n")) as shape IconSet else empty()
+  derive fetchedIcons = iconSet.icons
   // Changes show at once: each write notes what it does here, the lists below are the server's answers with those applied, and
   // the notes go when every write is done and every list has been read again. A write that failed is undone the same way.
   state changes: Change[] = []
@@ -1365,7 +1463,7 @@ component App:
   action forgetChanges:
     if !writing && !rereading:
       changes = []
-  mutation authReply as shape Reply refreshes session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow
+  mutation authReply as shape Reply refreshes session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow, templates, notifications, forgejo
   mutation profileNamed as shape Reply queue refreshes session, profile
   mutation profileStyled as shape Reply queue refreshes profile
   mutation avatarUploaded as shape Reply queue refreshes profile
@@ -1373,7 +1471,7 @@ component App:
   mutation passwordChanged as shape Reply
   mutation appearanceSaved as shape Reply
   mutation backdropSaved as shape Reply
-  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow
+  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, recentEventsNow, templates, notifications, forgejo
   mutation calendarSubscribed as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
   mutation caldavFound as shape Discovery
   mutation caldavConnected as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
@@ -1409,7 +1507,9 @@ component App:
   mutation listSharedR as shape Reply refreshes listShares
   mutation listUnsharedR as shape Reply refreshes listShares
   mutation forgejoConnected as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
+  mutation forgejoLeft as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
   mutation forgejoLinked as shape ListMade refreshes forgejoLink, listsNow, sectionsNow, tasksNow, members then afterForgejoLinked
+  mutation forgejoWatched as shape Reply refreshes forgejoLink
   mutation forgejoSynced as shape Reply refreshes forgejoLink, sectionsNow, tasksNow, members
   mutation forgejoPeopleSaved as shape Reply refreshes members then afterForgejoSent
   mutation forgejoUnlinked as shape Reply refreshes forgejoLink, members then afterForgejoSent
@@ -2128,6 +2228,14 @@ component App:
     forgejoPick = ""
     forgejoFrom = ""
     openSheet("forgejo", openList)
+  // From a freshly connected account: back to the board that asked for it, or on to a new one.
+  action boardFromAccount(id: string):
+    forgejoPick = ""
+    forgejoFrom = id
+    if sheetBack == "forgejo":
+      closeSheet()
+    else:
+      openSheet("forgejo", "")
   action openForgejoNew:
     forgejoPick = ""
     forgejoFrom = ""
@@ -2137,14 +2245,17 @@ component App:
     forgejoPick = ""
   action pickRepo(name: string):
     forgejoPick = name
-  action connectForgejoNow(address: string, token: string):
-    if address.trim() != "" && token.trim() != "" && !pending(forgejoConnected):
-      send forgejoConnected = connectForgejo(address, token)
+  action connectForgejoNow(provider: string, address: string, token: string):
+    if token.trim() != "" && !pending(forgejoConnected):
+      send forgejoConnected = connectForgejo(provider, address, token)
   action disconnectForgejoNow(id: string):
-    send forgejoConnected = disconnectForgejo(id)
+    send forgejoLeft = disconnectForgejo(id)
   action linkForgejoNow(labels: string[], people: string[], bots: string[]):
     if forgejoPick != "" && !pending(forgejoLinked):
       send forgejoLinked = linkForgejo(sheetArg, forgejoAccount.id, forgejoPick, labels, people, bots)
+  action watchForgejoNow:
+    if !pending(forgejoWatched):
+      send forgejoWatched = watchForgejo(openList)
   action syncForgejoNow:
     if !pending(forgejoSynced):
       send forgejoSynced = syncForgejo(openList)
@@ -2314,10 +2425,15 @@ component App:
   action dragOut(at: string):
     if dropAt == at:
       dropAt = ""
+  // The task on its way. The drop could hand it over, but the web takes no drop event without a file picker of its own.
+  state dragged = ""
+  action dragBegan(id: string):
+    dragged = id
   action dragDone:
     dropAt = ""
-  action dropTask(col: string, before: string, e: DragEvent):
-    let key = match e.items.at(0) { case some(x) => x.data, case none => "" }
+  action dropTask(col: string, before: string):
+    placeCard(dragged, col, before)
+  action placeCard(key: string, col: string, before: string):
     let from = match first(tasks.tasks.filter(x => x.id == key)) { case some(x) => x.isDone && doneSectionId != "" ? doneSectionId : x.sectionId, case none => "?" }
     let to = col == "none" ? "" : col
     dropAt = ""
@@ -2406,6 +2522,16 @@ component App:
   derive dropOver = drops.status == "over"
   task filesDropped when drops.status == "drop" key=drops.ticks:
     after(1, takeDrop)
+  // A card or note dropped on the web, where the page module does the dragging: `images` is what was dragged, `notes`
+  // where it went ("<section><TAB><the task it lands before>", or the folder).
+  task cardDropped when drops.status == "card" key=drops.ticks:
+    after(1, takeCard)
+  task noteDropped when drops.status == "note" key=drops.ticks:
+    after(1, takeNote)
+  action takeCard:
+    placeCard(drops.images, drops.notes.slice(0, drops.notes.indexOf("\t")), drops.notes.slice(drops.notes.indexOf("\t") + 1))
+  action takeNote:
+    moveNoteToFolder(drops.images, drops.notes)
   action takeDrop:
     if session.signedIn && drops.images != "":
       if crumbOnNote:
@@ -3205,7 +3331,7 @@ component App:
                         text "Notes" role="heading" aria-level=1 flex=1 min-width=0
                       if wide:
                         button popovertarget="tpl-menu" aria-label="Templates" testId="templates-button-notes":
-                          image "symbol:sf/rectangle.3.offgrid"
+                          image "symbol:icon.template"
                         button press=openNewNote aria-label="New Note" testId="add-note":
                           image "symbol:compose"
                         button press=exportShown aria-label=(folderFilter != "" ? "Export Folder…" : "Export All Notes…") -exact-menu="none" disabled=pending(exportMade) testId="export-notes-wide":
@@ -3218,7 +3344,7 @@ component App:
                           image "symbol:delete"
                       else:
                         button press=openNewFolder aria-label="New Folder" -exact-menu="none" testId="new-note-folder":
-                          image "symbol:sf/folder.badge.plus"
+                          image "symbol:icon.folder-add"
                         button press=exportShown aria-label=(folderFilter != "" ? "Export Folder…" : "Export All Notes…") -exact-menu="none" disabled=pending(exportMade) testId="export-notes":
                           image "symbol:share"
                         button popovertarget="new-note-menu" aria-label="New" testId="notes-add":
@@ -3791,7 +3917,7 @@ component App:
                       if !wide:
                         text "Tasks" role="heading" aria-level=1 flex=1 min-width=0
                       button popovertarget="tpl-menu" aria-label="Templates" testId="templates-button-tasks":
-                        image "symbol:sf/rectangle.3.offgrid"
+                        image "symbol:icon.template"
                       button press=openNewList aria-label="New list" testId="new-list-button":
                         image "symbol:list"
                       button popovertarget="new-folder-pop" aria-label="New folder" testId="new-folder-button":
@@ -3918,31 +4044,31 @@ component App:
                     column id="list-menu-pop" popover="auto" role="menu" aria-label="List options" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="list-menu-pop":
                       if sectionsSame:
                         button press=openNewSection popovertarget="list-menu-pop" popovertargetaction="hide" testId="menu-add-section":
-                          image "symbol:sf/rectangle.badge.plus"
+                          image "symbol:icon.section-add"
                           text "Add section"
                       if groceryOn:
                         button press=toggleCompleted popovertarget="list-menu-pop" popovertargetaction="hide" testId="menu-show-completed":
-                          image (showCompleted ? "symbol:sf/eye.slash" : "symbol:sf/eye")
+                          image (showCompleted ? "symbol:icon.eye-off" : "symbol:icon.eye") alt=""
                           text (showCompleted ? "Hide completed" : "Show completed")
                       button press=toggleListView popovertarget="list-menu-pop" popovertargetaction="hide" testId="menu-view-toggle":
-                        image (listView == "list" ? "symbol:sf/rectangle.split.3x1" : "symbol:sf/list.bullet")
+                        image (listView == "list" ? "symbol:icon.columns" : "symbol:list") alt=""
                         text (listView == "list" ? "Board view" : "List view")
                       if sectionsSame && sections.sections.length > 1:
                         button press=openSectionOrder testId="menu-reorder-sections":
-                          image "symbol:sf/arrow.up.arrow.down"
+                          image "symbol:sort"
                           text "Reorder sections"
                       button press=saveListAsTemplate popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-save-template":
-                        image "symbol:sf/rectangle.3.offgrid"
+                        image "symbol:icon.template"
                         text "Save as template"
                       button press=openShareList(e.params.id) popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-share":
-                        image "symbol:sf/square.and.arrow.up"
+                        image "symbol:share"
                         text "Share"
                       if wide && forgejo.supported:
                         button press=openForgejo popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-forgejo":
-                          image "symbol:sf/arrow.triangle.2.circlepath"
+                          image "symbol:icon.sync"
                           text (onRepo ? forgejoLink.name : "Link to a repo…")
                       button press=openEditList(e.params.id) popovertarget="list-menu-pop" popovertargetaction="hide" testId="list-edit":
-                        image "symbol:sf/pencil"
+                        image "symbol:icon.pencil"
                         text "Edit"
                     column id="task-menu" popover="auto" role="menu" aria-label="Task options" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="task-menu":
                       button press=openTaskDetail(ctxTask) popovertarget="task-menu" popovertargetaction="hide" testId="ctx-open":
@@ -3959,7 +4085,7 @@ component App:
                             text (ctxRow.priority == 0 ? "None" : ctxRow.priority == 1 ? "Low" : ctxRow.priority == 2 ? "Medium" : "High") color="-exact-secondary-label"
                               font="-exact-footnote"
                               line-clamp=1
-                            image (folded(openGroups, "prio") ? "symbol:minus" : "symbol:add")
+                            image (folded(openGroups, "prio") ? "symbol:minus" : "symbol:add") alt=""
                         if folded(openGroups, "prio"):
                           button press=ctxPriority(0) aria-checked=(ctxRow.priority == 0) popovertarget="task-menu" popovertargetaction="hide" testId="ctx-priority-0":
                             text "None"
@@ -3978,7 +4104,7 @@ component App:
                               text (ctxRow.assigneeId == "" ? "Unassigned" : memberList.filter(m => m.id == ctxRow.assigneeId).map(m => m.name).join("")) color="-exact-secondary-label"
                                 font="-exact-footnote"
                                 line-clamp=1
-                              image (folded(openGroups, "assign") ? "symbol:minus" : "symbol:add")
+                              image (folded(openGroups, "assign") ? "symbol:minus" : "symbol:add") alt=""
                           if folded(openGroups, "assign"):
                             button press=ctxAssign("") aria-checked=(ctxRow.assigneeId == "") popovertarget="task-menu" popovertargetaction="hide" testId="ctx-assign-none":
                               text "Unassigned"
@@ -3993,7 +4119,7 @@ component App:
                             text (ctxRow.sectionId == "" ? noneName : sections.sections.filter(x => x.id == ctxRow.sectionId).map(x => x.name).join("")) color="-exact-secondary-label"
                               font="-exact-footnote"
                               line-clamp=1
-                            image (folded(openGroups, "section") ? "symbol:minus" : "symbol:add")
+                            image (folded(openGroups, "section") ? "symbol:minus" : "symbol:add") alt=""
                         if folded(openGroups, "section"):
                           button press=ctxMoveSection("") aria-checked=(ctxRow.sectionId == "") popovertarget="task-menu" popovertargetaction="hide" testId="ctx-section-none":
                             text `Move to ${noneName}`
@@ -4009,7 +4135,7 @@ component App:
                               text "" color="-exact-secondary-label"
                                 font="-exact-footnote"
                                 line-clamp=1
-                              image (folded(openGroups, "list") ? "symbol:minus" : "symbol:add")
+                              image (folded(openGroups, "list") ? "symbol:minus" : "symbol:add") alt=""
                           if folded(openGroups, "list"):
                             for l in lists.lists.filter(x => x.id != openList).slice(0, 8) key=l.id:
                               button press=ctxMoveList(l.id) popovertarget="task-menu" popovertargetaction="hide" testId=`ctx-list-${l.id}`:
@@ -4060,7 +4186,7 @@ component App:
                           for sc in sections.sections key=sc.id:
                             column padding-bottom=6 width="100%" box-sizing="border-box":
                               row reorderFor="section-order" gap=8 align-items="center" padding=10 border-radius=10 background-color=tintOf(sc.color) width="100%" box-sizing="border-box" aria-label=`Hold and drag ${sc.name} to reorder` testId=`order-grip-${sc.id}`:
-                                image "symbol:menu" width=16 height=16
+                                image "symbol:menu" width=16 height=16 alt=""
                                 if sc.icon != "":
                                   LucideIcon(
                                     paths=iconPathsOf(sc.icon, fetchedIcons),
@@ -4100,7 +4226,7 @@ component App:
                             else:
                               column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="2px solid" border-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "transparent") display="flex" flex-direction="column":
                                 row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
-                                  button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex=1 min-width=0 text-align="start":
+                                  button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
                                     row gap=6 align-items="center":
                                       if sectionOf(sections.sections, col).icon != "":
                                         LucideIcon(
@@ -4136,7 +4262,7 @@ component App:
                                       view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
                                       // The whole card is the grip and opens on a click, so nothing inside it but the checkboxes takes a press.
                                       if touch:
-                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}`:
+                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}`:
                                           BoardCardBody(
                                             tk=tk,
                                             todayMs=todayMs,
@@ -4147,7 +4273,7 @@ component App:
                                             toggle=toggleTask
                                           )
                                       else:
-                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
+                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
                                           BoardCardBody(
                                             tk=tk,
                                             todayMs=todayMs,
@@ -4187,7 +4313,7 @@ component App:
                               column gap=6:
                                 column gap=4 testId=`section-${col}`:
                                   row gap=8 align-items="center" padding="0 4px" contextPopover="section-menu" contextmenu=openSectionMenu(col):
-                                    button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`section-name-${col}` flex=1 min-width=0 text-align="start":
+                                    button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`section-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
                                       row gap=6 align-items="center":
                                         if sectionOf(sections.sections, col).icon != "":
                                           LucideIcon(
@@ -4223,7 +4349,7 @@ component App:
                                               aria-label=`Check off ${tk.title}`
                                               testId=`task-${tk.id}`
                                               outline="none"
-                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
+                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
                                               TaskLabel(
                                                 tk=tk,
                                                 todayMs=todayMs,
@@ -4243,7 +4369,7 @@ component App:
                                               aria-label=`Check off ${tk.title}`
                                               testId=`task-${tk.id}`
                                               outline="none"
-                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
+                                            link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone color="-exact-label" text-decoration="none" aria-label=`${tk.title}, drag to move` testId=`task-title-${tk.id}` flex=1 min-width=0 align-self="stretch" display="flex" align-items="center":
                                               TaskLabel(
                                                 tk=tk,
                                                 todayMs=todayMs,
@@ -4579,16 +4705,16 @@ component App:
                     column id="cal-menu-pop" popover="auto" role="menu" aria-label="Calendar options" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="cal-menu-pop":
                       for m in ["day", "week", "month"] key=m:
                         button role="menuitemradio" aria-checked=(calMode == m) press=pickMode(m) popovertarget="cal-menu-pop" popovertargetaction="hide" testId=`cal-mode-${m}`:
-                          image (m == "day" ? "symbol:sf/sun.max" : m == "week" ? "symbol:sf/calendar" : "symbol:sf/square.grid.3x3")
+                          image (m == "day" ? "symbol:icon.day" : m == "week" ? "symbol:calendar" : "symbol:icon.month") alt=""
                           text (m == "day" ? "Day" : m == "week" ? "Week" : "Month")
                       button press=openNewCalendar testId="menu-new-calendar":
-                        image "symbol:sf/calendar.badge.plus"
+                        image "symbol:icon.calendar-add"
                         text "New calendar"
                       button press=openManageCalendars popovertarget="cal-menu-pop" popovertargetaction="hide" testId="menu-manage-calendars":
-                        image "symbol:sf/slider.horizontal.3"
+                        image "symbol:adjust"
                         text "Manage calendars"
                       button press=thisPeriod popovertarget="cal-menu-pop" popovertargetaction="hide" testId="menu-today":
-                        image "symbol:sf/calendar"
+                        image "symbol:calendar"
                         text "Today"
                     column id="new-calendar-pop" popover="auto" padding=8 gap=4 width="17.5rem" testId="new-calendar-pop":
                       row gap=8 align-items="center":
@@ -4811,6 +4937,10 @@ component App:
                     connect=connectForgejoNow,
                     disconnect=disconnectForgejoNow,
                     linking=pending(forgejoConnected),
+                    leaving=pending(forgejoLeft),
+                    stats=accountRepos,
+                    returning=(sheetBack == "forgejo"),
+                    makeBoard=boardFromAccount,
                     linkError=accountError,
                     changePasswordNow=changePasswordNow,
                     nameError=nameError,
@@ -4998,6 +5128,10 @@ component App:
                 connect=connectForgejoNow,
                 disconnect=disconnectForgejoNow,
                 linking=pending(forgejoConnected),
+                leaving=pending(forgejoLeft),
+                stats=accountRepos,
+                returning=(sheetBack == "forgejo"),
+                makeBoard=boardFromAccount,
                 linkError=accountError,
                 changePasswordNow=changePasswordNow,
                 nameError=nameError,
@@ -5091,9 +5225,11 @@ component App:
                 sync=syncForgejoNow,
                 savePeople=saveForgejoPeopleNow,
                 unlink=unlinkForgejoNow,
+                watch=watchForgejoNow,
+                service=(match first(forgejo.providers.filter(p => p.id == (boardLinked ? forgejoLink.provider : forgejoAccount.provider))) { case some(p) => p.name, case none => "" }),
                 copy=copyUrl,
                 close=closeSheet,
-                busy=(pending(forgejoLinked) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
+                busy=(pending(forgejoLinked) || pending(forgejoWatched) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
                 error=forgejoError
               )
             if sheet == "manageCalendars":
@@ -5302,7 +5438,7 @@ component App:
             text "New Note"
           for t in tplShown key=t.id:
             button role="menuitem" press=openNoteFromTemplate(t.title, t.body) popovertarget="new-note-menu" popovertargetaction="hide" testId=`tpl-${t.id}`:
-              image "symbol:sf/rectangle.3.offgrid"
+              image "symbol:icon.template"
               text t.name
         column id="tpl-menu" popover="auto" role="menu" aria-label="Templates" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" max-width="20rem" max-height="24rem" overflow-y="auto" testId="tpl-menu":
           if tplAll.length > 6:
@@ -5318,11 +5454,11 @@ component App:
           for t in tplShown key=t.id:
             if nav.tab == "tasks":
               button role="menuitem" press=newListFromTemplate(t.name, t.json) popovertarget="tpl-menu" popovertargetaction="hide" testId=`tpl-${t.id}`:
-                image "symbol:sf/rectangle.3.offgrid"
+                image "symbol:icon.template"
                 text t.name
             else:
               button role="menuitem" press=openNoteFromTemplate(t.title, t.body) popovertarget="tpl-menu" popovertargetaction="hide" testId=`tpl-${t.id}`:
-                image "symbol:sf/rectangle.3.offgrid"
+                image "symbol:icon.template"
                 text t.name
           if tplShown.length == 0:
             text "No templates match" color="-exact-secondary-label" padding=8
@@ -5353,7 +5489,7 @@ component App:
                   text (ctxNoteRow.folder == "" ? "None" : ctxNoteRow.folder) color="-exact-secondary-label"
                     font="-exact-footnote"
                     line-clamp=1
-                  image (folded(openGroups, "folder") ? "symbol:minus" : "symbol:add")
+                  image (folded(openGroups, "folder") ? "symbol:minus" : "symbol:add") alt=""
               if folded(openGroups, "folder"):
                 button press=ctxNoteFolder("") aria-checked=(ctxNoteRow.folder == "") popovertarget="note-menu" popovertargetaction="hide" testId="ctx-note-folder-none":
                   text "No folder"
@@ -5402,7 +5538,7 @@ component App:
               row gap=8 align-items="center" justify-content="center" min-width="100%" width="max-content":
                 for u in lightboxList key=u:
                   button appearance="none" press=lightboxGo(u) aria-label="Show this image" testId="lightbox-thumb" padding=0 flex-shrink=0 opacity=(u == lightboxUrl ? 1 : 0.5) border=(u == lightboxUrl ? "2px solid #ffffff" : "2px solid transparent") border-radius=6:
-                    image u width=64 height=48 object-fit="cover" border-radius=4
+                    image u width=64 height=48 object-fit="cover" border-radius=4 alt=""
           button commandfor="lightbox" command="close" aria-label="Close image" testId="lightbox-close" position="absolute" top="calc(env(safe-area-inset-top) + 56px)" right=16 width=40 height=40 border-radius=20 background-color="#00000080" color="#ffffff" display="flex" align-items="center" justify-content="center":
             image "symbol:close"
       dialog id="new-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="new-folder":
@@ -5729,6 +5865,222 @@ component Swatches:
             text-align="center"
             color=(chosen == b ? "AccentColor" : "-exact-secondary-label")
 
+// A service's own mark.
+component ServiceMark:
+  props:
+    id: string
+    size: number
+    color: string
+  view:
+    column width=size height=size flex-shrink=0:
+      svg viewBox="0 0 24 24" width=size height=size fill=(color == "" ? serviceColor(id) : color):
+        path d=servicePath(id)
+
+// Notient and the service, joined: apart while nothing is connected, dots running between them while the token is checked,
+// and together with a check mark once it is taken.
+component LinkStage:
+  props:
+    id: string
+    phase: string
+  derive joined = phase == "done"
+  derive busy = phase == "busy"
+  view:
+    row justify-content="center" width="100%" testId=`stage-${phase}`:
+      view position="relative" width=220 height=96 aria-hidden=true:
+        view position="absolute" left=30 top=24 width=48 height=48 translate=(joined ? "26px 0px" : "0px 0px") transition="translate -exact-spring(190, 15, 1)":
+          image "assets/notient-logo.png" width=48 height=48 border-radius=11 alt=""
+        view position="absolute" left=142 top=24 width=48 height=48 translate=(joined ? "-26px 0px" : "0px 0px") transition="translate -exact-spring(190, 15, 1)" display="flex" align-items="center" justify-content="center":
+          ServiceMark(id=id, size=42, color="")
+        row position="absolute" left=88 top=45 width=44 height=6 justify-content="space-between" opacity=(joined ? 0 : 1) transition="opacity 160ms ease-out":
+          view width=6 height=6 border-radius=3 background-color=(busy ? "AccentColor" : "-exact-tertiary-label") animation=(busy ? "LinkDot 900ms ease-in-out 0ms infinite" : "none")
+          view width=6 height=6 border-radius=3 background-color=(busy ? "AccentColor" : "-exact-tertiary-label") animation=(busy ? "LinkDot 900ms ease-in-out 130ms infinite" : "none")
+          view width=6 height=6 border-radius=3 background-color=(busy ? "AccentColor" : "-exact-tertiary-label") animation=(busy ? "LinkDot 900ms ease-in-out 260ms infinite" : "none")
+          view width=6 height=6 border-radius=3 background-color=(busy ? "AccentColor" : "-exact-tertiary-label") animation=(busy ? "LinkDot 900ms ease-in-out 390ms infinite" : "none")
+        view position="absolute" left=96 top=54 width=28 height=28 border-radius=14 border="2px solid -exact-system-green" box-sizing="border-box" opacity=0 scale=(joined ? 2.6 : 1) transition="scale 620ms cubic-bezier(0.16, 1, 0.3, 1) 160ms" animation=(joined ? "RingOut 620ms ease-out 160ms" : "none")
+        view position="absolute" left=107 top=65 width=6 height=6 border-radius=3 background-color=serviceColor(id) opacity=0 animation=(joined ? "Spark0 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=5 height=5 border-radius=3 background-color="-exact-system-green" opacity=0 animation=(joined ? "Spark1 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=6 height=6 border-radius=3 background-color=serviceColor(id) opacity=0 animation=(joined ? "Spark2 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=5 height=5 border-radius=3 background-color="-exact-system-green" opacity=0 animation=(joined ? "Spark3 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=6 height=6 border-radius=3 background-color=serviceColor(id) opacity=0 animation=(joined ? "Spark4 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=5 height=5 border-radius=3 background-color="-exact-system-green" opacity=0 animation=(joined ? "Spark5 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=6 height=6 border-radius=3 background-color=serviceColor(id) opacity=0 animation=(joined ? "Spark6 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=5 height=5 border-radius=3 background-color="-exact-system-green" opacity=0 animation=(joined ? "Spark7 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=6 height=6 border-radius=3 background-color=serviceColor(id) opacity=0 animation=(joined ? "Spark8 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=107 top=65 width=5 height=5 border-radius=3 background-color="-exact-system-green" opacity=0 animation=(joined ? "Spark9 720ms cubic-bezier(0.16, 1, 0.3, 1) 180ms" : "none")
+        view position="absolute" left=96 top=54 width=28 height=28 border-radius=14 background-color="-exact-system-green" border="2px solid light-dark(#ffffff, #3a3a3e)" box-sizing="border-box" opacity=(joined ? 1 : 0) scale=(joined ? 1 : 0.2) transition="scale -exact-spring(320, 14, 1), opacity 120ms ease-out" display="flex" align-items="center" justify-content="center":
+          svg viewBox="0 0 24 24" width=16 height=16 fill="none" stroke="#ffffff" stroke-width=3.4 stroke-linecap="round" stroke-linejoin="round":
+            path d="M5 12.5l4.6 4.6L19 7.4"
+
+// One service in Settings, Integrations: its accounts, and the way to connect one.
+component ServiceCard:
+  props:
+    service: Provider
+    accounts: ForgejoAccount[]
+    stats: ForgejoRepos[]
+    connect: action
+    disconnect: action
+    linking: bool
+    leaving: bool
+    error: string
+    returning: bool
+    makeBoard: action
+  state open = false
+  state address = ""
+  state token = ""
+  state sent = false
+  state tries = 0
+  state leaveId = ""
+  derive needsAddress = service.home == ""
+  derive busy = sent && linking
+  derive ok = sent && !linking && error == ""
+  derive refused = sent && !linking && error != ""
+  derive look = tokenLook(service.id, token)
+  derive ready = token.trim() != "" && (!needsAddress || address.trim() != "") && !linking
+  // The account just connected: the one at this address, else the newest.
+  derive made = match accounts.filter(a => !needsAddress || trimSlash(withScheme(address)) == a.baseUrl).at(-1) { case some(a) => a, case none => match accounts.at(-1) { case some(a) => a, case none => ForgejoAccount(id="", provider="", baseUrl="", login="", photo="", boards=0) } }
+  action begin:
+    open = true
+    sent = false
+    token = ""
+    leaveId = ""
+  action stop:
+    open = false
+    sent = false
+    token = ""
+  action editAddress(v: string):
+    address = v
+    sent = false
+  action editToken(v: string):
+    token = v
+    sent = false
+  action go:
+    if ready:
+      sent = true
+      tries = tries + 1
+      connect(service.id, (needsAddress ? address : ""), token)
+  action next:
+    open = false
+    sent = false
+    token = ""
+    makeBoard(made.id)
+  action askLeave(id: string):
+    leaveId = id
+  action leave:
+    disconnect(leaveId)
+    leaveId = ""
+  view:
+    section:
+      row gap=12 align-items="center" min-height=44:
+        ServiceMark(id=service.id, size=26, color="")
+        column flex=1 min-width=0:
+          text service.name font="-exact-headline"
+          text (accounts.length == 0 ? "Issues as cards on your boards" : accounts.length == 1 ? "Connected" : `${accounts.length} accounts connected`) color="-exact-secondary-label" font="-exact-footnote" line-clamp=1
+        button popovertarget=`help-${service.id}` appearance="none" aria-label=`How to connect ${service.name}` testId=`help-open-${service.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
+          image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
+        if !open:
+          button press=begin buttonStyle=(accounts.length == 0 ? "bordered-prominent" : "bordered") testId=`connect-${service.id}`:
+            text (accounts.length == 0 ? "Connect" : needsAddress ? "Add Server" : "New Token")
+      // Out of the way while one is being connected; it comes in when that is done.
+      for a in (open ? [] : accounts) key=a.id:
+        row gap=12 align-items="center" min-height=44 testId=`account-${a.login}` animation="Settle 320ms ease-out":
+          Avatar(size=26, name=a.login, icon="", color="", photoUrl=a.photo, fetched=[], testId=`account-photo-${a.login}`, show=true)
+          column flex=1 min-width=0:
+            text (needsAddress ? `${a.login} at ${hostOf(a.baseUrl)}` : a.login) line-clamp=1
+            text (leaveId == a.id ? (a.boards == 0 ? "No board uses it." : `${plural(a.boards, "board stops", "boards stop")} updating. The cards stay.`) : `${repoStats(stats, a.id)}${a.boards == 0 || repoStats(stats, a.id) == "" || repoStats(stats, a.id).endsWith(".") ? "" : ", "}${a.boards == 0 || repoStats(stats, a.id).endsWith(".") ? "" : plural(a.boards, "board", "boards")}`) color=(leaveId == a.id ? "-exact-system-red" : "-exact-secondary-label") font="-exact-footnote" line-clamp=2 testId=`account-stats-${a.login}`
+          if leaveId == a.id:
+            button press=askLeave("") buttonStyle="bordered" testId="leave-cancel":
+              text "Keep"
+            button press=leave buttonStyle="bordered" color="-exact-system-red" testId="leave-confirm":
+              text "Disconnect"
+          else:
+            button press=askLeave(a.id) disabled=(leaving || busy) buttonStyle="bordered" color=(leaving || busy ? "-exact-tertiary-label" : "-exact-label") aria-label=`Disconnect ${a.login}` testId=`disconnect-${a.login}`:
+              text "Disconnect"
+      if open:
+        column gap=16 width="100%" padding="6px 12px 14px" box-sizing="border-box" animation="Settle 260ms ease-out" testId=`flow-${service.id}`:
+          LinkStage(id=service.id, phase=(ok ? "done" : busy ? "busy" : "idle"))
+          if ok:
+            column gap=4 align-items="center" animation="Settle 420ms ease-out" testId="connect-done":
+              text `You’re connected${made.login == "" ? "" : `, ${made.login}`}` font="-exact-headline" text-align="center"
+              text (repoStats(stats, made.id) == "" ? "Looking at your repos…" : `${repoStats(stats, made.id)} ready for your boards`) color="-exact-secondary-label" font="-exact-subheadline" text-align="center"
+            row gap=8 justify-content="center":
+              button press=stop buttonStyle="bordered" testId="connect-finish":
+                text "Done"
+              button press=next buttonStyle="bordered-prominent" testId="connect-next":
+                text (returning ? "Choose a Repo" : "Make a Board")
+          else:
+            if needsAddress:
+              column gap=6 width="100%":
+                text "Address" font="-exact-subheadline" font-weight=600
+                input value=address input=editAddress type="url" placeholder=(service.id == "forgejo" ? "https://forge.example.com" : "https://") aria-label=`${service.name} address` autocapitalize="none" autocorrect="off" autofocus=true testId="forgejo-address" width="100%" appearance="none" outline="none" height=36 box-sizing="border-box" padding="0 12px" border-radius=8 background-color="light-dark(#ffffff, #1c1c1e)" border="1px solid light-dark(#d1d5db, #55555a)"
+            column gap=6 width="100%":
+              text "Access token" font="-exact-subheadline" font-weight=600
+              if !needsAddress || address.trim() != "":
+                row gap=8 align-items="center" width="100%":
+                  text (needsAddress ? `Opens ${hostOf(trimSlash(withScheme(address)))} with everything filled in. Press Generate token and copy it.` : "Opens GitHub with everything filled in. Choose your repos, press Generate token and copy it.") color="-exact-secondary-label" font="-exact-footnote" flex=1 min-width=0
+                  link href=tokenPage(service.id, address) testId="token-page" padding="6px 12px" border-radius=8 background-color="light-dark(#e5e5ea, #5a5a5e)" flex-shrink=0:
+                    row gap=6 align-items="center":
+                      text "Create Token" color="-exact-label"
+                      image "symbol:icon.open-out" font-size=11 color="-exact-secondary-label"
+              row gap=8 align-items="center" width="100%" animation=(refused ? (tries % 2 == 0 ? "ShakeA 380ms ease-in-out" : "ShakeB 380ms ease-in-out") : "none"):
+                input value=token input=editToken submit=go type="password" placeholder="Paste it here" aria-label="Access token" testId="forgejo-token" flex=1 min-width=0 appearance="none" outline="none" height=36 box-sizing="border-box" padding="0 12px" border-radius=8 background-color="light-dark(#ffffff, #1c1c1e)" border="1px solid" border-color=(refused ? "-exact-system-red" : look == "good" ? "-exact-system-green" : "light-dark(#d1d5db, #55555a)")
+                view width=18 height=18 opacity=(look == "good" && !refused ? 1 : 0) scale=(look == "good" && !refused ? 1 : 0.4) transition="scale -exact-spring(320, 16, 1), opacity 140ms ease-out" aria-hidden=true:
+                  image "symbol:select-fill" font-size=16 color="-exact-system-green" alt=""
+              if refused:
+                text error color="-exact-system-red" font="-exact-footnote" testId="connect-error"
+              elif look == "odd":
+                text (service.id == "github" ? "GitHub’s tokens start with github_pat_ or ghp_. Is this the whole one?" : `${service.name}’s tokens are 40 letters and digits. Is this the whole one?`) color="-exact-system-orange" font="-exact-footnote" testId="token-odd"
+            row gap=8 justify-content="flex-end" align-items="center":
+              if busy:
+                progress aria-label="Checking"
+              button press=stop buttonStyle="bordered" testId="connect-cancel":
+                text "Cancel"
+              button press=go disabled=!ready buttonStyle="bordered-prominent" testId="forgejo-connect":
+                text (busy ? "Checking…" : refused ? "Try Again" : "Connect")
+
+// One permission a token needs: what to choose, and what Notient does with it.
+component NeedRow:
+  props:
+    name: string
+    level: string
+    why: string
+    optional: bool
+  view:
+    column gap=1 width="100%":
+      row gap=8 align-items="baseline" width="100%":
+        text name font-weight=600 flex=1 min-width=0
+        text level color="AccentColor" font="-exact-subheadline" flex-shrink=0
+      text (optional ? `Optional. ${why}` : why) color="-exact-secondary-label" font="-exact-footnote"
+
+// How to connect a service, step by step, and exactly what its token may do.
+component ServiceHelp:
+  props:
+    service: Provider
+  derive github = service.id == "github"
+  view:
+    column id=`help-${service.id}` popover="auto" role="dialog" aria-label=`Help with ${service.name}` width="25rem" padding=18 gap=14 box-sizing="border-box" background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" testId=`help-${service.id}`:
+      row gap=10 align-items="center":
+        ServiceMark(id=service.id, size=22, color="")
+        text (service.available ? `Connecting ${service.name}` : service.name) font="-exact-headline" role="heading" flex=1 min-width=0
+      if !service.available:
+        text (service.id == "gitea" ? "Boards from Gitea repos. It works almost like Forgejo, so it is likely next." : service.id == "gitlab" ? "Boards from GitLab projects, with their issues as cards." : "Boards from Linear teams, with their issues as cards.")
+        text "There is nothing to set up yet. When it is ready, this will say which permissions it needs." color="-exact-secondary-label" font="-exact-footnote"
+      else:
+        column gap=8:
+          text (github ? "1. Press Create Token. GitHub opens with the name and permissions filled in." : "1. Enter your server’s address, then press Create Token. Forgejo opens with everything filled in.")
+          text (github ? "2. Under Repository access, choose the repos you want boards for. For an organization’s repos, change Resource owner first." : "2. Leave repository access on All. With Specific repositories, Forgejo doesn’t let Notient see who you are.")
+          text "3. Press Generate token, copy it, and paste it here."
+        column gap=10:
+          text "What the token needs" font-weight=600
+          NeedRow(name=(github ? "Issues" : "issue"), level="Read and write", why="Shows issues as cards, and moves, edits, comments on and closes them.", optional=false)
+          if github:
+            NeedRow(name="Metadata", level="Read", why="GitHub adds this itself. It lists your repos.", optional=false)
+            NeedRow(name="Webhooks", level="Read and write", why="Changes on GitHub show at once instead of within a minute.", optional=true)
+          else:
+            NeedRow(name="user", level="Read", why="Tells Notient which account is yours.", optional=false)
+            NeedRow(name="repository", level="Read and write", why="Lists your repos. Write is only for instant updates: Read is enough without them.", optional=false)
+        text (github ? "Notient can’t read or change your code with it. A classic token with the repo scope works too, but that one can. The token lasts a year; press New Token when it runs out." : "On a Forgejo older than 17 the page may not open. Go to Settings, Applications there and choose the same permissions by hand.") color="-exact-secondary-label" font="-exact-footnote"
+        text "Your token is stored encrypted on your Notient server and is never shown again." color="-exact-secondary-label" font="-exact-footnote"
+
 component Settings:
   props:
     route: number
@@ -5768,23 +6120,12 @@ component Settings:
     connect: action
     disconnect: action
     linking: bool
+    leaving: bool
+    stats: ForgejoRepos[]
+    returning: bool
+    makeBoard: action
     linkError: string
     done: action
-  // Each person connects their own account once, for all their boards: what they do in Notient is under their name there.
-  state address = ""
-  state token = ""
-  state adding = false
-  state had = 0
-  derive showForm = adding && integrations.accounts.length == had
-  derive cannotConnect = address.trim() == "" || token.trim() == "" || linking
-  action toggleAdding:
-    adding = !showForm
-    had = integrations.accounts.length
-    token = ""
-  action editAddress(v: string):
-    address = v
-  action editToken(v: string):
-    token = v
   state picking = false
   state nameDraft = shown
   state icon = avatarIcon
@@ -5833,33 +6174,27 @@ component Settings:
               button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
                 text (t == "general" ? "General" : "Integrations")
       if tab == "integrations" && integrations.supported:
+        for p in integrations.providers.filter(x => x.available) key=p.id:
+          ServiceCard(
+            service=p,
+            accounts=integrations.accounts.filter(a => a.provider == p.id),
+            stats=stats,
+            connect=connect,
+            disconnect=disconnect,
+            linking=linking,
+            leaving=leaving,
+            error=linkError,
+            returning=returning,
+            makeBoard=makeBoard
+          )
         section:
-          text "Connect an account once, then link boards to its repos. What you do on them is done there as you." color="-exact-secondary-label" font="-exact-footnote"
-          for a in integrations.accounts key=a.id:
-            row gap=8 align-items="center" testId=`account-${a.login}`:
-              column flex=1 min-width=0:
-                text a.login line-clamp=1
-                text `${integrations.providers.filter(p => p.id == a.provider).map(p => p.name).join("")} at ${hostOf(a.baseUrl)}` color="-exact-secondary-label" font="-exact-footnote" line-clamp=1
-              button press=disconnect(a.id) disabled=linking buttonStyle="bordered" color=(linking ? "-exact-tertiary-label" : "-exact-system-red") aria-label=`Disconnect ${a.login}` testId=`disconnect-${a.login}`:
-                text "Disconnect"
-          for p in integrations.providers key=p.id:
-            if p.available:
-              button press=toggleAdding testId=`connect-${p.id}`:
-                text (showForm ? "Cancel" : `Connect ${p.name}…`)
-              if showForm:
-                row:
-                  input value=address input=editAddress type="url" placeholder="https://forgejo.example.com" aria-label="Forgejo address" autocapitalize="none" autocorrect="off" testId="forgejo-address" flex=1 min-width=0 appearance="none" outline="none"
-                row:
-                  input value=token input=editToken type="password" placeholder="Access token" aria-label="Access token" testId="forgejo-token" flex=1 min-width=0 appearance="none" outline="none"
-                text "In Forgejo: Settings, Applications, Generate new token. It needs read for user and repository, and write for issue." font="-exact-footnote" color="-exact-secondary-label"
-                button press=connect(address, token) disabled=cannotConnect color=(cannotConnect ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-connect":
-                  text (linking ? "Connecting…" : "Connect")
-            else:
-              row gap=8 align-items="center" testId=`later-${p.id}`:
-                text p.name flex=1 min-width=0 color="-exact-tertiary-label"
-                text "Coming later" color="-exact-tertiary-label" font="-exact-footnote"
-          if linkError != "" && !linking:
-            text linkError color="-exact-system-red" font="-exact-footnote" testId="connect-error"
+          text "Coming later" color="-exact-secondary-label" font="-exact-footnote"
+          for p in integrations.providers.filter(x => !x.available) key=p.id:
+            row gap=12 align-items="center" testId=`later-${p.id}`:
+              ServiceMark(id=p.id, size=20, color="-exact-tertiary-label")
+              text p.name flex=1 min-width=0 color="-exact-secondary-label"
+              button popovertarget=`help-${p.id}` appearance="none" aria-label=`About ${p.name}` testId=`help-open-${p.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
+                image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
       else:
         section:
           row gap=14 align-items="center":
@@ -5975,6 +6310,10 @@ component Settings:
               testId="pw-done"
           button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
             text "Change Password"
+    // Help opens over the sheet; outside the list, so a closed one takes no room in it.
+    view position="absolute" top=0 left=0 width=0 height=0:
+      for p in integrations.providers key=p.id:
+        ServiceHelp(service=p)
 
 // A sidebar section's symbol at its own size, centred, so the wide list and the tall page weigh the same.
 component SideIcon:
@@ -6454,7 +6793,7 @@ component TaskEditor:
                     data-formats=fmtNow.formats
                     data-unavailable=fmtNow.unavailable
                     data-link=fmtNow.link
-                    markup="markdown"
+                    markup="markdown" data-markdown-links="true" data-markdown-tables="true"
                     rows=6
                     testId="task-notes"
                     flex=1
@@ -6758,7 +7097,7 @@ component TaskEditor:
                   row flex-wrap="wrap" gap=8:
                     for a in images key=a.id:
                       button appearance="none" press=zoom(a.url, images.map(x => x.url).join("\n")) aria-label="View image full size" testId=`task-image-view-${a.id}` padding=0:
-                        image a.url width=104 height=104
+                        image a.url width=104 height=104 alt=""
           if col != "left":
             if error != "" && !saving:
               section:
@@ -6993,7 +7332,7 @@ component NoteBlocks:
               aria-label=`Check off ${b.text}`
               testId=`view-task-${b.index}`
               outline="none"
-            text b.text markup="markdown"
+            text b.text markup="markdown" data-markdown-links="true" data-markdown-tables="true"
               flex=1
               min-width=0
               user-select="text"
@@ -7119,7 +7458,7 @@ component NoteBlocks:
                     size=18
                   )
         else:
-          text b.text markup="markdown"
+          text b.text markup="markdown" data-markdown-links="true" data-markdown-tables="true"
             user-select="text"
             overflow-wrap="break-word"
             width="100%"
@@ -7396,7 +7735,7 @@ component NoteEditor:
               data-formats=fmtNow.formats
               data-unavailable=fmtNow.unavailable
               data-link=fmtNow.link
-              markup="markdown"
+              markup="markdown" data-markdown-links="true" data-markdown-tables="true"
               testId="note-body"
               flex=1
               min-height=0
@@ -7565,14 +7904,13 @@ component DesktopSidebar:
       noteOver = "?"
   action noteDone:
     noteOver = "?"
-  action dropNote(f: string, e: DragEvent):
+  state noteDragged = ""
+  action noteBegan(id: string):
+    noteDragged = id
+  action dropNote(f: string):
     noteOver = "?"
-    match e.items.at(0):
-      some(x):
-        if notes.filter(n => n.id == x.data && n.folder != f).length > 0:
-          noteToFolder(x.data, f)
-      none:
-        noteOver = "?"
+    if notes.filter(n => n.id == noteDragged && n.folder != f).length > 0:
+      noteToFolder(noteDragged, f)
   derive noteRows = notesOpen ? sideNoteRows(notes, noteFolders, openedRows, query, selected) : 0
   derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
@@ -7631,7 +7969,7 @@ component DesktopSidebar:
                               for n in notes.filter(x => x.id == k) key=n.id:
                                 // The whole row is the grip and still opens on a click.
                                 if touch:
-                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
+                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragstart=noteBegan(n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote"
                                       font-weight=600
                                       line-clamp=1
@@ -7640,7 +7978,7 @@ component DesktopSidebar:
                                       min-width=0
                                       user-select="none"
                                 else:
-                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
+                                  link href=path("note", n.id) draggable=true dataTransfer=DataTransfer(text=n.title, type="x-exact/notient-note", data=n.id) dragstart=noteBegan(n.id) dragend=noteDone color="-exact-label" text-decoration="none" testId=`side-note-${n.id}` width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding-left=(noteFolders.length > 1 ? 24 + folderDepth(f) * 16 : 8) padding-right=8 border-radius=6 display="flex" align-items="center" background-color=(selected == n.id ? "light-dark(#dde4f0, #2e3441)" : "transparent") contextPopover="note-menu" contextmenu=openNoteMenu(n.id):
                                     text (n.title.trim() == "" ? "Untitled" : n.title) font="-exact-footnote"
                                       font-weight=600
                                       line-clamp=1
@@ -7780,9 +8118,9 @@ component ServerLine:
   view:
     row gap=4 align-items="center" testId="server-line" aria-label=`Server ${host}: ${state == "ok" ? "connected" : state == "auth" ? "sign-in refused" : state == "" ? "checking" : "not reachable"}`:
       if state == "ok":
-        image "symbol:checkmark" color="-exact-system-green" flex-shrink=0 testId="server-ok"
+        image "symbol:checkmark" color="-exact-system-green" flex-shrink=0 testId="server-ok" alt=""
       if state != "ok" && state != "":
-        image "symbol:alert" color="-exact-system-red" flex-shrink=0 testId="server-bad"
+        image "symbol:alert" color="-exact-system-red" flex-shrink=0 testId="server-bad" alt=""
       text (host == "" ? "Checking…" : host) color=(state == "auth" || state == "down" || state == "error" ? "-exact-system-red" : "-exact-secondary-label")
         font="-exact-caption2"
         line-clamp=1
@@ -8010,6 +8348,8 @@ component ForgejoSheet:
     sync: action
     savePeople: action
     unlink: action
+    watch: action
+    service: string
     copy: action
     close: action
     busy: bool
@@ -8033,7 +8373,7 @@ component ForgejoSheet:
     list id="forgejo" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
       if account.id == "":
         section:
-          text (linked ? `This board is ${link.name} in Forgejo. Connect your own account there to change it.` : "Connect your Forgejo account first. It is used for all your boards.") color="-exact-secondary-label" font="-exact-footnote"
+          text (linked ? `This board is ${link.name} in ${service}. Connect your own account there to change it.` : "Connect a Forgejo or GitHub account first. It is used for all your boards.") color="-exact-secondary-label" font="-exact-footnote"
           button press=settings testId="forgejo-settings":
             text "Open Settings"
       elif !linked:
@@ -8060,7 +8400,7 @@ component ForgejoSheet:
               progress aria-label="Loading" testId="forgejo-loading"
         if picked != "" && repo.name == picked && repo.labels.length > 0:
           section:
-            text "A column for each of these labels" color="-exact-secondary-label" font="-exact-footnote"
+            text "A column for each of these" color="-exact-secondary-label" font="-exact-footnote"
             for l in repo.labels key=l.id:
               row gap=10 align-items="center":
                 view width=12 height=12 border-radius=6 flex-shrink=0 background-color=dotOf(l.color)
@@ -8070,13 +8410,13 @@ component ForgejoSheet:
       else:
         section:
           row gap=8:
-            text (link.synced == 0 ? "Bringing the issues in…" : "Notient checks for changes every minute.") flex=1 min-width=0 color="-exact-secondary-label" font="-exact-footnote"
+            text (link.synced == 0 ? "Bringing the issues in…" : link.live ? "Instant updates are on." : "Notient checks for changes every minute.") flex=1 min-width=0 color="-exact-secondary-label" font="-exact-footnote"
           if link.error != "":
             text link.error color="-exact-system-red" font="-exact-footnote" testId="forgejo-link-error"
           button press=sync disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-sync":
             text (busy ? "Working…" : "Sync Now")
           link href=`${link.url}/issues` testId="forgejo-open":
-            text "Open in Forgejo"
+            text `Open in ${service}`
       if account.id != "" && (linked ? link.isOwner : picked != "" && repo.name == picked) && people.length > 0:
         section:
           text "People to assign. Bots can be given issues, but get no notifications." color="-exact-secondary-label" font="-exact-footnote"
@@ -8099,9 +8439,12 @@ component ForgejoSheet:
         section:
           button press=make(columns.map(l => l.id), chosen.map(p => p.login), bots.map(p => p.login)) disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-link":
             text (busy ? "Linking…" : fresh ? "Create Board" : `Link to ${picked}`)
-      if linked && link.hookUrl != "":
+      if linked && link.hookUrl != "" && !link.live:
         section:
-          text "Optional: a webhook makes changes show at once. In the repo’s Settings, Webhooks, add a Forgejo one for issue events with this address and secret." color="-exact-secondary-label" font="-exact-footnote"
+          text "With instant updates, changes there show here at once. Notient adds a webhook to the repo; your token has to allow that." color="-exact-secondary-label" font="-exact-footnote"
+          button press=watch disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-watch":
+            text "Turn On Instant Updates"
+          text "Or add one yourself in the repo’s settings, for issues and issue comments, as JSON, with this address and secret." color="-exact-secondary-label" font="-exact-footnote"
           button press=copy(link.hookUrl) testId="forgejo-copy-hook":
             text "Copy Address"
           button press=copy(link.hookSecret) testId="forgejo-copy-secret":
@@ -8570,7 +8913,7 @@ component EventEditor:
             data-formats=fmtNow.formats
             data-unavailable=fmtNow.unavailable
             data-link=fmtNow.link
-            markup="markdown"
+            markup="markdown" data-markdown-links="true" data-markdown-tables="true"
             rows=6
             testId="event-notes"
             flex=1

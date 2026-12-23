@@ -4,14 +4,132 @@
  *
  * Each opens the kept settings, runs its function in data/sources.ts and saves what that changed.
  */
-import { Store } from './data/platform';
-import { sources } from './data/sources';
+import { openStore } from './data/platform';
+import type { Store } from './data/platform';
+import {
+  loadSessionSource,
+  signInSource,
+  registerSource,
+  loadAuthOptionsSource,
+  checkServerSource,
+  loadServerSource,
+  saveServerSource,
+  signOutSource,
+  loadNotesSource,
+  createNoteDraftSource,
+  updateNoteSource,
+  patchNoteSource,
+  trashNoteSource,
+  restoreNoteSource,
+  deleteNoteSource,
+  loadNoteLinksSource,
+  createShareLinkSource,
+  revokeLinkSource,
+  loadNoteSharesSource,
+  shareNoteSource,
+  unshareNoteSource,
+  loadSharedSource,
+  loadPublicNoteSource,
+  uploadNoteImagesSource,
+  importNotesSource,
+  exportNotesSource,
+  loadListsSource,
+  highlightCodeSource,
+  createListSource,
+  loadTemplatesSource,
+  searchAllSource,
+  makeNoteFolderSource,
+  deleteNoteFolderSource,
+  saveNoteTemplateSource,
+  saveListTemplateSource,
+  deleteTemplateSource,
+  makeListFromTemplateSource,
+  renameUncategorizedSource,
+  loadTasksSource,
+  createTaskSource,
+  createTaskFullSource,
+  updateTaskSource,
+  setTaskDoneInSource,
+  setTaskDoneSource,
+  patchTaskSource,
+  moveTaskSource,
+  deleteTaskSource,
+  reorderTasksSource,
+  loadSubtasksSource,
+  loadMembersSource,
+  assignTaskSource,
+  loadNotificationsSource,
+  markNotificationsReadSource,
+  loadBoardSubtasksSource,
+  createSubtaskSource,
+  loadSectionsSource,
+  createSectionSource,
+  renameSectionSource,
+  updateSectionSource,
+  lucideIconsSource,
+  lucideSearchSource,
+  loadTaskFoldersSource,
+  createFolderSource,
+  updateListSource,
+  deleteListSource,
+  loadListSharesSource,
+  shareListWithSource,
+  unshareListSource,
+  loadSharedListsSource,
+  loadTaskHomeSource,
+  loadTaskNotesSource,
+  addTaskNoteSource,
+  removeTaskNoteSource,
+  loadAttachmentsSource,
+  uploadTaskImagesSource,
+  loadProfileSource,
+  updateNameSource,
+  updateStyleSource,
+  uploadAvatarSource,
+  removeAvatarSource,
+  changePasswordSource,
+  loadPrefsSource,
+  saveBackgroundSource,
+  saveAppearanceSource,
+  setListViewSource,
+  loadCalendarViewSource,
+  liveTicketSource,
+  loadRecentTasksSource,
+  loadRecentEventsSource,
+  loadCalendarsSource,
+  subscribeCalendarSource,
+  discoverCaldavSource,
+  connectCaldavSource,
+  syncCalendarSource,
+  createCalendarSource,
+  updateCalendarSource,
+  deleteCalendarSource,
+  createEventSource,
+  updateEventSource,
+  deleteEventSource,
+  placeTaskSource,
+  sortTasksSource,
+  placeSectionSource,
+  loadForgejoSource,
+  loadForgejoLinkSource,
+  loadAccountReposSource,
+  loadForgejoReposSource,
+  loadForgejoRepoSource,
+  loadForgejoPeopleSource,
+  connectForgejoSource,
+  disconnectForgejoSource,
+  linkForgejoSource,
+  saveForgejoPeopleSource,
+  watchForgejoSource,
+  syncForgejoSource,
+  unlinkForgejoSource,
+} from './data/sources';
 import type { Result } from './data/types';
 
 export const grants = `clock`;
 
 async function run<A extends unknown[], R>(source: (args: A, store: Store) => R | Promise<R>, args: A): Promise<R> {
-  const store = await Store.open();
+  const store = await openStore();
   try {
     return await source(args, store);
   } finally {
@@ -20,342 +138,351 @@ async function run<A extends unknown[], R>(source: (args: A, store: Store) => R 
 }
 
 export function loadSession(): Promise<Result<'loadSession'>> {
-  return run(sources.loadSession, []);
+  return run(loadSessionSource, []);
 }
 export function signIn(email: string, password: string): Promise<Result<'signIn'>> {
-  return run(sources.signIn, [email, password]);
+  return run(signInSource, [email, password]);
 }
 export function register(email: string, password: string, name: string): Promise<Result<'register'>> {
-  return run(sources.register, [email, password, name]);
+  return run(registerSource, [email, password, name]);
 }
 export function loadAuthOptions(): Promise<Result<'loadAuthOptions'>> {
-  return run(sources.loadAuthOptions, []);
+  return run(loadAuthOptionsSource, []);
 }
 export function checkServer(a0: string, a1: string): Promise<Result<'checkServer'>> {
-  return run(sources.checkServer, [a0, a1]);
+  return run(checkServerSource, [a0, a1]);
 }
 export function loadServer(): Promise<Result<'loadServer'>> {
-  return run(sources.loadServer, []);
+  return run(loadServerSource, []);
 }
 export function saveServer(url: string): Promise<Result<'saveServer'>> {
-  return run(sources.saveServer, [url]);
+  return run(saveServerSource, [url]);
 }
 export function signOut(): Promise<Result<'signOut'>> {
-  return run(sources.signOut, []);
+  return run(signOutSource, []);
 }
 export function loadNotes(): Promise<Result<'loadNotes'>> {
-  return run(sources.loadNotes, []);
+  return run(loadNotesSource, []);
 }
 export function createNoteDraft(title: string, body: string, folder: string, tags: string[], isPinned: boolean): Promise<Result<'createNoteDraft'>> {
-  return run(sources.createNoteDraft, [title, body, folder, tags, isPinned]);
+  return run(createNoteDraftSource, [title, body, folder, tags, isPinned]);
 }
 export function updateNote(id: string, title: string, body: string, isPinned: boolean, tags: string[], folder: string): Promise<Result<'updateNote'>> {
-  return run(sources.updateNote, [id, title, body, isPinned, tags, folder]);
+  return run(updateNoteSource, [id, title, body, isPinned, tags, folder]);
 }
 export function patchNote(id: string, isPinned: boolean, tags: string[], folder: string): Promise<Result<'patchNote'>> {
-  return run(sources.patchNote, [id, isPinned, tags, folder]);
+  return run(patchNoteSource, [id, isPinned, tags, folder]);
 }
 export function trashNote(id: string): Promise<Result<'trashNote'>> {
-  return run(sources.trashNote, [id]);
+  return run(trashNoteSource, [id]);
 }
 export function restoreNote(id: string): Promise<Result<'restoreNote'>> {
-  return run(sources.restoreNote, [id]);
+  return run(restoreNoteSource, [id]);
 }
 export function deleteNote(id: string): Promise<Result<'deleteNote'>> {
-  return run(sources.deleteNote, [id]);
+  return run(deleteNoteSource, [id]);
 }
 export function loadNoteLinks(noteId: string): Promise<Result<'loadNoteLinks'>> {
-  return run(sources.loadNoteLinks, [noteId]);
+  return run(loadNoteLinksSource, [noteId]);
 }
 export function createShareLink(noteId: string): Promise<Result<'createShareLink'>> {
-  return run(sources.createShareLink, [noteId]);
+  return run(createShareLinkSource, [noteId]);
 }
 export function revokeLink(linkId: string): Promise<Result<'revokeLink'>> {
-  return run(sources.revokeLink, [linkId]);
+  return run(revokeLinkSource, [linkId]);
 }
 export function loadNoteShares(noteId: string): Promise<Result<'loadNoteShares'>> {
-  return run(sources.loadNoteShares, [noteId]);
+  return run(loadNoteSharesSource, [noteId]);
 }
 export function shareNote(noteId: string, email: string, permission: string): Promise<Result<'shareNote'>> {
-  return run(sources.shareNote, [noteId, email, permission]);
+  return run(shareNoteSource, [noteId, email, permission]);
 }
 export function unshareNote(shareId: string): Promise<Result<'unshareNote'>> {
-  return run(sources.unshareNote, [shareId]);
+  return run(unshareNoteSource, [shareId]);
 }
 export function loadShared(): Promise<Result<'loadShared'>> {
-  return run(sources.loadShared, []);
+  return run(loadSharedSource, []);
 }
 export function loadPublicNote(slug: string): Promise<Result<'loadPublicNote'>> {
-  return run(sources.loadPublicNote, [slug]);
+  return run(loadPublicNoteSource, [slug]);
 }
 export function uploadNoteImages(noteId: string, files: string): Promise<Result<'uploadNoteImages'>> {
-  return run(sources.uploadNoteImages, [noteId, files]);
+  return run(uploadNoteImagesSource, [noteId, files]);
 }
 export function importNotes(a0: string): Promise<Result<'importNotes'>> {
-  return run(sources.importNotes, [a0]);
+  return run(importNotesSource, [a0]);
 }
 export function exportNotes(kind: string, id: string, folder: string, name: string, vaults: boolean): Promise<Result<'exportNotes'>> {
-  return run(sources.exportNotes, [kind, id, folder, name, vaults]);
+  return run(exportNotesSource, [kind, id, folder, name, vaults]);
 }
 export function loadLists(): Promise<Result<'loadLists'>> {
-  return run(sources.loadLists, []);
+  return run(loadListsSource, []);
 }
 export function highlightCode(body: string): Promise<Result<'highlightCode'>> {
-  return run(sources.highlightCode, [body]);
+  return run(highlightCodeSource, [body]);
 }
 export function createList(name: string, folderId: string, icon: string, color: string, grocery: boolean): Promise<Result<'createList'>> {
-  return run(sources.createList, [name, folderId, icon, color, grocery]);
+  return run(createListSource, [name, folderId, icon, color, grocery]);
 }
 export function loadTemplates(): Promise<Result<'loadTemplates'>> {
-  return run(sources.loadTemplates, []);
+  return run(loadTemplatesSource, []);
 }
 export function searchAll(q: string): Promise<Result<'searchAll'>> {
-  return run(sources.searchAll, [q]);
+  return run(searchAllSource, [q]);
 }
 export function makeNoteFolder(name: string, parent: string): Promise<Result<'makeNoteFolder'>> {
-  return run(sources.makeNoteFolder, [name, parent]);
+  return run(makeNoteFolderSource, [name, parent]);
 }
 export function deleteNoteFolder(path: string): Promise<Result<'deleteNoteFolder'>> {
-  return run(sources.deleteNoteFolder, [path]);
+  return run(deleteNoteFolderSource, [path]);
 }
 export function saveNoteTemplate(name: string, title: string, body: string): Promise<Result<'saveNoteTemplate'>> {
-  return run(sources.saveNoteTemplate, [name, title, body]);
+  return run(saveNoteTemplateSource, [name, title, body]);
 }
 export function saveListTemplate(listId: string, name: string): Promise<Result<'saveListTemplate'>> {
-  return run(sources.saveListTemplate, [listId, name]);
+  return run(saveListTemplateSource, [listId, name]);
 }
 export function deleteTemplate(id: string): Promise<Result<'deleteTemplate'>> {
-  return run(sources.deleteTemplate, [id]);
+  return run(deleteTemplateSource, [id]);
 }
 export function makeListFromTemplate(name: string, json: string): Promise<Result<'makeListFromTemplate'>> {
-  return run(sources.makeListFromTemplate, [name, json]);
+  return run(makeListFromTemplateSource, [name, json]);
 }
 export function renameUncategorized(id: string, name: string): Promise<Result<'renameUncategorized'>> {
-  return run(sources.renameUncategorized, [id, name]);
+  return run(renameUncategorizedSource, [id, name]);
 }
 export function loadTasks(listId: string): Promise<Result<'loadTasks'>> {
-  return run(sources.loadTasks, [listId]);
+  return run(loadTasksSource, [listId]);
 }
 export function createTask(listId: string, sectionId: string, title: string): Promise<Result<'createTask'>> {
-  return run(sources.createTask, [listId, sectionId, title]);
+  return run(createTaskSource, [listId, sectionId, title]);
 }
 export function createTaskFull(listId: string, sectionId: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[]): Promise<Result<'createTaskFull'>> {
-  return run(sources.createTaskFull, [listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags]);
+  return run(createTaskFullSource, [listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags]);
 }
 export function updateTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[], listId: string, sectionId: string): Promise<Result<'updateTask'>> {
-  return run(sources.updateTask, [id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId]);
+  return run(updateTaskSource, [id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId]);
 }
 export function setTaskDoneIn(id: string, done: boolean, doneSection: string): Promise<Result<'setTaskDoneIn'>> {
-  return run(sources.setTaskDoneIn, [id, done, doneSection]);
+  return run(setTaskDoneInSource, [id, done, doneSection]);
 }
 export function setTaskDone(id: string, done: boolean): Promise<Result<'setTaskDone'>> {
-  return run(sources.setTaskDone, [id, done]);
+  return run(setTaskDoneSource, [id, done]);
 }
 export function patchTask(id: string, flagged: boolean, priority: number): Promise<Result<'patchTask'>> {
-  return run(sources.patchTask, [id, flagged, priority]);
+  return run(patchTaskSource, [id, flagged, priority]);
 }
 export function moveTask(id: string, listId: string, sectionId: string): Promise<Result<'moveTask'>> {
-  return run(sources.moveTask, [id, listId, sectionId]);
+  return run(moveTaskSource, [id, listId, sectionId]);
 }
 export function deleteTask(id: string): Promise<Result<'deleteTask'>> {
-  return run(sources.deleteTask, [id]);
+  return run(deleteTaskSource, [id]);
 }
 export function reorderTasks(listId: string, dragged: string, before: string): Promise<Result<'reorderTasks'>> {
-  return run(sources.reorderTasks, [listId, dragged, before]);
+  return run(reorderTasksSource, [listId, dragged, before]);
 }
 export function loadSubtasks(parentId: string): Promise<Result<'loadSubtasks'>> {
-  return run(sources.loadSubtasks, [parentId]);
+  return run(loadSubtasksSource, [parentId]);
 }
 export function loadMembers(listId: string): Promise<Result<'loadMembers'>> {
-  return run(sources.loadMembers, [listId]);
+  return run(loadMembersSource, [listId]);
 }
 export function assignTask(id: string, assigneeId: string): Promise<Result<'assignTask'>> {
-  return run(sources.assignTask, [id, assigneeId]);
+  return run(assignTaskSource, [id, assigneeId]);
 }
 export function loadNotifications(): Promise<Result<'loadNotifications'>> {
-  return run(sources.loadNotifications, []);
+  return run(loadNotificationsSource, []);
 }
 export function markNotificationsRead(): Promise<Result<'markNotificationsRead'>> {
-  return run(sources.markNotificationsRead, []);
+  return run(markNotificationsReadSource, []);
 }
 export function loadBoardSubtasks(listId: string): Promise<Result<'loadBoardSubtasks'>> {
-  return run(sources.loadBoardSubtasks, [listId]);
+  return run(loadBoardSubtasksSource, [listId]);
 }
 export function createSubtask(listId: string, parentId: string, title: string): Promise<Result<'createSubtask'>> {
-  return run(sources.createSubtask, [listId, parentId, title]);
+  return run(createSubtaskSource, [listId, parentId, title]);
 }
 export function loadSections(listId: string): Promise<Result<'loadSections'>> {
-  return run(sources.loadSections, [listId]);
+  return run(loadSectionsSource, [listId]);
 }
 export function createSection(listId: string, name: string, icon: string, color: string): Promise<Result<'createSection'>> {
-  return run(sources.createSection, [listId, name, icon, color]);
+  return run(createSectionSource, [listId, name, icon, color]);
 }
 export function renameSection(a0: string, sectionId: string, name: string): Promise<Result<'renameSection'>> {
-  return run(sources.renameSection, [a0, sectionId, name]);
+  return run(renameSectionSource, [a0, sectionId, name]);
 }
 export function updateSection(a0: string, sectionId: string, icon: string, color: string): Promise<Result<'updateSection'>> {
-  return run(sources.updateSection, [a0, sectionId, icon, color]);
+  return run(updateSectionSource, [a0, sectionId, icon, color]);
 }
-export function lucideIcon(name: string): Promise<Result<'lucideIcon'>> {
-  return run(sources.lucideIcon, [name]);
+export function lucideIcons(names: string): Promise<Result<'lucideIcons'>> {
+  return run(lucideIconsSource, [names]);
 }
 export function lucideSearch(q: string): Promise<Result<'lucideSearch'>> {
-  return run(sources.lucideSearch, [q]);
+  return run(lucideSearchSource, [q]);
 }
 export function loadTaskFolders(): Promise<Result<'loadTaskFolders'>> {
-  return run(sources.loadTaskFolders, []);
+  return run(loadTaskFoldersSource, []);
 }
 export function createFolder(name: string): Promise<Result<'createFolder'>> {
-  return run(sources.createFolder, [name]);
+  return run(createFolderSource, [name]);
 }
 export function updateList(id: string, name: string, folderId: string, icon: string, color: string, grocery: boolean): Promise<Result<'updateList'>> {
-  return run(sources.updateList, [id, name, folderId, icon, color, grocery]);
+  return run(updateListSource, [id, name, folderId, icon, color, grocery]);
 }
 export function deleteList(id: string): Promise<Result<'deleteList'>> {
-  return run(sources.deleteList, [id]);
+  return run(deleteListSource, [id]);
 }
 export function loadListShares(listId: string): Promise<Result<'loadListShares'>> {
-  return run(sources.loadListShares, [listId]);
+  return run(loadListSharesSource, [listId]);
 }
 export function shareListWith(listId: string, email: string, permission: string): Promise<Result<'shareListWith'>> {
-  return run(sources.shareListWith, [listId, email, permission]);
+  return run(shareListWithSource, [listId, email, permission]);
 }
 export function unshareList(shareId: string): Promise<Result<'unshareList'>> {
-  return run(sources.unshareList, [shareId]);
+  return run(unshareListSource, [shareId]);
 }
 export function loadSharedLists(): Promise<Result<'loadSharedLists'>> {
-  return run(sources.loadSharedLists, []);
+  return run(loadSharedListsSource, []);
+}
+export function loadTaskHome(taskId: string): Promise<string> {
+  return run(loadTaskHomeSource, [taskId]);
 }
 export function loadTaskNotes(taskId: string): Promise<Result<'loadTaskNotes'>> {
-  return run(sources.loadTaskNotes, [taskId]);
+  return run(loadTaskNotesSource, [taskId]);
 }
 export function addTaskNote(taskId: string, body: string): Promise<Result<'addTaskNote'>> {
-  return run(sources.addTaskNote, [taskId, body]);
+  return run(addTaskNoteSource, [taskId, body]);
 }
 export function removeTaskNote(taskId: string, noteId: string): Promise<Result<'removeTaskNote'>> {
-  return run(sources.removeTaskNote, [taskId, noteId]);
+  return run(removeTaskNoteSource, [taskId, noteId]);
 }
 export function loadAttachments(taskId: string): Promise<Result<'loadAttachments'>> {
-  return run(sources.loadAttachments, [taskId]);
+  return run(loadAttachmentsSource, [taskId]);
 }
 export function uploadTaskImages(taskId: string, files: string): Promise<Result<'uploadTaskImages'>> {
-  return run(sources.uploadTaskImages, [taskId, files]);
+  return run(uploadTaskImagesSource, [taskId, files]);
 }
 export function loadProfile(): Promise<Result<'loadProfile'>> {
-  return run(sources.loadProfile, []);
+  return run(loadProfileSource, []);
 }
 export function updateName(name: string): Promise<Result<'updateName'>> {
-  return run(sources.updateName, [name]);
+  return run(updateNameSource, [name]);
 }
 export function updateStyle(icon: string, color: string): Promise<Result<'updateStyle'>> {
-  return run(sources.updateStyle, [icon, color]);
+  return run(updateStyleSource, [icon, color]);
 }
 export function uploadAvatar(): Promise<Result<'uploadAvatar'>> {
-  return run(sources.uploadAvatar, []);
+  return run(uploadAvatarSource, []);
 }
 export function removeAvatar(): Promise<Result<'removeAvatar'>> {
-  return run(sources.removeAvatar, []);
+  return run(removeAvatarSource, []);
 }
 export function changePassword(current: string, next: string): Promise<Result<'changePassword'>> {
-  return run(sources.changePassword, [current, next]);
+  return run(changePasswordSource, [current, next]);
 }
 export function loadPrefs(): Promise<Result<'loadPrefs'>> {
-  return run(sources.loadPrefs, []);
+  return run(loadPrefsSource, []);
 }
 export function saveBackground(scheme: string, value: string): Promise<Result<'saveBackground'>> {
-  return run(sources.saveBackground, [scheme, value]);
+  return run(saveBackgroundSource, [scheme, value]);
 }
 export function saveAppearance(value: string): Promise<Result<'saveAppearance'>> {
-  return run(sources.saveAppearance, [value]);
+  return run(saveAppearanceSource, [value]);
 }
 export function setListView(id: string, mode: string): Promise<Result<'setListView'>> {
-  return run(sources.setListView, [id, mode]);
+  return run(setListViewSource, [id, mode]);
 }
 export function loadCalendarView(today: string, anchor: string, mode: string, offset: number): Promise<Result<'loadCalendarView'>> {
-  return run(sources.loadCalendarView, [today, anchor, mode, offset]);
+  return run(loadCalendarViewSource, [today, anchor, mode, offset]);
 }
 export function liveTicket(attempt: number): Promise<Result<'liveTicket'>> {
-  return run(sources.liveTicket, [attempt]);
+  return run(liveTicketSource, [attempt]);
 }
 export function loadRecentTasks(): Promise<Result<'loadRecentTasks'>> {
-  return run(sources.loadRecentTasks, []);
+  return run(loadRecentTasksSource, []);
 }
 export function loadRecentEvents(today: string, hidden: string[]): Promise<Result<'loadRecentEvents'>> {
-  return run(sources.loadRecentEvents, [today, hidden]);
+  return run(loadRecentEventsSource, [today, hidden]);
 }
 export function loadCalendars(): Promise<Result<'loadCalendars'>> {
-  return run(sources.loadCalendars, []);
+  return run(loadCalendarsSource, []);
 }
 export function subscribeCalendar(url: string, name: string, username: string, password: string): Promise<Result<'subscribeCalendar'>> {
-  return run(sources.subscribeCalendar, [url, name, username, password]);
+  return run(subscribeCalendarSource, [url, name, username, password]);
 }
 export function discoverCaldav(url: string, username: string, password: string): Promise<Result<'discoverCaldav'>> {
-  return run(sources.discoverCaldav, [url, username, password]);
+  return run(discoverCaldavSource, [url, username, password]);
 }
 export function connectCaldav(url: string, username: string, password: string, picked: string): Promise<Result<'connectCaldav'>> {
-  return run(sources.connectCaldav, [url, username, password, picked]);
+  return run(connectCaldavSource, [url, username, password, picked]);
 }
 export function syncCalendar(id: string): Promise<Result<'syncCalendar'>> {
-  return run(sources.syncCalendar, [id]);
+  return run(syncCalendarSource, [id]);
 }
 export function createCalendar(name: string): Promise<Result<'createCalendar'>> {
-  return run(sources.createCalendar, [name]);
+  return run(createCalendarSource, [name]);
 }
 export function updateCalendar(id: string, name: string, color: string, isActive: boolean): Promise<Result<'updateCalendar'>> {
-  return run(sources.updateCalendar, [id, name, color, isActive]);
+  return run(updateCalendarSource, [id, name, color, isActive]);
 }
 export function deleteCalendar(id: string): Promise<Result<'deleteCalendar'>> {
-  return run(sources.deleteCalendar, [id]);
+  return run(deleteCalendarSource, [id]);
 }
 export function createEvent(calendarId: string, title: string, notes: string, url: string, location: string, allDay: boolean, startDay: string, startTime: string, endDay: string, endTime: string, repeat: string, alert: string, attendees: string[]): Promise<Result<'createEvent'>> {
-  return run(sources.createEvent, [calendarId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees]);
+  return run(createEventSource, [calendarId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees]);
 }
 export function updateEvent(eventId: string, title: string, notes: string, url: string, location: string, allDay: boolean, startDay: string, startTime: string, endDay: string, endTime: string, repeat: string, alert: string, attendees: string[]): Promise<Result<'updateEvent'>> {
-  return run(sources.updateEvent, [eventId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees]);
+  return run(updateEventSource, [eventId, title, notes, url, location, allDay, startDay, startTime, endDay, endTime, repeat, alert, attendees]);
 }
 export function deleteEvent(eventId: string): Promise<Result<'deleteEvent'>> {
-  return run(sources.deleteEvent, [eventId]);
+  return run(deleteEventSource, [eventId]);
 }
 export function placeTask(listId: string, taskId: string, sectionId: string, before: string, doneFlag: string): Promise<Result<'placeTask'>> {
-  return run(sources.placeTask, [listId, taskId, sectionId, before, doneFlag]);
+  return run(placeTaskSource, [listId, taskId, sectionId, before, doneFlag]);
 }
 export function sortTasks(listId: string, spec: string): Promise<Result<'sortTasks'>> {
-  return run(sources.sortTasks, [listId, spec]);
+  return run(sortTasksSource, [listId, spec]);
 }
 export function placeSection(listId: string, id: string, before: string): Promise<Result<'placeSection'>> {
-  return run(sources.placeSection, [listId, id, before]);
+  return run(placeSectionSource, [listId, id, before]);
 }
 // Boards linked to a Forgejo repo (documentation/backend/services/forgejo.md).
 export function loadForgejo(): Promise<Result<'loadForgejo'>> {
-  return run(sources.loadForgejo, []);
+  return run(loadForgejoSource, []);
 }
 export function loadForgejoLink(listId: string): Promise<Result<'loadForgejoLink'>> {
-  return run(sources.loadForgejoLink, [listId]);
+  return run(loadForgejoLinkSource, [listId]);
+}
+export function loadAccountRepos(ids: string): Promise<Result<'loadAccountRepos'>> {
+  return run(loadAccountReposSource, [ids]);
 }
 export function loadForgejoRepos(accountId: string): Promise<Result<'loadForgejoRepos'>> {
-  return run(sources.loadForgejoRepos, [accountId]);
+  return run(loadForgejoReposSource, [accountId]);
 }
 export function loadForgejoRepo(accountId: string, name: string): Promise<Result<'loadForgejoRepo'>> {
-  return run(sources.loadForgejoRepo, [accountId, name]);
+  return run(loadForgejoRepoSource, [accountId, name]);
 }
 export function loadForgejoPeople(listId: string): Promise<Result<'loadForgejoPeople'>> {
-  return run(sources.loadForgejoPeople, [listId]);
+  return run(loadForgejoPeopleSource, [listId]);
 }
-export function connectForgejo(address: string, token: string): Promise<Result<'connectForgejo'>> {
-  return run(sources.connectForgejo, [address, token]);
+export function connectForgejo(provider: string, address: string, token: string): Promise<Result<'connectForgejo'>> {
+  return run(connectForgejoSource, [provider, address, token]);
 }
 export function disconnectForgejo(accountId: string): Promise<Result<'disconnectForgejo'>> {
-  return run(sources.disconnectForgejo, [accountId]);
+  return run(disconnectForgejoSource, [accountId]);
 }
 export function linkForgejo(listId: string, accountId: string, name: string, labelIds: string[], people: string[], bots: string[]): Promise<Result<'linkForgejo'>> {
-  return run(sources.linkForgejo, [listId, accountId, name, labelIds, people, bots]);
+  return run(linkForgejoSource, [listId, accountId, name, labelIds, people, bots]);
 }
 export function saveForgejoPeople(listId: string, people: string[], bots: string[]): Promise<Result<'saveForgejoPeople'>> {
-  return run(sources.saveForgejoPeople, [listId, people, bots]);
+  return run(saveForgejoPeopleSource, [listId, people, bots]);
+}
+export function watchForgejo(listId: string): Promise<Result<'watchForgejo'>> {
+  return run(watchForgejoSource, [listId]);
 }
 export function syncForgejo(listId: string): Promise<Result<'syncForgejo'>> {
-  return run(sources.syncForgejo, [listId]);
+  return run(syncForgejoSource, [listId]);
 }
 export function unlinkForgejo(listId: string): Promise<Result<'unlinkForgejo'>> {
-  return run(sources.unlinkForgejo, [listId]);
+  return run(unlinkForgejoSource, [listId]);
 }
