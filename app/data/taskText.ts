@@ -52,8 +52,16 @@ const unHtml = (t: string): string =>
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<\/?(?:p|div|span|sub|sup|blockquote|h[1-6]|ul|ol|li|center|picture|source|details|summary|u|ins|small|font|hr|table|thead|tbody|tr|td|th)\b[^>]*>/gi, ''));
 
-// Markdown's other ways to write a link, <scheme:…> and "[name]: address", would go around `whole`.
-const unReference = (t: string): string => t.replace(/<([a-z][a-z0-9+.-]*:[^>]*)>/gi, '$1').replace(/^(\s*)\[([^\]]+)\]:/, '$1$2:');
+/**
+ * The last word on every text that is drawn as Markdown: whatever the steps before it left or put together, no link can
+ * form but to a web or mail address. "](" before anything else is parted, "<scheme:" loses its bracket, and "[name]:"
+ * (an address given elsewhere) is no longer one.
+ */
+const guarded = (t: string): string =>
+  t
+    .replace(/<+(?=[a-z][a-z0-9+.-]*:)(?!<*(?:https?:\/\/|mailto:))/gi, '')
+    .replace(/\](\s*):/g, '] $1:')
+    .replace(/\]\((?!(?:https?:\/\/|mailto:)[^\s<>]+\))/gi, '] (');
 
 /** One piece of text with its HTML turned into Markdown and its links made whole; code in it is left alone. */
 const inline = (t: string, repoUrl: string): string =>
@@ -65,7 +73,7 @@ const inline = (t: string, repoUrl: string): string =>
         : unHtml(part)
             .split(LINK)
             .map((p, j) => {
-              if (j % 2 === 0) return repoUrl === '' ? unReference(p) : unReference(p).replace(/(^|[\s(,:])#(\d+)\b/g, (_, before: string, n: string) => `${before}[#${n}](${repoUrl}/issues/${n})`);
+              if (j % 2 === 0) return repoUrl === '' ? p : p.replace(/(^|[\s(,:])#(\d+)\b/g, (_, before: string, n: string) => `${before}[#${n}](${repoUrl}/issues/${n})`);
               if (p.startsWith('http')) return p;
               // A picture among words is its name, linked: Exact draws none there.
               const badge = /^\[!\[([^\]]*)\]\([^)]*\)\]\(([^)\s]*)[^)]*\)$/.exec(p) ?? /^!\[([^\]]*)\]\(([^)\s]*)[^)]*\)$/.exec(p);
@@ -149,7 +157,9 @@ export const textBlocks = (body: string, repoUrl: string): TextBlock[] => {
   let run: { kind: string; lines: string[]; index: number } | null = null;
   const within = (): string[] => folds.map((f) => f.key);
   const add = (kind: string, text: string, index: number, more: Partial<TextBlock> = {}): void => {
-    blocks.push({ key: `${kind}${index}-${blocks.length}`, kind, text, index, line: '', checked: false, depth: 0, within: within(), url: '', links: kind === 'code' || kind === 'image' ? [] : linksIn(text), rows: [], ...more });
+    // Code and a picture's words are not read as Markdown.
+    const safe = kind === 'code' || kind === 'image' ? text : guarded(text);
+    blocks.push({ key: `${kind}${index}-${blocks.length}`, kind, text: safe, index, line: '', checked: false, depth: 0, within: within(), url: '', links: kind === 'code' || kind === 'image' ? [] : linksIn(safe), rows: [], ...more });
   };
   const flush = (): void => {
     if (run === null) return;
@@ -158,7 +168,7 @@ export const textBlocks = (body: string, repoUrl: string): TextBlock[] => {
     // A new line is a new line, as the services show it; lists and tables have their own.
     const own = (l: string): boolean => ITEM.test(l) || l.trimStart().startsWith('|') || /^\s{2,}\S/.test(l);
     if (kind === 'table') {
-      add('table', lines.join('\n'), index, { rows: lines.filter((_, i) => i !== 1).map((l) => ({ cells: cellsOf(l) })) });
+      add('table', lines.join('\n'), index, { rows: lines.filter((_, i) => i !== 1).map((l) => ({ cells: cellsOf(l).map(guarded) })) });
       return;
     }
     const text = lines.map((l, i) => (i < lines.length - 1 && !own(l) && !own(lines.at(i + 1) ?? '') ? `${l.trimEnd()}  ` : l)).join('\n');
