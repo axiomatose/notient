@@ -82,6 +82,13 @@ jobs:
           path: exact-bin
           key: ${{ steps.exact-bin.outputs.cache-primary-key }}
 
+      # The web build compiles a small part of Exact offline; with the tool from the cache nothing has downloaded its sources yet.
+      - name: Download Exact's Rust dependencies
+        working-directory: exact
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fetch --locked
+
       - name: Build the web app
         working-directory: notient/app
         env:

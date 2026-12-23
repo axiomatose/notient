@@ -10,10 +10,11 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { settled } from './ios-source.mjs';
 import { PAINTS } from '../modules/notient/web/paints.mjs';
 
 const file = join(process.argv[2], 'app.contract');
-let s = readFileSync(file, 'utf8');
+let s = settled(readFileSync(file, 'utf8'), false);
 function swap(from, to, least = 1) {
   const n = s.split(from).length - 1;
   if (typeof from === 'string' ? n < least : !s.match(from)) throw new Error(`web-source: nothing matches ${from}`);

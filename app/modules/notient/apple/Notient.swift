@@ -10,6 +10,9 @@ import Security
 import UniformTypeIdentifiers
 #if os(macOS)
   import AppKit
+#else
+  import PhotosUI
+  import UIKit
 #endif
 
 import struct ExactModules.CallContext
@@ -141,7 +144,8 @@ final class NotientModule: ExactModule {
       guard await panel.beginSheetModal(for: window) == .OK else { return "" }
       return Self.handOut(panel.urls)
     #else
-      return ""
+      guard let top = topController() else { return "" }
+      return Self.handOut(await PhotoPick.run(over: top, many: args.many))
     #endif
   }
 
@@ -200,18 +204,18 @@ final class NotientModule: ExactModule {
   /// Downloads an export, then asks where to keep it. `status` as in `request`, or -1 when the file could not be written;
   /// not `saved` with a good status means the person cancelled.
   func saveExport(context: CallContext, args: LocalNotient_SaveExportArgs) async throws -> SavedExport {
+    var request = try Self.authorized(args.server, args.path)
+    request.timeoutInterval = 120
+    guard let (download, response) = try? await Self.http.download(for: request),
+      let reply = response as? HTTPURLResponse
+    else { return SavedExport(status: 0, saved: false, count: 0, skipped: 0) }
+    defer { try? FileManager.default.removeItem(at: download) }
+    let count = Double(reply.value(forHTTPHeaderField: "x-notes-exported") ?? "1") ?? 1
+    let skipped = Double(reply.value(forHTTPHeaderField: "x-vault-skipped") ?? "0") ?? 0
+    func answer(_ status: Int, saved: Bool = false) -> SavedExport {
+      SavedExport(status: Double(status), saved: saved, count: count, skipped: skipped)
+    }
     #if os(macOS)
-      var request = try Self.authorized(args.server, args.path)
-      request.timeoutInterval = 120
-      guard let (download, response) = try? await Self.http.download(for: request),
-        let reply = response as? HTTPURLResponse
-      else { return SavedExport(status: 0, saved: false, count: 0, skipped: 0) }
-      defer { try? FileManager.default.removeItem(at: download) }
-      let count = Double(reply.value(forHTTPHeaderField: "x-notes-exported") ?? "1") ?? 1
-      let skipped = Double(reply.value(forHTTPHeaderField: "x-vault-skipped") ?? "0") ?? 0
-      func answer(_ status: Int, saved: Bool = false) -> SavedExport {
-        SavedExport(status: Double(status), saved: saved, count: count, skipped: skipped)
-      }
       guard reply.statusCode == 200, let window = sheetParent() else { return answer(reply.statusCode) }
       let panel = NSSavePanel()
       panel.nameFieldStringValue = args.name
@@ -225,7 +229,27 @@ final class NotientModule: ExactModule {
         return answer(-1)
       }
     #else
-      return SavedExport(status: -1, saved: false, count: 0, skipped: 0)
+      guard reply.statusCode == 200, let top = topController() else { return answer(reply.statusCode) }
+      // The share sheet (Save to Files, AirDrop, Mail) shows the file by its name, so it gets one, in a folder of its own.
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let file = folder.appendingPathComponent(args.name.replacing(/[\/:]/, with: "-"))
+      do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: download, to: file)
+      } catch {
+        return answer(-1)
+      }
+      let saved = await withCheckedContinuation { done in
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in done.resume(returning: completed) }
+        // iPad shows it as a popover, which has to point somewhere.
+        sheet.popoverPresentationController?.sourceView = top.view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+        sheet.popoverPresentationController?.permittedArrowDirections = []
+        top.present(sheet, animated: true)
+      }
+      return answer(200, saved: saved)
     #endif
   }
 
@@ -353,6 +377,16 @@ final class NotientModule: ExactModule {
       while let sheet = top?.attachedSheet { top = sheet }
       return top
     }
+  #else
+    /// The screen on top, over any sheet that is up.
+    private func topController() -> UIViewController? {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+      let window = scene?.keyWindow
+      var top = window?.rootViewController
+      while let shown = top?.presentedViewController, !shown.isBeingDismissed { top = shown }
+      return top
+    }
   #endif
 
   // MARK: live updates and the window
@@ -425,6 +459,7 @@ final class NotientModule: ExactModule {
         }
         continuation.onTermination = { _ in watcher.cancel() }
       #else
+        MarkdownLook.start()
         continuation.yield(Titlebar(left: 0))
       #endif
     }
@@ -478,6 +513,229 @@ final class NotientModule: ExactModule {
     return SecItemAdd(fresh as CFDictionary, nil) == errSecSuccess
   }
 }
+
+#if !os(macOS)
+  /// Draws the Markdown while it is typed. Exact 3 does that on macOS and the web; on iOS its field shows plain text. This
+  /// only changes how the characters look, never the characters, so the field, its undo and what Exact reads are untouched.
+  @MainActor
+  private enum MarkdownLook {
+    /// The `testId`s of the Markdown fields.
+    private static let fields: Set<String> = ["note-body", "task-notes", "event-notes"]
+    private static let most = 60_000
+    private static var watching: NSObjectProtocol?
+    private static var changed: Set<ObjectIdentifier> = []
+    private static var drawing = false
+
+    static func start() {
+      guard watching == nil else { return }
+      for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidChangeNotification] {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+          guard Thread.isMainThread, let id = (note.object as? UITextView).map(ObjectIdentifier.init) else { return }
+          MainActor.assumeIsolated { tellCaret(id) }
+        }
+      }
+      // Every change goes through the storage: typing, the format bar, and Exact putting its own font back.
+      watching = NotificationCenter.default.addObserver(
+        forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: nil
+      ) { note in
+        let id = (note.object as? NSTextStorage).map(ObjectIdentifier.init)
+        guard Thread.isMainThread, let id else { return }
+        MainActor.assumeIsolated {
+          guard !drawing else { return }
+          if changed.isEmpty { DispatchQueue.main.async { pass() } }
+          changed.insert(id)
+        }
+      }
+    }
+
+    /// Exact misses where the caret is after the first tap in a field and after typing; asked again a moment later, it tells.
+    private static var telling: Task<Void, Never>?
+    private static func tellCaret(_ id: ObjectIdentifier) {
+      telling?.cancel()
+      telling = Task {
+        try? await Task.sleep(for: .milliseconds(60))
+        guard !Task.isCancelled else { return }
+        func find(_ view: UIView) -> UITextView? {
+          if let text = view as? UITextView { return ObjectIdentifier(text) == id ? text : nil }
+          for child in view.subviews { if let found = find(child) { return found } }
+          return nil
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+          for window in scene.windows {
+            guard let view = find(window), view.isFirstResponder, fields.contains(view.accessibilityIdentifier ?? "") else { continue }
+            view.delegate?.textViewDidChangeSelection?(view)
+          }
+        }
+      }
+    }
+
+    private static func pass() {
+      let storages = changed
+      changed = []
+      func visit(_ view: UIView) {
+        if let text = view as? UITextView {
+          if storages.contains(ObjectIdentifier(text.textStorage)), fields.contains(text.accessibilityIdentifier ?? "") { draw(text) }
+          return
+        }
+        view.subviews.forEach(visit)
+      }
+      for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach(visit) }
+    }
+
+    private static func rule(_ pattern: String) -> NSRegularExpression {
+      try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
+    }
+    private static let fence = rule("^(```|~~~)[^\\n]*\\n[\\s\\S]*?(?:^\\1[ \\t]*$|\\z)")
+    private static let heading = rule("^(#{1,6} )(.*)$")
+    private static let quote = rule("^(> ?)(.*)$")
+    private static let mark = rule("^[ \\t]*([-*+] \\[[ xX]\\]|[-*+]|\\d+[.)])(?= )")
+    private static let line = rule("^ {0,3}(-{3,}|\\*{3,}|_{3,})[ \\t]*$")
+    private static let code = rule("(`)([^`\\n]+)(`)")
+    private static let both = rule("(\\*\\*\\*)(?=\\S)([^\\n]+?)(?<=\\S)(\\*\\*\\*)")
+    private static let bold = rule("(?<!\\*)(\\*\\*)(?=[^\\s*])([^\\n]+?)(?<=[^\\s*])(\\*\\*)(?!\\*)")
+    private static let italic = rule("(?<![*\\w])([*_])(?=[^\\s*_])([^*_\\n]+?)(?<=[^\\s*_])(\\1)(?![*\\w])")
+    private static let strike = rule("(~~)(?=\\S)([^\\n]+?)(?<=\\S)(~~)")
+    private static let link = rule("(!?\\[)([^\\]\\n]*)(\\]\\([^)\\n]*\\))")
+
+    private static func draw(_ view: UITextView) {
+      let storage = view.textStorage
+      // While a keyboard is still composing (Japanese, dictation) the text is not settled.
+      guard view.markedTextRange == nil, storage.length > 0, storage.length < most else { return }
+      // The first character always keeps Exact's own font and colour: that is the one it compares with.
+      guard let base = storage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont else { return }
+      let ink = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor ?? .label
+      let faint = UIColor.tertiaryLabel
+      let text = storage.string
+      let all = NSRange(location: 0, length: storage.length)
+      let mono = UIFont.monospacedSystemFont(ofSize: base.pointSize * 0.92, weight: .regular)
+      drawing = true
+      defer { drawing = false }
+      storage.beginEditing()
+      storage.addAttributes([.font: base, .foregroundColor: ink], range: all)
+      storage.removeAttribute(.backgroundColor, range: all)
+      storage.removeAttribute(.strikethroughStyle, range: all)
+
+      func traits(_ range: NSRange, _ add: UIFontDescriptor.SymbolicTraits) {
+        storage.enumerateAttribute(.font, in: range) { value, part, _ in
+          let font = value as? UIFont ?? base
+          guard let made = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(add)) else { return }
+          storage.addAttribute(.font, value: UIFont(descriptor: made, size: font.pointSize), range: part)
+        }
+      }
+      func colour(_ range: NSRange, _ colour: UIColor) { storage.addAttribute(.foregroundColor, value: colour, range: range) }
+      var plain: [NSRange] = []  // nothing inside code is Markdown
+      func each(_ rule: NSRegularExpression, _ body: (NSTextCheckingResult) -> Void) {
+        for match in rule.matches(in: text, range: all)
+        where !plain.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) { body(match) }
+      }
+
+      var blocks: [NSRange] = []
+      each(fence) { m in
+        storage.addAttributes([.font: mono, .backgroundColor: UIColor.secondarySystemFill], range: m.range)
+        blocks.append(m.range)
+      }
+      plain = blocks
+      each(heading) { m in
+        let level = m.range(at: 1).length - 1
+        let size = base.pointSize * [1.6, 1.35, 1.18, 1.06, 1, 1][level - 1]
+        storage.addAttribute(.font, value: UIFont.systemFont(ofSize: size, weight: .bold), range: m.range)
+        colour(m.range(at: 1), faint)
+      }
+      each(quote) { m in
+        colour(m.range(at: 1), faint)
+        colour(m.range(at: 2), .secondaryLabel)
+      }
+      each(line) { colour($0.range, faint) }
+      each(mark) { colour($0.range(at: 1), view.tintColor) }
+      each(code) { m in
+        storage.addAttributes([.font: mono, .backgroundColor: UIColor.secondarySystemFill], range: m.range(at: 2))
+        colour(m.range(at: 1), faint)
+        colour(m.range(at: 3), faint)
+        blocks.append(m.range)
+      }
+      plain = blocks
+      each(link) { m in
+        colour(m.range(at: 1), faint)
+        colour(m.range(at: 2), view.tintColor)
+        colour(m.range(at: 3), faint)
+        blocks.append(m.range(at: 3))
+      }
+      plain = blocks
+      let styles: [(NSRegularExpression, UIFontDescriptor.SymbolicTraits)] = [
+        (both, UIFontDescriptor.SymbolicTraits([.traitBold, .traitItalic])), (bold, .traitBold), (italic, .traitItalic),
+      ]
+      for (rule, add) in styles {
+        each(rule) { m in
+          traits(m.range(at: 2), add)
+          colour(m.range(at: 1), faint)
+          colour(m.range(at: 3), faint)
+        }
+      }
+      each(strike) { m in
+        storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: m.range(at: 2))
+        colour(m.range(at: 1), faint)
+        colour(m.range(at: 3), faint)
+      }
+      storage.addAttributes([.font: base, .foregroundColor: ink], range: NSRange(location: 0, length: 1))
+      storage.endEditing()
+      // What is typed next starts plain and is drawn again a moment later.
+      view.typingAttributes[.font] = base
+      view.typingAttributes[.foregroundColor] = ink
+    }
+  }
+
+  /// The system's photo picker, which asks for no permission. Its files last only as long as it hands them over, so each is
+  /// copied out.
+  @MainActor
+  private final class PhotoPick: NSObject, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+    private static var open: PhotoPick?
+    private var done: CheckedContinuation<Void, Never>?
+    private var chosen: [PHPickerResult] = []
+
+    static func run(over top: UIViewController, many: Bool) async -> [URL] {
+      let pick = PhotoPick()
+      open = pick
+      defer { open = nil }
+      var config = PHPickerConfiguration()
+      config.filter = .images
+      config.selectionLimit = many ? 0 : 1
+      config.selection = many ? .ordered : .default
+      let picker = PHPickerViewController(configuration: config)
+      picker.delegate = pick
+      picker.presentationController?.delegate = pick
+      await withCheckedContinuation { done in
+        pick.done = done
+        top.present(picker, animated: true)
+      }
+      var files: [URL] = []
+      for result in pick.chosen { if let file = await copy(result.itemProvider) { files.append(file) } }
+      return files
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+      picker.dismiss(animated: true)
+      finish(results)
+    }
+    func presentationControllerDidDismiss(_ controller: UIPresentationController) { finish([]) }
+
+    private func finish(_ results: [PHPickerResult]) {
+      if done != nil { chosen = results }
+      done?.resume()
+      done = nil
+    }
+
+    private static func copy(_ item: NSItemProvider) async -> URL? {
+      await withCheckedContinuation { done in
+        _ = item.loadFileRepresentation(for: .image) { url, _, _ in
+          guard let url else { return done.resume(returning: nil) }
+          let kept = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
+          done.resume(returning: (try? FileManager.default.copyItem(at: url, to: kept)) == nil ? nil : kept)
+        }
+      }
+    }
+  }
+#endif
 
 /// A redirect to another host or to plain http would carry the token along, so it is not followed.
 private final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
