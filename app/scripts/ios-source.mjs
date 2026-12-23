@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url';
 const open = '([{', close = ')]}';
 
 /** Where the text that starts at `i` ends: at the first of `stops` outside any bracket, text or template. */
-function until(s, i, stops) {
+export function until(s, i, stops) {
   let deep = 0;
   for (; i < s.length; i++) {
     const c = s[i];
@@ -35,10 +35,10 @@ function until(s, i, stops) {
 }
 
 /** Works out what is known in one line: on the phone `onPhone()` is so (§Y) and `wide` is not (§N). */
-function settle(line, phone) {
+function settle(line, phone, wide) {
   if (!/\bwide\b|\bonPhone\(\)/.test(line) || /^\s*\/\//.test(line)) return line;
   let s = line.replace(/\bonPhone\(\)/g, phone ? '§Y' : '§N');
-  if (phone) s = s.replace(/(?<![\w.-])wide\b(?!=|:(?! *\w*$)|[-"])/g, '§N');
+  if (phone && !wide) s = s.replace(/(?<![\w.-])wide\b(?!=|:(?! *\w*$)|[-"])/g, '§N');
   for (let was = ''; was !== s; ) {
     was = s;
     s = s.replace(/!§N/g, '§Y').replace(/!§Y/g, '§N').replace(/§Y && | && §Y|§N \|\| | \|\| §N/g, '');
@@ -105,11 +105,14 @@ function prune(lines) {
   return out;
 }
 
-/** The app without the other side's screens: the phone's for a desktop or the web, and the desktop's for a phone. */
-export function settled(source, phone) {
+/**
+ * The app without the other side's screens: the phone's for a desktop or the web, and the desktop's for a phone. With `wide`,
+ * a phone keeps the desktop's too, for when it is a tablet on its side.
+ */
+export function settled(source, phone, wide = false) {
   if (!source.includes('fn onPhone() -> bool = false\n')) throw new Error('ios-source: onPhone() is gone');
   const lines = source.replace('fn onPhone() -> bool = false\n', '').split('\n');
-  return prune(lines.map((l) => (/^(fn |\s*(derive wide|wide: bool)\b)/.test(l) ? l : settle(l, phone)))).join('\n');
+  return prune(lines.map((l) => (/^(fn |\s*(derive wide|wide: bool)\b)/.test(l) ? l : settle(l, phone, wide)))).join('\n');
 }
 
 export function iosSource(source) {
@@ -181,7 +184,7 @@ function boxes(source) {
 }
 
 /** Takes out the elements whose first line matches, with everything under them. */
-function drop(source, first) {
+export function drop(source, first) {
   const lines = source.split('\n');
   const out = [];
   for (let i = 0; i < lines.length; i++) {

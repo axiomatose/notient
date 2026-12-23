@@ -1,6 +1,6 @@
 # Exact 3 Data Layer
 
-**Status:** ⏳ In Progress | Whole app runs on macOS and the web; iOS runs on iPhone and iPad simulators (branch `feat/ios-exact3`); Android, Linux, Windows not started
+**Status:** ⏳ In Progress | Whole app runs on macOS and the web; iOS on iPhone and iPad; Android runs on a tablet (test builds); Linux, Windows not started
 
 ## Overview
 Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between calls or dynamic `obj[key]`. The Exact 2 functions are kept and run on a small stand-in layer over an app-owned Swift module.
@@ -73,6 +73,27 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **Drag:** the hold menu and the lift are on the same `link`; "Move to" in the menu does the same without a drag
 - `navigationScroll` must name a `scroll` or `list` (a `textarea` refuses the page when it opens, `exact check` says nothing)
 - **Look at the phone screens without a simulator:** run `ios-source.mjs` on a copy, set `host.macos.window` to 402x874 and another id, `exact build macos`, then the background run above
+
+## Android
+- **Build:** `EXACT_ROOT=<exact> ANDROID_HOME=<sdk> KOTLIN_HOME=<Android Studio>/Contents/plugins/Kotlin/kotlinc node app/scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--server <address>] [--quick] [--check]`. Needs JDK 17, NDK 27.1.12297006, `rustup target add --toolchain <Exact's> aarch64-linux-android`, and `exact-ts-build` (Exact's docs/site/pages/start.md, TypeScript tools). Signed with a local test key.
+- **`--quick`** = `host-dev`; else `release`. The builder's own default (`--profile web`) crashed at launch in the JavaScript engine (Exact `3f8939b6cc`; not tried since).
+- **Tests:** always `--id` and `--server http://127.0.0.1:<port>` with `adb reverse`; plain http is allowed in such a build only.
+- **`scripts/android-source.mjs`** rewrites a copy of `app.contract` and `module.contract`. Upright = the phone's screens; from 900 wide = the desktop's (`onPhone()` becomes `!wide`, `wide` stays live; width from the module's `screenSize`).
+- **`modules/notient/android/`:** `Notient.kt` (as `Notient.swift`; login encrypted with a Keystore key), `LiveSocket.kt` (WebSocket: Android has none), `LucideView.kt` (icons: Exact takes only fixed SVG paths), `Controls.kt` (switch, list, date, time).
+
+| Exact on Android | What the build does |
+|---|---|
+| `select`, switch, date, time pass the check but are not drawn | `native-pick`, `native-switch` |
+| No `setRangeText`, `setSelectionRange`, `selectionchange` | `editField` and the `caretAt` stream work on the `EditText` itself; `selStart`, `selEnd` are derived |
+| A system colour on a drawn icon refuses the whole update (stale screen, lost letters) | `light-dark()` colours in the format bar |
+| A symbol with `object-fit="none"` and `font-size` is not drawn | `width` and `height` |
+| No page background: old frames stay | `background-color` on `main` |
+| `present` runs only for what a press calls directly | pickers go through a fragment (`choose`) |
+| `progress` is not drawn | the word "Loading…" |
+| No drag from a `draggable` link | nothing: change a card's Section |
+| No `showPopover`/`hidePopover`, pull to refresh, `resize`, `opacity`/`translate` transitions | taken out |
+
+- Look for refused updates: `adb logcat -s Exact:W`.
 
 ## Web
 - **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.
