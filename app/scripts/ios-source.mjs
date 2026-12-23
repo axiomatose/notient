@@ -195,4 +195,9 @@ function drop(source, first) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = join(process.argv[2], 'app.contract');
   writeFileSync(file, iosSource(readFileSync(file, 'utf8')));
+  // What only the desktop calls: an export that app.contract no longer names is refused.
+  const ts = file.replace(/app\.contract$/, 'app.ts');
+  const code = readFileSync(ts, 'utf8');
+  if (!code.includes('export function softenBackdrop(')) throw new Error('ios-source: softenBackdrop is gone');
+  writeFileSync(ts, code.replace('export function softenBackdrop(', 'function softenBackdrop('));
 }

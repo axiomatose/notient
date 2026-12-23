@@ -9213,7 +9213,10 @@ component NoteEditor:
   state gridAligns: string[] = []
   state gridFrom = -1
   state gridTo = -1
+  // Where a new one goes: the caret as the button was pressed.
+  state gridAt = 0
   action openTable:
+    gridAt = min(selEnd, body.length)
     let lines = body.split("\n")
     let at = body.slice(0, min(selEnd, body.length)).split("\n").length - 1
     let here = tableSpans(lines).filter(t => at >= t.from && at < t.to)
@@ -9251,7 +9254,7 @@ component NoteEditor:
       let from = lineStart(lines, gridFrom)
       setRangeText("note-body", tableText(grid, gridAligns), from, from + lines.slice(gridFrom, gridTo).join("\n").length, "end")
     else:
-      let at = min(selEnd, body.length)
+      let at = min(gridAt, body.length)
       setRangeText("note-body", (at == 0 ? "" : body.slice(at - 1, at) == "\n" ? "\n" : "\n\n") + tableText(grid, gridAligns) + "\n\n", at, at, "end")
   action extraFmt(kind: string):
     if kind == "rule":
