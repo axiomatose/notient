@@ -50,7 +50,7 @@ jobs:
       # Exact 3's command line tool, built from the pinned commit and kept between runs.
       - name: Restore Exact
         id: exact-bin
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: exact-bin
           key: exact3-${{ runner.os }}-${{ runner.arch }}-${{ steps.exact.outputs.ref }}
@@ -66,11 +66,27 @@ jobs:
           mkdir -p ../exact-bin
           cp target/host-dev/exact ../exact-bin/exact
           strip ../exact-bin/exact
+          # esbuild and the TypeScript compiler, in the versions Exact asks for (its docs/site/pages/start.md, "TypeScript tools").
+          mkdir -p ../exact-bin/ts-tools
+          cd ../exact-bin/ts-tools
+          echo '{}' > package.json
+          npm install --no-audit --no-fund @esbuild/linux-x64@0.28.2 @typescript/typescript-linux-x64@7.0.2
+          cp -R node_modules/@esbuild/linux-x64/bin bin
+          cp -R node_modules/@typescript/typescript-linux-x64/lib lib
+          rm -rf node_modules
+
+      - name: Keep Exact
+        if: steps.exact-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: exact-bin
+          key: ${{ steps.exact-bin.outputs.cache-primary-key }}
 
       - name: Build the web app
         working-directory: notient/app
         env:
           EXACT_ROOT: ${{ github.workspace }}/exact
+          EXACT_TS_TOOLS_DIR: ${{ github.workspace }}/exact-bin/ts-tools
         run: |
           export PATH="$GITHUB_WORKSPACE/exact-bin:$PATH"
           node scripts/build-web.mjs dist
