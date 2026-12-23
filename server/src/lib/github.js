@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { ForgejoError } from "./forgejo.js";
+import { safeFetch } from "./safeFetch.js";
 
 const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -82,7 +83,7 @@ export function createGithubClient(baseUrl, token) {
     let res;
     let text;
     try {
-      res = await fetch(`${api}${path}`, {
+      res = await safeFetch(`${api}${path}`, {
         method,
         headers: {
           "User-Agent": "Notient",

@@ -4,6 +4,7 @@
  */
 import { HttpError } from "../errors.js";
 import { normalizeUrl } from "./calendarSync.js";
+import { safeFetch } from "./safeFetch.js";
 
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -49,7 +50,7 @@ export function createForgejoClient(baseUrl, token) {
     let res;
     let text;
     try {
-      res = await fetch(`${baseUrl}/api/v1${path}`, {
+      res = await safeFetch(`${baseUrl}/api/v1${path}`, {
         method,
         headers: {
           "User-Agent": "Notient",
@@ -137,7 +138,7 @@ export async function fetchAvatar(baseUrl, avatarUrl) {
 
 async function picture(address) {
   try {
-    const res = await fetch(address, { headers: { "User-Agent": "Notient" }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await safeFetch(address, { headers: { "User-Agent": "Notient" }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok || Number(res.headers.get("content-length") ?? 0) > 2 * 1024 * 1024) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
     return bytes.length > 0 && bytes.length <= 2 * 1024 * 1024 ? bytes : null;

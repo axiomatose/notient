@@ -12,7 +12,7 @@ A linked list shows a repo's issues as cards. Forgejo is the source of truth. Ev
 - **Writes:** Forgejo first, then the local row; a refusal (409, or 502 unreachable) changes nothing. No outbox. The issue is read back after each write
 - **Reads:** every 60 s per link (`since` = newest `updated_at` seen, Forgejo's clock), 2 min after a failure; full pass daily (finds deleted issues); reads use the list owner's account
 - **Webhook:** `POST /forgejo/webhook/:linkId`, HMAC-SHA256 over the raw body (`X-Forgejo-Signature` or `X-Hub-Signature-256`); the issue it names is read first and the app told, then a normal sync
-- **Addresses:** http(s), no loopback or cloud metadata (`NOTIENT_ALLOW_LOCAL_FEEDS=1` allows loopback), redirects not followed
+- **Addresses:** http(s), no loopback or cloud metadata, checked again on the resolved IP at connect time (`server/src/lib/safeFetch.js`; LAN/VPN allowed; `NOTIENT_ALLOW_LOCAL_FEEDS=1` turns it off), redirects not followed
 
 ## GitHub (`lib/github.js`)
 - Same routes, tables and sync; the client answers in Forgejo's shapes. `provider: "github"`, base `https://github.com` (an Enterprise Server's own address works too, untested)
