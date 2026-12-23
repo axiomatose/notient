@@ -8,6 +8,7 @@ type ForgejoPerson = { login: string; name: string; photo: string; isBot: boolea
 
 import type { TextBlock } from './taskText';
 
+export type EventLabel = { scope: string; name: string; color: string; dark: boolean };
 export type Pull = { number: number; title: string; url: string; state: string; checks: string; review: string };
 export type Blocker = { repo: string; number: number; title: string; url: string; open: boolean; taskId: string };
 export type SourceMap = {
@@ -97,6 +98,8 @@ export type SourceMap = {
   loadSharedLists: { args: []; result: { owner: string; lists: { id: string; name: string; sharedBy: string; permission: string; icon: string; color: string; uncategorizedName: string; grocery: boolean; viewMode: string }[] } };
   loadTaskHome: { args: [string]; result: string };
   loadTaskNotes: { args: [string]; result: { owner: string; taskId: string; notes: { id: string; body: string; createdAt: number; userId: string; name: string; email: string; icon: string; color: string; photo: string; blocks: TextBlock[] }[] } };
+  loadTaskHistory: { args: [string]; result: { taskId: string; events: { id: string; kind: string; at: number; name: string; color: string; photo: string; added: EventLabel[]; removed: EventLabel[]; who: string; self: boolean; text: string; number: number; url: string }[] } };
+  softenBackdrop: { args: []; result: { ok: boolean; error: string } };
   tickNote: { args: [string, string, number, string, boolean]; result: { ok: boolean; error: string } };
   addTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };
   removeTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };

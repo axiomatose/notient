@@ -90,6 +90,11 @@ export async function signedIn({ server, token }) {
   return keep('login', { server: originOf(server), token });
 }
 
+/** The page's stylesheet has the blur behind Settings as it should be (web/look.css). */
+export async function softenBlur() {
+  return true;
+}
+
 export async function signedOut() {
   reading.clear();
   return keep('login', {});

@@ -272,6 +272,16 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     }
   });
 
+  // What happened to the issue a card is (labels, people, commits…), beside its notes. An ordinary task has none.
+  router.get("/:id/history", async (req, res, next) => {
+    try {
+      noteAccess(req.params.id, req.auth.userId, false);
+      res.json({ history: (await forgejo?.history(req.params.id, req.auth.userId)) ?? [] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Ticks a checkbox in a note: anyone who can write to the list may, as on the services themselves.
   router.patch("/:id/notes/:noteId/checkbox", async (req, res, next) => {
     try {

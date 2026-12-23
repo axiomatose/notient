@@ -251,6 +251,7 @@ export async function buildApp({ config, db }) {
     }),
   );
   const notificationService = createNotificationService({ repos, config });
+  forgejo.notifyWith(notificationService);
   app.use(
     "/tasks",
     createTasksRouter({

@@ -66,6 +66,8 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **At most 4 bar buttons on the right:** more fold into a second menu, and a title needs room between the groups once the page scrolls
 - **Markdown field:** iOS has no live look; `MarkdownLook` in `Notient.swift` styles the `UITextView` of `note-body`, `task-notes`, `event-notes` (by `testId`), attributes only. Its first character keeps Exact's font and colour, which Exact compares with
 - **Caret:** `selectionchange` is missed after the first tap and after typing; `MarkdownLook.tellCaret` asks for it again, `followCaret` covers the gap
+- **Settings** (wide windows): a window over a blurred app; pages are listed in `settingsPages`, each a card in `Settings` under `if tab == "<id>"`; `general` is Profile there and everything in the narrow sheet. The Mac blur is `backgroundMaterial="ultra-thin"` turned down by `softenBlur` (module; AppKit has one strength), the web one is in `web/look.css`
+- **Clipped boxes** (`overflow="hidden"`) hide their own border on macOS: `GlassEdge` lies over them
 - **Markdown text:** links are drawn as plain words on macOS and iOS, tables raw on iOS. Where `linksDrawn()` is false (all but the web) links are listed under the block; task notes draw their own tables
 - **simslim** stops the photo picker: `simslim on <udid> --except photos,store`
 - **Drag:** the hold menu and the lift are on the same `link`; "Move to" in the menu does the same without a drag

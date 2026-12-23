@@ -20,6 +20,8 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
 - Split `editorBody` into blocks: `fence` (``` … ```), `task` (`- [ ]`/`- [x]` line, keeps indent), `md` (any other run of lines).
 - Render per block:
   - `md` → `text markup="markdown"` (wraps, selectable)
+  - `table` (`tableSpans`, `cellsOf`) → `TableView`, on every host. Format bar **Table** (`fmt-table`, not on the phone) opens the grid `table-editor` on the table the caret is in, or a new one; `tableText` writes it back with its columns lined up
+  - Markdown fields have `-exact-smart-dashes=false -exact-smart-quotes=false`: macOS turned `---` into a long dash, also in text put in by `setRangeText`
   - `task` → checkbox + `text markup="markdown"`; toggle rewrites that source line (`[ ]`↔`[x]`), updates `editorBody`, saves via silent autosave mutation (no list refresh)
   - `fence` → monospace wrapped text + Copy button (`copyText`)
   - `rule` (`fn isRuleLine`: 3+ of one of `-` `_` `*`, spaces allowed, its own block) → 1px `-exact-separator` hairline, 8px/16px padding (`view-rule-<i>`); left out of `plainLine` previews. Edit mode keeps exact's dimmed `---`

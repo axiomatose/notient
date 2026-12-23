@@ -53,6 +53,12 @@ Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card
 - **Webhook events** grew with these: `HOOK_EVENTS`; a webhook from before is replaced once at the next sync
 - **GitHub token:** Pull requests and Commit statuses, read (fine-grained)
 
+## History and notices
+- `GET /tasks/:id/history` (`lib/issueHistory.js`): `[{id, kind, at, actor, added[], removed[], who, self, text, number, url}]`, read live from the service's timeline, nothing stored. One person's label or assignment changes within a minute are one row. Kinds: labels, assigned, unassigned, closed, reopened, renamed, commit, mentioned, pull, blocked, unblocked, due, undue, milestone, unmilestone, project, unproject. Forgejo's API does not name the project; GitHub's timeline does not tell of its issue statuses
+- **Notices** (`lib/issueNotices.js`, `tell` in `forgejoSync.js`): after each sync, comments, labels (a column label reads "moved this to X"), assignments and open/closed by others become `task_notifications` of type `issue` for the owner and the people the list is shared with, never for who did it; one per issue and person. Web push goes out too
+- How far it has told: `forgejo_links.notified {at, ids, seen}`, on the service's clock. The first sync only sets it
+- A GitHub status change has no author in its history: the webhook's `sender` when there is one, else "Someone"
+
 ## People
 - Each Forgejo user met is a `users` row with `kind='forgejo'` (a stand-in: no sign-in, no sharing, no notifications) with their Forgejo avatar, mapped in `forgejo_users`
 - `forgejo_people`: who can be assigned on a board; `members` gives role `collaborator` or `bot`

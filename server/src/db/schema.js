@@ -765,4 +765,33 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    id: 42,
+    name: "add_issue_notifications",
+    up: `
+      -- How far the board's issues have been told about: {at, ids, seen} (issueNotices.js). NULL: from now on.
+      ALTER TABLE forgejo_links ADD COLUMN notified TEXT;
+      -- The same table without the fixed list of types: 'issue' is one more.
+      CREATE TABLE task_notifications_new (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        scheduled_at INTEGER NOT NULL,
+        sent_at INTEGER,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        payload TEXT,
+        created_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+      INSERT INTO task_notifications_new (id, task_id, user_id, type, scheduled_at, sent_at, is_read, payload, created_at, deleted_at)
+      SELECT id, task_id, user_id, type, scheduled_at, sent_at, is_read, payload, created_at, deleted_at FROM task_notifications;
+      DROP TABLE task_notifications;
+      ALTER TABLE task_notifications_new RENAME TO task_notifications;
+      CREATE INDEX idx_task_notifications_user_scheduled ON task_notifications(user_id, scheduled_at);
+      CREATE INDEX idx_task_notifications_task ON task_notifications(task_id);
+    `,
+  },
 ];

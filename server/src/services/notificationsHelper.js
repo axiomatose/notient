@@ -135,6 +135,8 @@ function getTaskNotificationTitle(taskNotification) {
       return 'Task overdue';
     case 'assigned':
       return 'Task assigned to you';
+    case 'issue': // issueNotices.js wrote both lines
+      return taskNotification.payload?.title || 'Issue changed';
     default:
       return 'Task notification';
   }
@@ -145,6 +147,8 @@ function getTaskNotificationMessage(taskNotification) {
   const listName = taskNotification.payload?.listName || '';
   
   switch (taskNotification.type) {
+    case 'issue':
+      return taskNotification.payload?.message || '';
     case 'due':
     case 'due_date':
       return `${taskTitle} is due today${listName ? ` in ${listName}` : ''}`;

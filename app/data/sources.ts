@@ -2,10 +2,10 @@
  * Component: everything the app reads from and writes to the server, one function a source
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
+import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, softenBlur, upload } from './platform';
 import type { Store } from './platform';
 import { firstWords, textBlocks } from './taskText';
-import type { Blocker, Pull, Result, Sources } from './types';
+import type { Blocker, EventLabel, Pull, Result, Sources } from './types';
 
 // Servers typed before (the build's own is not listed): kept as a JSON array beside the current one.
 const savedOf = (store: Store): string[] => {
@@ -1055,6 +1055,34 @@ export const loadTaskNotesSource: Sources['loadTaskNotes'] = async ([taskId], st
   const repoUrl = (r.body as { repoUrl?: string }).repoUrl ?? '';
   return { owner, taskId, notes: rows.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, userId: n.userId, name: n.author?.name || n.author?.email || '', email: n.author?.email ?? '', icon: n.author?.avatarIcon ?? '', color: n.author?.avatarColor ?? '', photo: n.author?.avatarUrl ? `${n.author.avatarUrl}?v=${n.author.avatarUpdatedAt ?? 0}` : '', blocks: textBlocks(n.body, repoUrl) })) };
 };
+// A label's name in its two parts, and whether dark words read better on its colour.
+const eventLabel = (l: { name: string; color: string }): EventLabel => {
+  const cut = l.name.lastIndexOf('/');
+  const real = l.color.split('|').at(-1) ?? '';
+  const [red, green, blue] = [1, 3, 5].map((i) => parseInt(real.slice(i, i + 2), 16));
+  return { scope: cut > 0 ? l.name.slice(0, cut) : '', name: l.name.slice(cut > 0 ? cut + 1 : 0), color: l.color, dark: (red ?? 0) * 0.299 + (green ?? 0) * 0.587 + (blue ?? 0) * 0.114 > 160 };
+};
+type HistoryBody = { id: string; kind: string; at: number; actor: { name: string; avatarColor?: string | null; avatarUrl?: string | null; avatarUpdatedAt?: number | null }; added: { name: string; color: string }[]; removed: { name: string; color: string }[]; who: string; self?: boolean; text?: string; number: number; url: string };
+// An older server has none, and a service that cannot be reached just now leaves the notes as they are.
+export const loadTaskHistorySource: Sources['loadTaskHistory'] = async ([taskId], store): Promise<Result<'loadTaskHistory'>> => {
+  if (who(store) === '' || taskId === '') return { taskId, events: [] };
+  const r = await callWith(store, `/tasks/${encodeURIComponent(taskId)}/history`);
+  const rows = r.ok ? ((r.body as { history?: HistoryBody[] }).history ?? []) : [];
+  return {
+    taskId,
+    events: rows.map((e) => ({
+      id: e.id, kind: e.kind, at: e.at, name: e.actor.name, color: e.actor.avatarColor ?? '', photo: e.actor.avatarUrl ? `${e.actor.avatarUrl}?v=${e.actor.avatarUpdatedAt ?? 0}` : '',
+      added: e.added.map(eventLabel), removed: e.removed.map(eventLabel), who: e.who, self: e.self === true, number: e.number, url: e.url,
+      text: e.kind === 'due' ? labelDate(e.text ?? '') : (e.text ?? ''),
+    })),
+  };
+};
+// "2027-01-11" as "Jan 11, 2027".
+const labelDate = (day: string): string => {
+  const [y = '', m = '', d = ''] = day.split('-');
+  return `${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice((Number(m) - 1) * 3, Number(m) * 3)} ${Number(d)}, ${y}`;
+};
+export const softenBackdropSource: Sources['softenBackdrop'] = async () => ({ ok: await softenBlur(), error: '' });
 export const tickNoteSource: Sources['tickNote'] = async ([taskId, noteId, index, line, checked], store) =>
   reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes/${encodeURIComponent(noteId)}/checkbox`, { method: 'PATCH', body: JSON.stringify({ index, line, checked }) }));
 export const addTaskNoteSource: Sources['addTaskNote'] = async ([taskId, body], store) =>

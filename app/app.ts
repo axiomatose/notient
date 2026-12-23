@@ -83,6 +83,8 @@ import {
   addTaskNoteSource,
   removeTaskNoteSource,
   tickNoteSource,
+  softenBackdropSource,
+  loadTaskHistorySource,
   loadAttachmentsSource,
   uploadTaskImagesSource,
   loadProfileSource,
@@ -361,6 +363,12 @@ export function loadTaskNotes(taskId: string): Promise<Result<'loadTaskNotes'>> 
 }
 export function addTaskNote(taskId: string, body: string): Promise<Result<'addTaskNote'>> {
   return run(addTaskNoteSource, [taskId, body]);
+}
+export function loadTaskHistory(taskId: string): Promise<Result<'loadTaskHistory'>> {
+  return run(loadTaskHistorySource, [taskId]);
+}
+export function softenBackdrop(): Promise<Result<'softenBackdrop'>> {
+  return run(softenBackdropSource, []);
 }
 export function tickNote(taskId: string, noteId: string, index: number, line: string, checked: boolean): Promise<Result<'tickNote'>> {
   return run(tickNoteSource, [taskId, noteId, index, line, checked]);

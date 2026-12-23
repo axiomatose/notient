@@ -384,4 +384,39 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect((await tick(notes.at(-1), 0, "* [x] done", false)).status).toBe(200);
     expect((await api("GET", `${repo}/issues/1/comments`)).find((c) => c.id === said.id).body).toBe("* [ ] done");
   });
+
+  it("tells what happened to an issue", async () => {
+    const one = await card("One");
+    const history = async () => (await agent.get(`/tasks/${one.id}/history`).set(me.auth)).body.history;
+    const before = (await history()).length;
+    await patch(one.id, { sectionId: await section("In Progress") });
+    await patch(one.id, { title: "One, again", isDone: true });
+    const now = (await history()).slice(before ? before - 1 : 0);
+    const labels = now.findLast((e) => e.kind === "labels");
+    expect(labels.added.map((l) => l.name)).toContain("status/in-progress");
+    expect(labels.added[0].color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(labels.actor.name).toBeTruthy();
+    expect(now.find((e) => e.kind === "renamed").text).toBe("One, again");
+    expect(now.at(-1).kind).toBe("closed");
+    const plain = (await agent.post("/tasks").set(me.auth).send({ listId: (await agent.post("/task-lists").set(me.auth).send({ name: "Own" })).body.list.id, title: "Own" })).body.task;
+    expect((await agent.get(`/tasks/${plain.id}/history`).set(me.auth)).body.history).toEqual([]);
+  });
+
+  it("tells the owner what others did, once, and nothing they did themselves", async () => {
+    const mine = async () => (await agent.get("/notifications").set(me.auth)).body.notifications.filter((n) => n.type === "task_issue");
+    expect(await mine()).toEqual([]); // what was there when the board was linked is no news
+    await new Promise((r) => setTimeout(r, real ? 1100 : 0));
+    await api("POST", `${repo}/issues/2/comments`, { body: "**Done** with [this](http://x)\n\n<!-- mark -->" }, forge.token("dana"));
+    await api("PUT", `${repo}/issues/2/labels`, { labels: [labels["status/in-progress"], labels.bug] }, forge.token("dana"));
+    await api("POST", `${repo}/issues/1/comments`, { body: "Mine" }, forge.token("mike"));
+    await sync();
+    await sync();
+    const got = await mine();
+    const two = await card("Two");
+    expect(got.map((n) => [n.title, n.resourceId, n.listId, n.isRead])).toEqual([["#2 Two", two.id, listId, false]]);
+    expect(got[0].message).toMatch(/ moved this to In Progress, added bug and commented: Done with this$/);
+    await patch(two.id, { title: "Two!" });
+    await sync();
+    expect((await mine()).length).toBe(1);
+  });
 });

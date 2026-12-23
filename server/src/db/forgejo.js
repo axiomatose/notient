@@ -35,6 +35,7 @@ export function createForgejoRepository(db) {
       syncedAt: r.synced_at,
       lastError: r.last_error,
       failedAt: r.failed_at,
+      notified: json(r.notified, null),
     };
   const issueOf = (r) =>
     r && { linkId: r.link_id, taskId: r.task_id, number: r.number, url: r.html_url, updatedAt: r.remote_updated_at, due: r.due, commentsAt: r.comments_at, blockedBy: json(r.blocked_by, []) };
@@ -96,6 +97,7 @@ export function createForgejoRepository(db) {
     setHook: (id, hookId, version = 1) => db.prepare("UPDATE forgejo_links SET hook_id = ?, hook_seen_at = NULL, hook_version = ? WHERE id = ?").run(hookId, version, id),
     setHookVersion: (id, version) => db.prepare("UPDATE forgejo_links SET hook_version = ? WHERE id = ?").run(version, id),
     hookSeen: (id) => db.prepare("UPDATE forgejo_links SET hook_seen_at = ? WHERE id = ?").run(Date.now(), id),
+    setNotified: (id, notified) => db.prepare("UPDATE forgejo_links SET notified = ? WHERE id = ?").run(JSON.stringify(notified), id),
     removeLink: (id) => db.prepare("DELETE FROM forgejo_links WHERE id = ?").run(id),
 
     // --- issues: which task is which issue

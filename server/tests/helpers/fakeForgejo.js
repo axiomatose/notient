@@ -123,18 +123,25 @@ export async function startFakeForgejo() {
       of.updated_at = now();
       return answer(201, shown(of));
     }
+    const tm = /^\/issues\/(\d+)\/timeline$/.exec(rest);
+    if (tm) return page((repo.events ??= []).filter((e) => e.issue === Number(tm[1])).map((e) => ({ ...e, user: shownUser(e.user) })));
+    const tell = (n, type, more = {}) => (repo.events ??= []).push({ id: ++ids, issue: n, type, user: me, created_at: now(), ...more });
     const im = /^\/issues\/(\d+)(\/labels|\/comments)?$/.exec(rest);
     const issue = im && repo.issues.find((i) => i.number === Number(im[1]));
     if (!issue) return answer(404, { message: "not found" });
     if (req.method !== "GET") issue.updated_at = now();
     if (im[2] === "/labels") {
+      const had = issue.labels;
       issue.labels = exclusive(req.method === "PUT" ? body.labels : [...issue.labels, ...body.labels]);
+      for (const l of labelsOf(had.filter((id) => !issue.labels.includes(id)))) tell(issue.number, "label", { label: l, body: "" });
+      for (const l of labelsOf(issue.labels.filter((id) => !had.includes(id)))) tell(issue.number, "label", { label: l, body: "1" });
       return answer(200, labelsOf(issue.labels));
     }
     if (im[2] === "/comments" && req.method === "GET") return answer(200, repo.comments.filter((c) => c.issue === issue.number).map((c) => ({ ...c, user: shownUser(c.user) })));
     if (im[2] === "/comments") {
       const c = { id: ++ids, issue: issue.number, body: body.body, user: me, created_at: issue.updated_at, updated_at: issue.updated_at };
       repo.comments.push(c);
+      tell(issue.number, "comment", { body: body.body, created_at: issue.updated_at });
       return answer(201, { ...c, user: shownUser(me) });
     }
     if (req.method === "DELETE") {
@@ -142,6 +149,8 @@ export async function startFakeForgejo() {
       return answer(204);
     }
     if (req.method === "PATCH") {
+      if (body.title && body.title !== issue.title) tell(issue.number, "change_title", { new_title: body.title });
+      if (body.state && body.state !== issue.state) tell(issue.number, body.state === "closed" ? "close" : "reopen");
       for (const key of ["title", "body", "assignees"]) if (body[key] !== undefined) issue[key] = body[key];
       if (body.state === "closed" && issue.waits?.some((n) => repo.issues.find((i) => i.number === n).state === "open")) {
         return answer(412, { message: "cannot close this issue because it still has open dependencies" });

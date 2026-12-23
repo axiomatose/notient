@@ -112,6 +112,7 @@ export function createForgejoClient(baseUrl, token) {
       comments: (n) => request("GET", `${at}/issues/${n}/comments`),
       commentsSince: (since) => all(`${at}/issues/comments?since=${encodeURIComponent(since)}`),
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
+      timeline: (n, since) => all(`${at}/issues/${n}/timeline${since ? `?since=${encodeURIComponent(since)}` : ""}`),
       editComment: (id, body) => request("PATCH", `${at}/issues/comments/${id}`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
       async addHook(url, secret) {
