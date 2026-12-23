@@ -56,6 +56,8 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
   - Hold menu: only on a `link href=…`, one per route, and it must hold exactly one submenu nested inside it (rows may lead with an `image`)
   - Panels (no `role="menu"`): constant id, outside every `if` and `for`. Use a sheet route or a `dialog`
 - **Grouped lists:** a section `header` is one `text`, first, never under `if`; `footer` last; no `virtualized`
+- **A `select` with long choices** (issue titles) goes alone in its row: UIKit makes it as wide as the longest one, and a name beside it wraps
+- **SVG `fill`** takes no computed colour: `fill="currentColor"` and the colour on `color` (`ServiceMark`)
 - **Under the bar:** the page's `scroll`/`list` comes right after its `header`. Anything between them is drawn under the status bar; put it in the header, a menu or inside the scroller
 - **Name and `select` in a row:** neither may have a `flex` or width (UIKit then squeezes the name to one letter a line); `ios-source.mjs` takes them out
 - **Icon:** Exact makes it from the 1024 px PNG in `app.json` (Android's) and ignores `host.ios.icon`; `build-ios.mjs` puts in `assets/ios-mac.icon`

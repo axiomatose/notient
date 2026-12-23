@@ -32,8 +32,16 @@ export function normalizeBase(raw) {
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
+/** The issues of this repo that a pull request's text says it closes ("Closes #12, fixes #13"). */
+export function closes(text) {
+  const found = String(text ?? "").matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:#\d+(?:\s*(?:,|and|&)\s*)?)+)/gi);
+  return [...new Set([...found].flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1]))))];
+}
+
 function refusal(status, body, path) {
   const said = typeof body?.message === "string" ? body.message : "";
+  if (/open dependencies/i.test(said)) return "That issue is blocked by another one that is still open. Finish that one first, or remove the block.";
+  if (/circular/i.test(said)) return "Those two issues would block each other.";
   if (status === 401) return "Forgejo no longer accepts your token. Connect your account again.";
   if (status === 403) {
     return /scope/i.test(said)
@@ -74,7 +82,7 @@ export function createForgejoClient(baseUrl, token) {
     } catch {
       if (res.ok) throw new ForgejoError(res.status, "There is no Forgejo at that address.");
     }
-    if (!res.ok) throw new ForgejoError(res.status, refusal(res.status, parsed, path));
+    if (!res.ok) throw new ForgejoError(/circular/i.test(parsed?.message) ? 409 : res.status, refusal(res.status, parsed, path));
     return parsed;
   }
 
@@ -106,12 +114,50 @@ export function createForgejoClient(baseUrl, token) {
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
       async addHook(url, secret) {
-        const events = ["issues", "issue_assign", "issue_label", "issue_comment"];
+        const events = ["issues", "issue_assign", "issue_label", "issue_comment", "pull_request", "pull_request_sync", "pull_request_review"];
         const { id } = await request("POST", `${at}/hooks`, { type: "forgejo", active: true, events, config: { url, secret, content_type: "json" } });
         await request("POST", `${at}/hooks/${id}/tests`).catch(() => {}); // unlike GitHub it says nothing by itself
         return id;
       },
       removeHook: (id) => request("DELETE", `${at}/hooks/${id}`),
+
+      /** What the issues `numbers` wait for. */
+      async blockers(numbers) {
+        const found = new Map();
+        for (const n of numbers) {
+          const rows = await request("GET", `${at}/issues/${n}/dependencies`).catch((e) => {
+            if (e.remoteStatus !== 404) throw e; // turned off in this repo
+          });
+          found.set(n, (rows ?? []).map((i) => ({ repo: i.repository?.full_name ?? `${owner}/${name}`, number: i.number, title: i.title, url: i.html_url, open: i.state === "open" })));
+        }
+        return found;
+      },
+      addBlocker: (n, by) => request("POST", `${at}/issues/${n}/dependencies`, { owner, repo: name, index: by }),
+      removeBlocker(n, repoName, by) {
+        const [o, r] = repoName.split("/");
+        return request("DELETE", `${at}/issues/${n}/dependencies`, { owner: o, repo: r, index: by });
+      },
+
+      /** Pull requests that close issues: all that are open, and the last that were closed. */
+      async pulls() {
+        const [open, closed] = await Promise.all([all(`${at}/pulls?state=open`), request("GET", `${at}/pulls?state=closed&sort=recentupdate&limit=50`)]);
+        const rows = [];
+        for (const p of [...open, ...(closed ?? [])]) {
+          const issues = closes(`${p.title}\n${p.body ?? ""}`);
+          const pull = { number: p.number, title: p.title, url: p.html_url, state: p.merged ? "merged" : p.state === "closed" ? "closed" : p.draft ? "draft" : "open", checks: "", review: "", issues };
+          rows.push(pull);
+          if (p.state !== "open" || issues.length === 0) continue;
+          const [status, reviews] = await Promise.all([
+            request("GET", `${at}/commits/${p.head.sha}/status`).catch(() => null),
+            request("GET", `${at}/pulls/${p.number}/reviews`).catch(() => null),
+          ]);
+          pull.checks = { success: "passed", warning: "passed", failure: "failed", error: "failed", pending: "running" }[status?.state] ?? "";
+          const last = new Map(); // each reviewer's newest word
+          for (const r of reviews ?? []) if (!r.dismissed && ["APPROVED", "REQUEST_CHANGES"].includes(r.state)) last.set(r.user?.id, r.state);
+          pull.review = [...last.values()].includes("REQUEST_CHANGES") ? "changes" : last.size > 0 ? "approved" : "";
+        }
+        return rows;
+      },
     };
   };
 

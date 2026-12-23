@@ -1,6 +1,6 @@
 # Repo Boards (Forgejo, GitHub)
 
-**Status:** ✅ Server implemented | a task list linked to one Forgejo or GitHub repo, both ways | app UI: Exact 3 Mac (`chore/exact3`)
+**Status:** ✅ Server implemented | a task list linked to one Forgejo or GitHub repo, both ways | app UI: Mac, web, iOS
 
 ## Overview
 A linked list shows a repo's issues as cards. Forgejo is the source of truth. Everything a person does goes to Forgejo as that person, with their own token; there is no service account.
@@ -33,12 +33,24 @@ Repo → server: webhook. Server → app: the existing `/live` WebSocket. (Neith
 | closed / open | done, in the section named Done / open. Closing leaves the column label |
 | `priority/1..3` or `high/medium/low` | priority 3..1 (1 is most urgent in the repo); a repo without them leaves priority local |
 | other labels | tags (an unknown tag creates a label) |
-| first assignee | assignee (others on the issue are kept) |
+| assignees | `assigneeIds` (`assigneeId` = the first; an older app that sends only that changes the first) |
 | due date (day, UTC) | all-day due; a time of day set here stays local |
 | body, comments | notes (`task_notes.external_id` = `body` or comment id) |
 | deleted card | issue closed; reopening it there brings the card back |
 
+| dependencies | `blockedBy [{repo, number, title, url, open, taskId}]` and `blocks` on the card |
+| pull requests that close it | `pulls [{number, title, url, state open/draft/merged/closed, checks passed/failed/running, review approved/changes}]` |
+
 Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card cannot change list, nor another card move onto a linked board.
+
+## Pull requests and blocks (`applyExtras`, `decorate` in `forgejoSync.js`)
+- Shown on `GET /tasks/board` and `GET /tasks?listId`; read with every sync; a token that may not read them still gets its board
+- **Pull requests:** `forgejo_pulls`, all open and the last 50 closed. GitHub: `closingIssuesReferences` (one GraphQL query with checks and review). Forgejo has no such list: its title and text are read for "closes #1, #2" (`closes()`), checks and reviews asked for those only
+- **Blocks:** `forgejo_issues.blocked_by`. GitHub does not count one as a change to the issue, so every open issue is asked each time (GraphQL, 100 a request, 1000 at most); Forgejo does, so only changed issues are
+- Forgejo refuses to close a blocked issue (409 here, with the reason); GitHub allows it. Both refuse a circle
+- **Writes:** `POST /tasks/:id/blockers {taskId}` (a card of the same board), `DELETE /tasks/:id/blockers?repo=o/r&number=n`
+- **Webhook events** grew with these: `HOOK_EVENTS`; a webhook from before is replaced once at the next sync
+- **GitHub token:** Pull requests and Commit statuses, read (fine-grained)
 
 ## People
 - Each Forgejo user met is a `users` row with `kind='forgejo'` (a stand-in: no sign-in, no sharing, no notifications) with their Forgejo avatar, mapped in `forgejo_users`

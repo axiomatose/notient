@@ -32,7 +32,7 @@ swap(/^fn calColor\((.*)\) -> string = .*$/gm, 'fn calColor($1) -> string = dotO
 swap(/^fn tintOf\(c: string\) -> string = .*$/gm, 'fn tintOf(c: string) -> string = c == "-exact-system-blue" ? "#007AFF1f" : !c.startsWith("#") ? "light-dark(#f2f2f7, #1c1c1e)" : tintAt(paintOf(c))');
 // Where a component is handed a colour and draws it.
 swap('stroke=(color == "" ? "currentColor" : color)', 'stroke=(color == "" ? "currentColor" : color == "-exact-secondary-label" ? "-exact-secondary-label" : color == "AccentColor" ? "AccentColor" : color == "#ffffff" ? "#ffffff" : color == "-exact-label" ? "-exact-label" : paintAt(paintOf(color)))');
-swap('fill=(color == "" ? serviceColor(id) : color)', 'fill=(color == "" ? serviceColor(id) : "-exact-tertiary-label")');
+swap('color=(color == "" ? serviceColor(id) : color)', 'color=(color == "" ? serviceColor(id) : color == "-exact-tertiary-label" ? "-exact-tertiary-label" : paintAt(paintOf(color)))');
 swap('background-color=(color == "" ? "AccentColor" : color)', 'background-color=(color == "" ? "AccentColor" : paintAt(paintOf(color)))', 2);
 swap('justify-content="center" background-color=c:', 'justify-content="center" background-color=paintAt(paintOf(c)):');
 

@@ -52,7 +52,7 @@ export function createTaskListSharesRouter({ repos, requireAuth, notificationSer
         permission: permission || null,
       });
 
-      res.json({ lists: sharedLists });
+      res.json({ lists: sharedLists.map((l) => ({ ...l, provider: repos.forgejo.linkFor(l.listId ?? l.id)?.provider ?? null })) });
     } catch (error) {
       next(error);
     }
