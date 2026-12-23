@@ -361,4 +361,27 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     await sync();
     expect((await card("Two")).pulls).toMatchObject([{ state: "merged" }]);
   }, 20_000);
+
+  it("ticks a checkbox in the issue's text or a comment, and only that", async () => {
+    const text = "Pick:\n\n - [ ] <!-- approve=a -->[A](pulls/1)\n - [ ] <!-- approve=b -->B\n - [ ] <!-- approve=b -->B";
+    await api("PATCH", `${repo}/issues/1`, { body: text });
+    const said = await api("POST", `${repo}/issues/1/comments`, { body: "* [x] done" }, forge.token("dana"));
+    await sync();
+    const one = await card("One");
+    const thread = async () => (await agent.get(`/tasks/${one.id}/notes`).set(me.auth)).body;
+    const { notes, repoUrl } = await thread();
+    expect(repoUrl).toBe(`${forge.url}${repo.slice("/repos".length)}`);
+    const tick = (note, index, line, checked) => agent.patch(`/tasks/${one.id}/notes/${note.id}/checkbox`).set(me.auth).send({ index, line, checked });
+    // Someone put a line above it meanwhile: the line itself is found, and what else changed stays.
+    await api("PATCH", `${repo}/issues/1`, { body: `New\n${text}` });
+    const res = await tick(notes[0], 4, " - [ ] <!-- approve=b -->B", true);
+    expect(res.status).toBe(200);
+    const lines = `New\n${text}`.split("\n");
+    lines[4] = " - [x] <!-- approve=b -->B";
+    expect((await issue(1)).body).toBe(lines.join("\n"));
+    expect((await thread()).notes[0].body).toBe(lines.join("\n"));
+    expect((await tick(notes[0], 0, "- [ ] not there", true)).status).toBe(409);
+    expect((await tick(notes.at(-1), 0, "* [x] done", false)).status).toBe(200);
+    expect((await api("GET", `${repo}/issues/1/comments`)).find((c) => c.id === said.id).body).toBe("* [ ] done");
+  });
 });

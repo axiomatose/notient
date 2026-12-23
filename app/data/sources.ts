@@ -4,6 +4,7 @@
  */
 import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
 import type { Store } from './platform';
+import { firstWords, textBlocks } from './taskText';
 import type { Blocker, Pull, Result, Sources } from './types';
 
 // Servers typed before (the build's own is not listed): kept as a JSON array beside the current one.
@@ -184,7 +185,7 @@ const clockOf = (ms: number): string => labelClock(new Date(ms));
 const taskRecord = (t: TaskBody) => {
   const due = typeof t.dueAt === 'number' ? t.dueAt : 0;
   const timed = t.dueHasTime !== false;
-  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: t.latestNote?.body ?? '', latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
+  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: firstWords(t.latestNote?.body ?? ''), latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
 };
 
 // A task's due date, time, reminder and repeat as the API takes them (create and update share it).
@@ -1051,8 +1052,11 @@ export const loadTaskNotesSource: Sources['loadTaskNotes'] = async ([taskId], st
   const r = await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`);
   if (!r.ok) throw new Error(r.error);
   const rows = (r.body as { notes?: { id: string; body: string; createdAt: number; userId: string; author?: { name?: string; email?: string; avatarIcon?: string | null; avatarColor?: string | null; avatarUrl?: string | null; avatarUpdatedAt?: number | null } }[] }).notes ?? [];
-  return { owner, taskId, notes: rows.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, userId: n.userId, name: n.author?.name || n.author?.email || '', email: n.author?.email ?? '', icon: n.author?.avatarIcon ?? '', color: n.author?.avatarColor ?? '', photo: n.author?.avatarUrl ? `${n.author.avatarUrl}?v=${n.author.avatarUpdatedAt ?? 0}` : '' })) };
+  const repoUrl = (r.body as { repoUrl?: string }).repoUrl ?? '';
+  return { owner, taskId, notes: rows.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt, userId: n.userId, name: n.author?.name || n.author?.email || '', email: n.author?.email ?? '', icon: n.author?.avatarIcon ?? '', color: n.author?.avatarColor ?? '', photo: n.author?.avatarUrl ? `${n.author.avatarUrl}?v=${n.author.avatarUpdatedAt ?? 0}` : '', blocks: textBlocks(n.body, repoUrl) })) };
 };
+export const tickNoteSource: Sources['tickNote'] = async ([taskId, noteId, index, line, checked], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes/${encodeURIComponent(noteId)}/checkbox`, { method: 'PATCH', body: JSON.stringify({ index, line, checked }) }));
 export const addTaskNoteSource: Sources['addTaskNote'] = async ([taskId, body], store) =>
   reply(await callWith(store, `/tasks/${encodeURIComponent(taskId)}/notes`, { method: 'POST', body: JSON.stringify({ body }) }));
 export const removeTaskNoteSource: Sources['removeTaskNote'] = async ([taskId, noteId], store) =>

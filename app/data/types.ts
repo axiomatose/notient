@@ -6,6 +6,8 @@ import type { Store } from './platform';
 
 type ForgejoPerson = { login: string; name: string; photo: string; isBot: boolean; onBoard: boolean };
 
+import type { TextBlock } from './taskText';
+
 export type Pull = { number: number; title: string; url: string; state: string; checks: string; review: string };
 export type Blocker = { repo: string; number: number; title: string; url: string; open: boolean; taskId: string };
 export type SourceMap = {
@@ -94,7 +96,8 @@ export type SourceMap = {
   unshareList: { args: [string]; result: { ok: boolean; error: string } };
   loadSharedLists: { args: []; result: { owner: string; lists: { id: string; name: string; sharedBy: string; permission: string; icon: string; color: string; uncategorizedName: string; grocery: boolean; viewMode: string }[] } };
   loadTaskHome: { args: [string]; result: string };
-  loadTaskNotes: { args: [string]; result: { owner: string; taskId: string; notes: { id: string; body: string; createdAt: number; userId: string; name: string; email: string; icon: string; color: string; photo: string }[] } };
+  loadTaskNotes: { args: [string]; result: { owner: string; taskId: string; notes: { id: string; body: string; createdAt: number; userId: string; name: string; email: string; icon: string; color: string; photo: string; blocks: TextBlock[] }[] } };
+  tickNote: { args: [string, string, number, string, boolean]; result: { ok: boolean; error: string } };
   addTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };
   removeTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };
   loadAttachments: { args: [string]; result: { owner: string; taskId: string; items: { id: string; url: string }[] } };

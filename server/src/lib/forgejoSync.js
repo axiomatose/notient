@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
 import { assigneesAfter } from "../db/tasks.js";
+import { setCheckbox } from "./checkbox.js";
 import { ForgejoError, fetchAvatar } from "./forgejo.js";
 import { providerOf } from "./integrations.js";
 
@@ -584,6 +585,31 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return String(made.id);
   }
 
+  /**
+   * Ticks a box in the issue's text or a comment. The text is read there first: a bot may have rewritten it since the card
+   * was opened. Returns the new text, or null when the task is no issue.
+   */
+  async function check(taskId, note, box, userId) {
+    const found = linkOfTask(taskId);
+    if (!found || !note.externalId) return null;
+    const repo = await repoAs(found.link, userId);
+    const isBody = note.externalId === "body";
+    const now = isBody ? (await repo.issue(found.row.number)).body : ((await repo.comments(found.row.number)) ?? []).find((c) => String(c.id) === note.externalId)?.body;
+    const text = setCheckbox(now, box);
+    if (text === null) {
+      sync(found.link.id, { numbers: [found.row.number] }).catch(() => {}); // shows what it says now
+      throw new HttpError(409, "That text has changed. Look at it again.", "note_changed");
+    }
+    if (text !== now) await (isBody ? repo.editIssue(found.row.number, { body: text }) : repo.editComment(note.externalId, text));
+    return text;
+  }
+
+  /** Where the task's repo is, for links in its text that leave the address out ("pulls/12", "#12"). */
+  function repoUrl(taskId) {
+    const link = linkOfTask(taskId)?.link;
+    return link ? `${link.baseUrl}/${link.owner}/${link.repo}` : "";
+  }
+
   async function removeComment(taskId, note, userId) {
     const found = linkOfTask(taskId);
     if (!found || !note.externalId) return;
@@ -713,5 +739,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, check, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

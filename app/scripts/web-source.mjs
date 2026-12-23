@@ -40,6 +40,9 @@ swap('justify-content="center" background-color=c:', 'justify-content="center" b
 swap('  view:\n    link href=path("eventDetail", ev.id) testId=`event-${ev.id}`', '  derive hue = calOf(calendars, ev.calendarId).color\n  derive paint = hue == "" ? 7 : paintOf(hue)\n  view:\n    link href=path("eventDetail", ev.id) testId=`event-${ev.id}`');
 swap('background-color=calColor(calendars, ev.calendarId)', 'background-color=paintAt(paint)');
 
+// --- The web draws links in Markdown text itself.
+swap('fn linksDrawn() -> bool = false', 'fn linksDrawn() -> bool = true');
+
 // --- Drags between elements: the page module does them (modules/notient/web), found by test id.
 swap(/ draggable=true dataTransfer=DataTransfer\([^)]*\) dragstart=\w+\([^)]*\) dragend=\w+/g, '');
 swap(/ dropAccept="[^"]*" drop=\w+\([^)]*\) dragenter=\w+\((?:[^()`]|`[^`]*`)*\) dragleave=\w+\((?:[^()`]|`[^`]*`)*\)/g, '');

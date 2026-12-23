@@ -270,6 +270,7 @@ export function createGithubClient(baseUrl, token) {
       comments: async (n) => (await all(`${at}/issues/${n}/comments`)).map((c) => ({ ...c, user: person(c.user) })),
       commentsSince: async (since) => (await all(`${at}/issues/comments?since=${encodeURIComponent(since)}`)).map((c) => ({ ...c, user: person(c.user) })),
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
+      editComment: (id, body) => request("PATCH", `${at}/issues/comments/${id}`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
       addHook: async (url, secret) =>
         (await request("POST", `${at}/hooks`, { name: "web", active: true, events: ["issues", "issue_comment", "issue_dependencies", "pull_request", "pull_request_review", "check_suite", "status"], config: { url, secret, content_type: "json", insecure_ssl: "0" } })).id,

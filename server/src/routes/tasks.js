@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
+import { setCheckbox } from "../lib/checkbox.js";
 import { createListAccess } from "../lib/listAccess.js";
 import {
   RECURRENCES,
@@ -246,7 +247,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
   router.get("/:id/notes", (req, res, next) => {
     try {
       noteAccess(req.params.id, req.auth.userId, false);
-      res.json({ notes: repos.taskNotes.list(req.params.id) });
+      res.json({ notes: repos.taskNotes.list(req.params.id), repoUrl: forgejo?.repoUrl(req.params.id) ?? "" });
     } catch (error) {
       next(error);
     }
@@ -268,6 +269,22 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         return;
       }
       next(error);
+    }
+  });
+
+  // Ticks a checkbox in a note: anyone who can write to the list may, as on the services themselves.
+  router.patch("/:id/notes/:noteId/checkbox", async (req, res, next) => {
+    try {
+      const box = z.object({ index: z.number().int().nonnegative(), line: z.string().max(20000), checked: z.boolean() }).parse(req.body ?? {});
+      noteAccess(req.params.id, req.auth.userId, true);
+      const note = repos.taskNotes.find(req.params.noteId);
+      if (!note || note.taskId !== req.params.id) throw new HttpError(404, "Note not found", "note_not_found");
+      const text = (await forgejo?.check(req.params.id, note, box, req.auth.userId)) ?? setCheckbox(note.body, box);
+      if (text === null) throw new HttpError(409, "That text has changed. Look at it again.", "note_changed");
+      repos.taskNotes.edit(note.id, text);
+      res.json({ note: repos.taskNotes.find(note.id) });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error);
     }
   });
 
