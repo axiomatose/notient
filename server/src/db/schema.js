@@ -805,4 +805,24 @@ export const MIGRATIONS = [
       CREATE INDEX idx_tasks_due ON tasks(due_at) WHERE due_at IS NOT NULL AND is_done = 0;
     `,
   },
+  {
+    id: 44,
+    name: "add_agents",
+    up: `
+      -- AI agents: users of kind 'agent', who they belong to, and the hash of the key they sign in with.
+      CREATE TABLE agents (
+        user_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        app TEXT NOT NULL,
+        key_hash TEXT UNIQUE,
+        created_at INTEGER NOT NULL,
+        seen_at INTEGER,
+        seen_as TEXT,
+        removed_at INTEGER,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_agents_owner ON agents(owner_id);
+    `,
+  },
 ];

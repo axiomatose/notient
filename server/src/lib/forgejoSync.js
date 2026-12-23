@@ -65,8 +65,11 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
   const ownerOf = (link) => repos.taskLists.findByIdOnly(link.listId)?.userId ?? null;
 
   /** The repo as `userId`: everything they do there is under their own name. */
+  const isAgent = (userId) => repos.agents.isAgent(userId);
+
+  /** The repo as the person. An agent without an account there works for the board's owner, so it acts as them. */
   async function repoAs(link, userId) {
-    const account = store.accountFor(userId, link.baseUrl);
+    const account = store.accountFor(userId, link.baseUrl) ?? (isAgent(userId) ? store.accountFor(ownerOf(link), link.baseUrl) : null);
     if (!account) {
       throw new HttpError(409, `This board is ${link.owner}/${link.repo} in ${nameOf(link)}. To change it, connect your own ${nameOf(link)} account in Settings.`, "forgejo_account_needed");
     }
@@ -144,7 +147,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       store.addToBoard(link.id, person.userId);
       ids.push(person.userId);
     }
-    const kept = (task?.assigneeIds ?? []).filter((id) => ids.includes(id));
+    // An agent is on the card only: the repo does not know it.
+    const kept = (task?.assigneeIds ?? []).filter((id) => ids.includes(id) || isAgent(id));
     return [...kept, ...ids.filter((id) => !kept.includes(id))];
   }
 
@@ -585,16 +589,16 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     }
     const moved = {};
     for (const key of ["sectionId", "priority", "tags"]) if (!gone && data[key] !== undefined && !same(data[key], task[key])) moved[key] = data[key];
-    const people = assigneesAfter(task.assigneeIds, data);
-    const assigned = !gone && !same([...people].sort(), [...task.assigneeIds].sort());
+    const [people, had] = [assigneesAfter(task.assigneeIds, data), task.assigneeIds].map((ids) => ids.filter((id) => !isAgent(id)));
+    const assigned = !gone && !same([...people].sort(), [...had].sort());
     if (Object.keys(edit).length === 0 && Object.keys(moved).length === 0 && !assigned) return null;
 
     const repo = await repoAs(link, userId);
-    const joining = assigned ? people.filter((id) => !task.assigneeIds.includes(id)).map((id) => loginOf(link, id)) : [];
+    const joining = assigned ? people.filter((id) => !had.includes(id)).map((id) => loginOf(link, id)) : [];
     const now = Object.keys(moved).length > 0 || assigned ? await repo.issue(row.number) : null;
     if (assigned) {
       // Only what changed here: someone added there a moment ago stays.
-      const leaving = task.assigneeIds.filter((id) => !people.includes(id)).map((id) => store.personOfUser(link.baseUrl, id)?.login);
+      const leaving = had.filter((id) => !people.includes(id)).map((id) => store.personOfUser(link.baseUrl, id)?.login);
       edit.assignees = [...new Set([...(now.assignees ?? []).map((a) => a.login).filter((l) => !leaving.includes(l)), ...joining])];
     }
     const labels = now && Object.keys(moved).length > 0 ? await labelsAfter(link, repo, board, now.labels ?? [], moved, task.tags) : null;
@@ -624,7 +628,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const repo = await repoAs(link, userId);
     const labels = await labelsAfter(link, repo, board, [], { sectionId: data.sectionId ?? null, priority: data.priority ?? null, tags: data.tags ?? [] }, []);
     const due = data.dueAt ? dayOfDue(data.dueAt, data.dueHasTime !== false) : null;
-    const people = assigneesAfter([], data);
+    const people = assigneesAfter([], data).filter((id) => !isAgent(id));
     let issue = await repo.createIssue({
       title: data.title,
       body: notes?.trim() ?? "",
@@ -639,6 +643,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const own = {};
     for (const key of ["dueAt", "dueHasTime", "remindAt", "flagged", "recurrence", "sortOrder", "sectionId", "priority"]) if (data[key] !== undefined) own[key] = data[key];
     if (data.url) own.url = data.url;
+    const agents = assigneesAfter([], data).filter(isAgent);
+    if (agents.length > 0) own.assigneeIds = [...repos.tasks.findAnyById(taskId).assigneeIds, ...agents];
     return repos.tasks.update({ userId: board.userId, id: taskId, data: own });
   }
 
@@ -646,6 +652,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
   async function comment(taskId, body, userId) {
     const found = linkOfTask(taskId);
     if (!found) return null;
+    // What an agent says is not the owner's to say: without an account of its own it stays on the card.
+    if (isAgent(userId) && !store.accountFor(userId, found.link.baseUrl)) return null;
     const made = await (await repoAs(found.link, userId)).comment(found.row.number, body);
     return String(made.id);
   }

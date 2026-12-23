@@ -5,7 +5,7 @@
 import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, softenBlur, upload } from './platform';
 import type { Store } from './platform';
 import { firstWords, textBlocks } from './taskText';
-import type { Blocker, EventLabel, Pull, Result, Sources } from './types';
+import type { AgentMade, Blocker, EventLabel, Pull, Result, Sources } from './types';
 
 // Servers typed before (the build's own is not listed): kept as a JSON array beside the current one.
 const savedOf = (store: Store): string[] => {
@@ -643,6 +643,31 @@ export const loadForgejoSource: Sources['loadForgejo'] = async (_args, store): P
   const b = r.body as { providers?: Result<'loadForgejo'>['providers']; accounts?: { id: string; provider?: string; baseUrl: string; login: string; avatarUrl?: string; boards?: number }[] };
   return { owner, supported: true, providers: (b.providers ?? []).map((p) => ({ ...p, home: p.home ?? '' })), accounts: (b.accounts ?? []).map((a) => ({ id: a.id, provider: a.provider ?? 'forgejo', baseUrl: a.baseUrl, login: a.login, photo: a.avatarUrl ?? '', boards: a.boards ?? 0 })) };
 };
+// AI agents (documentation/backend/services/agents.md). `supported` is false on a server that has none.
+const agoText = (at: number): string => {
+  const min = Math.floor((Date.now() - at) / 60000);
+  if (min < 2) return 'just now';
+  if (min < 60) return `${min} minutes ago`;
+  if (min < 120) return 'an hour ago';
+  if (min < 1440) return `${Math.floor(min / 60)} hours ago`;
+  return min < 2880 ? 'yesterday' : `${Math.floor(min / 1440)} days ago`;
+};
+export const loadAgentsSource: Sources['loadAgents'] = async (_args, store): Promise<Result<'loadAgents'>> => {
+  const owner = who(store);
+  const r = owner === '' ? null : await callWith(store, '/agents');
+  if (!r?.ok) return { owner, supported: false, agents: [] };
+  const rows = (r.body as { agents?: { id: string; name: string; app: string; color: string | null; listIds: string[]; seenAt: number | null }[] }).agents ?? [];
+  return { owner, supported: true, agents: rows.map((a) => ({ id: a.id, name: a.name, app: a.app, color: a.color ?? '', listIds: a.listIds, connected: a.seenAt !== null, seen: a.seenAt === null ? '' : agoText(a.seenAt) })) };
+};
+const agentMade = (r: Answered): AgentMade => {
+  if (!r.ok) return { ok: false, error: r.error, id: '', steps: [], block: '', ask: '', again: '' };
+  const { agent, setup } = r.body as { agent: { id: string }; setup: { steps: string[]; block: string; ask: string; again: string } };
+  return { ok: true, error: '', id: agent.id, steps: setup.steps, block: setup.block, ask: setup.ask, again: setup.again };
+};
+export const createAgentSource: Sources['createAgent'] = async ([name, app, listIds], store) => agentMade(await callWith(store, '/agents', { method: 'POST', body: JSON.stringify({ name, app, listIds }) }));
+export const newAgentKeySource: Sources['newAgentKey'] = async ([id], store) => agentMade(await callWith(store, `/agents/${encodeURIComponent(id)}/key`, { method: 'POST' }));
+export const saveAgentBoardsSource: Sources['saveAgentBoards'] = async ([id, listIds], store) => reply(await callWith(store, `/agents/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ listIds }) }));
+export const removeAgentSource: Sources['removeAgent'] = async ([id], store) => reply(await callWith(store, `/agents/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 export const loadForgejoLinkSource: Sources['loadForgejoLink'] = async ([listId], store): Promise<Result<'loadForgejoLink'>> => {
   const none = { listId, linked: false, provider: 'forgejo', live: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '' };
   if (listId === '') return none;

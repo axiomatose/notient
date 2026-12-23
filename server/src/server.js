@@ -12,6 +12,8 @@ import { createNotesRouter } from "./routes/notes.js";
 import { createTaskListsRouter } from "./routes/taskLists.js";
 import { createTaskSectionsRouter } from "./routes/taskSections.js";
 import { createLiveHub } from "./lib/liveHub.js";
+import { createAgentMcp } from "./agents/mcp.js";
+import { createAgentsRouter } from "./routes/agents.js";
 import { createLucideRouter } from "./routes/lucide.js";
 import { createTasksRouter } from "./routes/tasks.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -41,12 +43,12 @@ import { startScheduler } from "./scheduler.js";
 import { createFileStorage } from "./lib/storage.js";
 
 // The global limit per IP (config.rateLimits.api: 1000 requests per 15 minutes by default).
-const apiLimiter = (config) => rateLimit({
+const apiLimiter = (config, isInner = () => false) => rateLimit({
   windowMs: config.rateLimits.api.windowMs,
   max: config.rateLimits.api.max,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.path.startsWith('/health')
+  skip: (req) => req.path.startsWith('/health') || isInner(req)
 });
 
 // Add different rate limits for different endpoint types
@@ -195,7 +197,12 @@ export async function buildApp({ config, db }) {
 
   // Apply rate limiters before routes
   app.use('/sync', syncLimiter);
-  app.use('/', apiLimiter(config));
+  const agentMcp = createAgentMcp({ repos, config, liveHub });
+  app.use('/', apiLimiter(config, agentMcp.isInner));
+
+  // Where AI agents connect, with their own key.
+  app.post("/mcp", agentMcp.handle);
+  app.all("/mcp", (req, res) => res.status(405).set("Allow", "POST").json({ error: "method_not_allowed" }));
 
   app.get("/health", (req, res) => {
     res.json({
@@ -332,6 +339,7 @@ export async function buildApp({ config, db }) {
   );
   app.use("/forgejo", createForgejoRouter({ repos, requireAuth, forgejo, config }));
   app.use("/templates", createTemplatesRouter({ repos, requireAuth }));
+  app.use("/agents", createAgentsRouter({ repos, requireAuth, liveHub, config }));
   app.use("/note-folders", createNoteFoldersRouter({ repos, requireAuth }));
   app.use("/search", createSearchRouter({ repos, requireAuth }));
   app.use(

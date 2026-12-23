@@ -34,7 +34,8 @@ export function createTaskListSharesRouter({ repos, requireAuth, notificationSer
         }
       }
 
-      const shares = await repos.taskListShares.findByListId(listId);
+      // Agents are chosen in Settings, not shared with by email.
+      const shares = (await repos.taskListShares.findByListId(listId)).filter((x) => !repos.agents.isAgent(x.sharedWithUserId));
       res.json({ shares });
     } catch (error) {
       next(error);
