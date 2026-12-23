@@ -26,8 +26,7 @@ jobs:
         with:
           path: notient
 
-      # The web app is built by Exact, which the app finds two folders up from app/ (see app/exact.mjs).
-      # It is built with a placeholder address; the server swaps in its PUBLIC_URL at start.
+      # The web app is built by Exact 3 (app/scripts/build-web.mjs). It talks to the server it came from, so one build serves any address.
       # The tested Exact version lives in .github/exact-ref; the exact_ref input overrides it for one run.
       - name: Pick the Exact version
         id: exact
@@ -44,37 +43,54 @@ jobs:
           path: exact
           token: ${{ secrets.EXACT_TOKEN || github.token }}
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
         with:
-          bun-version: 1.4.2
+          node-version: 22
 
-      - name: Find Exact's revision
-        id: rev
-        run: echo "sha=$(git -C exact rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the web build's tools
-        uses: actions/cache@v6
+      # Exact 3's command line tool, built from the pinned commit and kept between runs.
+      - name: Restore Exact
+        id: exact-bin
+        uses: actions/cache/restore@v6
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/hermes-lean-sys
-            ~/.cache/exact
-            notient/app/target
-          key: web-${{ steps.rev.outputs.sha }}-${{ hashFiles('notient/app/app.json', 'notient/app/app.contract', 'notient/app/app.ts') }}
-          restore-keys: |
-            web-${{ steps.rev.outputs.sha }}-
-            web-
+          path: exact-bin
+          key: exact3-${{ runner.os }}-${{ runner.arch }}-${{ steps.exact.outputs.ref }}
+
+      - name: Build Exact
+        if: steps.exact-bin.outputs.cache-hit != 'true'
+        working-directory: exact
+        env:
+          CARGO_INCREMENTAL: 0
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --profile host-dev --locked -p exact-cli --bin exact
+          mkdir -p ../exact-bin
+          cp target/host-dev/exact ../exact-bin/exact
+          strip ../exact-bin/exact
+          # esbuild and the TypeScript compiler, in the versions Exact asks for (its docs/site/pages/start.md, "TypeScript tools").
+          mkdir -p ../exact-bin/ts-tools
+          cd ../exact-bin/ts-tools
+          echo '{}' > package.json
+          npm install --no-audit --no-fund @esbuild/linux-x64@0.28.2 @typescript/typescript-linux-x64@7.0.2
+          cp -R node_modules/@esbuild/linux-x64/bin bin
+          cp -R node_modules/@typescript/typescript-linux-x64/lib lib
+          rm -rf node_modules
+
+      - name: Keep Exact
+        if: steps.exact-bin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: exact-bin
+          key: ${{ steps.exact-bin.outputs.cache-primary-key }}
 
       - name: Build the web app
         working-directory: notient/app
         env:
-          API_BASE_URL: https://notient-placeholder.invalid
-          SOCKET_URL: wss://notient-placeholder.invalid
+          EXACT_ROOT: ${{ github.workspace }}/exact
+          EXACT_TS_TOOLS_DIR: ${{ github.workspace }}/exact-bin/ts-tools
         run: |
-          bun ../../exact/scripts/exact.mjs setup --platform web
-          bun exact.mjs web-build --out dist
+          export PATH="$GITHUB_WORKSPACE/exact-bin:$PATH"
+          node scripts/build-web.mjs dist
+          mkdir -p ../server/web-dist
           cp -R dist/. ../server/web-dist/
 
       - uses: docker/setup-qemu-action@v4

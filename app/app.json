@@ -1,14 +1,19 @@
 {
   "$schema": ".exact/checkout/scripts/app.schema.json",
   "env": [
-    "API_BASE_URL",
-    "SOCKET_URL"
+    "API_BASE_URL"
   ],
+  "packages": ["local/notient"],
+  "grants": ["clipboard.write"],
+  "web_live_markdown": true,
+  "web_styled_markdown": true,
+  "web_mounted_references": true,
   "name": "Notient",
   "short_name": "Notient",
   "id": "cc.notient.app-2f9d41",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "app": {
     "id": "cc.notient.app-2f9d41",
     "name": "Notient"
@@ -70,8 +75,7 @@
     "unavailable",
     "link",
     "images",
-    "request"
-  ],
+    "request", "markdown-links", "markdown-tables"],
   "hatches": {
     "formatbar": [
       "ios"

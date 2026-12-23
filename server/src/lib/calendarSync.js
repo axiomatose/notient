@@ -7,6 +7,7 @@
  * inside a window around today, so the app needs no recurrence engine for them.
  */
 import ical from "node-ical";
+import { safeFetch } from "./safeFetch.js";
 
 const DAY = 86_400_000;
 const PAST_DAYS = 90;
@@ -40,7 +41,7 @@ const basic = (username, password) =>
   username ? { Authorization: `Basic ${Buffer.from(`${username}:${password || ""}`).toString("base64")}` } : {};
 
 async function request(url, { method = "GET", headers = {}, body, username, password } = {}) {
-  const res = await fetch(url, {
+  const res = await safeFetch(url, {
     method,
     headers: { "User-Agent": "Notient", ...basic(username, password), ...headers },
     body,

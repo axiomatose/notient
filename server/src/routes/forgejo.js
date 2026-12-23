@@ -8,36 +8,38 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { HttpError } from "../errors.js";
 import { createListAccess } from "../lib/listAccess.js";
-import { PROVIDERS } from "../lib/integrations.js";
+import { PROVIDERS, providerOf } from "../lib/integrations.js";
 import { normalizeBase } from "../lib/forgejo.js";
 import { guessBot, priorityOf } from "../lib/forgejoSync.js";
 
-const accountSchema = z.object({ baseUrl: z.string().trim().min(1).max(500), token: z.string().trim().min(10).max(500) });
+const accountSchema = z.object({ provider: z.string().max(30).default("forgejo"), baseUrl: z.string().trim().max(500).default(""), token: z.string().trim().min(10).max(500) });
 const person = z.object({ login: z.string().trim().min(1).max(100), isBot: z.boolean() });
 const linkSchema = z.object({
   listId: z.string().trim().min(1).optional(), // none: a new list named after the repo
   accountId: z.string().trim().min(1),
   owner: z.string().trim().min(1).max(100),
   repo: z.string().trim().min(1).max(100),
-  labelIds: z.array(z.number().int().positive()).max(30),
+  labelIds: z.array(z.number().int()).max(30),
   people: z.array(person).max(200).default([]),
 });
 
 // Labels come by name; columns read better in the order work goes through them. The person can still drag them about.
 const FLOW = [/suggest|idea|triage/i, /later|backlog|icebox/i, /plan|to-?do|ready|next/i, /wait|block|hold/i, /progress|doing|active/i, /review|test|qa/i];
+const STARTS = ["Todo", "In progress", "In review"]; // GitHub’s own statuses that begin as columns; Backlog is Uncategorized
 const inOrder = (labels) => {
-  const rank = (l) => (FLOW.findIndex((r) => r.test(l.name)) + 1 || FLOW.length + 1) + (/^status\//i.test(l.name) ? 0 : 100);
+  const rank = (l) => (FLOW.findIndex((r) => r.test(l.name)) + 1 || FLOW.length + 1) + (l.status || /^status\//i.test(l.name) ? 0 : 100);
   return labels.map((l, i) => [rank(l), i, l]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 };
 
 /** Before express.json: the signature is over the bytes as they came. */
-export function createForgejoWebhookRouter({ repos, forgejo }) {
+export function createForgejoWebhookRouter({ repos, forgejo, liveHub }) {
+  const store = repos.forgejo;
   const router = Router();
   router.post("/:linkId", express.raw({ type: () => true, limit: "5mb" }), (req, res, next) => {
     (async () => {
       const link = repos.forgejo.link(req.params.linkId);
       const ownerId = link && repos.taskLists.findByIdOnly(link.listId)?.userId;
-      const given = Buffer.from(String(req.get("x-forgejo-signature") ?? req.get("x-gitea-signature") ?? ""), "hex");
+      const given = Buffer.from(String(req.get("x-hub-signature-256") ?? req.get("x-forgejo-signature") ?? req.get("x-gitea-signature") ?? "").replace(/^sha256=/, ""), "hex");
       const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const right = ownerId ? createHmac("sha256", await repos.forgejo.secret(link, ownerId)).update(body).digest() : null;
       if (!right || given.length !== right.length || !timingSafeEqual(given, right)) {
@@ -49,6 +51,9 @@ export function createForgejoWebhookRouter({ repos, forgejo }) {
       try {
         number = JSON.parse(body.toString("utf8"))?.issue?.number;
       } catch { /* not JSON: a plain nudge */ }
+      const first = !link.hookSeenAt;
+      store.hookSeen(link.id);
+      if (first) liveHub?.listChanged(link.listId, null); // the board’s sheet says so
       forgejo.sync(link.id, { numbers: Number.isInteger(number) ? [number] : [] }).catch(() => {});
       res.status(202).json({ ok: true });
     })().catch(next);
@@ -65,7 +70,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
   const handle = (fn) => (req, res, next) => {
     fn(req, res).catch((error) => next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error));
   };
-  const shown = (a) => ({ id: a.id, provider: a.provider, baseUrl: a.baseUrl, login: a.login });
+  const shown = (a) => ({ id: a.id, provider: a.provider, baseUrl: a.baseUrl, login: a.login, avatarUrl: a.avatarUrl, boards: store.boardsOf(a) });
   function ownAccount(id, userId) {
     const account = store.account(id);
     if (!account || account.userId !== userId) throw new HttpError(404, "Forgejo account not found", "forgejo_account_not_found");
@@ -87,13 +92,15 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     const onBoard = new Map(store.people(link?.id ?? "").map((p) => [p.login, p]));
     return assignable.map((a) => {
       const known = store.person(a.baseUrl, a.id);
-      return { login: a.login, name: a.full_name || a.login, avatarUrl: a.avatar_url ?? "", isBot: known?.isBot ?? guessBot(a.login), onBoard: onBoard.has(a.login) };
+      return { login: a.login, name: a.full_name || a.login, avatarUrl: a.avatar_url ?? "", isBot: known?.isBot ?? (a.is_bot === true || guessBot(a.login)), onBoard: onBoard.has(a.login) };
     });
   };
   async function linkShown(link, userId) {
     const mine = repos.taskLists.findByIdOnly(link.listId)?.userId === userId;
     return {
       listId: link.listId,
+      provider: link.provider,
+      live: Boolean(link.hookSeenAt),
       baseUrl: link.baseUrl,
       owner: link.owner,
       repo: link.repo,
@@ -109,7 +116,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
 
   /** What Settings shows: every service, and the accounts this person has connected. */
   router.get("/integrations", handle(async (req, res) => {
-    res.json({ providers: PROVIDERS, accounts: store.accounts(req.auth.userId).map(shown) });
+    res.json({ providers: PROVIDERS.map(({ id, name, available, home = "" }) => ({ id, name, available, home })), accounts: store.accounts(req.auth.userId).map(shown) });
   }));
 
   router.get("/accounts", handle(async (req, res) => {
@@ -117,8 +124,11 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
   }));
 
   router.post("/accounts", handle(async (req, res) => {
-    const { baseUrl, token } = accountSchema.parse(req.body ?? {});
-    const account = await forgejo.connect({ userId: req.auth.userId, baseUrl: normalizeBase(baseUrl), token });
+    const { provider, baseUrl, token } = accountSchema.parse(req.body ?? {});
+    const service = providerOf(provider);
+    if (!service) throw new HttpError(400, "Notient can’t connect to that yet.", "unknown_provider");
+    if (!baseUrl && !service.home) throw new HttpError(400, `Enter the address of your ${service.name}.`, "invalid_forgejo_url");
+    const account = await forgejo.connect({ userId: req.auth.userId, provider, baseUrl: normalizeBase(baseUrl || service.home), token });
     res.status(201).json({ account: shown(account) });
   }));
 
@@ -140,8 +150,9 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
   router.get("/accounts/:id/repos/:owner/:repo", handle(async (req, res) => {
     const account = ownAccount(req.params.id, req.auth.userId);
     const seen = await forgejo.look(account, req.params.owner, req.params.repo);
+    const hasStatuses = seen.labels.some((l) => l.status);
     res.json({
-      labels: inOrder(seen.labels.filter((l) => !l.is_archived && priorityOf(l.name) === null)).map((l) => ({ id: l.id, name: l.name, color: `#${l.color.replace(/^#/, "")}`, column: /^status\//i.test(l.name) })),
+      labels: inOrder(seen.labels.filter((l) => !l.is_archived && !l.closes && priorityOf(l.name) === null)).map((l) => ({ id: l.id, name: l.name, color: `#${l.color.replace(/^#/, "")}`, column: hasStatuses ? STARTS.includes(l.name) : /^status\//i.test(l.name) })),
       people: personShown(null, seen.people.map((p) => ({ ...p, baseUrl: account.baseUrl }))),
     });
   }));
@@ -175,8 +186,20 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
 
   // The tasks stay, as ordinary ones.
   router.delete("/links/:listId", handle(async (req, res) => {
-    store.removeLink(ownLink(req.params.listId, req.auth.userId).id);
+    const link = ownLink(req.params.listId, req.auth.userId);
+    const account = store.accountFor(req.auth.userId, link.baseUrl);
+    if (account) await forgejo.unwatch(link, account);
+    store.removeLink(link.id);
     res.json({ ok: true });
+  }));
+
+  // Changes at once: Notient adds its webhook to the repo itself.
+  router.post("/links/:listId/webhook", handle(async (req, res) => {
+    const link = ownLink(req.params.listId, req.auth.userId);
+    const account = store.accountFor(req.auth.userId, link.baseUrl);
+    if (!account) throw new HttpError(409, "Connect your account again first.", "forgejo_account_needed");
+    await forgejo.watch(link, account);
+    res.json({ link: await linkShown(store.link(link.id), req.auth.userId) });
   }));
 
   router.post("/links/:listId/sync", handle(async (req, res) => {
@@ -190,7 +213,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
   router.get("/links/:listId/people", handle(async (req, res) => {
     const link = ownLink(req.params.listId, req.auth.userId);
     const account = store.accountFor(req.auth.userId, link.baseUrl);
-    if (!account) throw new HttpError(409, "Connect your Forgejo account again first.", "forgejo_account_needed");
+    if (!account) throw new HttpError(409, "Connect your account again first.", "forgejo_account_needed");
     const seen = await forgejo.look(account, link.owner, link.repo);
     res.json({ people: personShown(link, seen.people.map((p) => ({ ...p, baseUrl: link.baseUrl }))) });
   }));
@@ -199,7 +222,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     const { people } = z.object({ people: z.array(person).max(200) }).parse(req.body ?? {});
     const link = ownLink(req.params.listId, req.auth.userId);
     const account = store.accountFor(req.auth.userId, link.baseUrl);
-    if (!account) throw new HttpError(409, "Connect your Forgejo account again first.", "forgejo_account_needed");
+    if (!account) throw new HttpError(409, "Connect your account again first.", "forgejo_account_needed");
     const seen = await forgejo.look(account, link.owner, link.repo);
     await forgejo.setPeople(link, seen.people, people);
     res.json({ members: access.members(link.listId) });

@@ -1,18 +1,30 @@
-# Forgejo Boards
+# Repo Boards (Forgejo, GitHub)
 
-**Status:** ✅ Server implemented | a task list linked to one Forgejo repo, both ways | app UI: Exact 3 Mac (`chore/exact3`)
+**Status:** ✅ Server implemented | a task list linked to one Forgejo or GitHub repo, both ways | app UI: Exact 3 Mac (`chore/exact3`)
 
 ## Overview
 A linked list shows a repo's issues as cards. Forgejo is the source of truth. Everything a person does goes to Forgejo as that person, with their own token; there is no service account.
 
 ## Key Details
 - **Files:** `server/src/lib/forgejo.js` (API client, avatar fetch), `lib/forgejoSync.js` (mapping, sync, writes), `db/forgejo.js`, `routes/forgejo.js`; hooks in `routes/tasks.js`, `lib/listAccess.js` (members), `scheduler.js`, `routes/sync.js` (skips issue cards)
-- **Other services:** `lib/integrations.js` lists them (`available: false` = shown as coming later: Gitea, GitHub, GitLab, Linear); accounts and links carry `provider`
+- **Other services:** `lib/integrations.js` lists them (`available: false` = shown as coming later: Gitea, GitLab, Linear); accounts and links carry `provider`
 - **Token scopes:** `read:user`, `read:repository`, `write:issue`. Encrypted (`utils/encryption.js`), never returned. No account on the board's server → 409 `forgejo_account_needed`
 - **Writes:** Forgejo first, then the local row; a refusal (409, or 502 unreachable) changes nothing. No outbox. The issue is read back after each write
 - **Reads:** every 60 s per link (`since` = newest `updated_at` seen, Forgejo's clock), 2 min after a failure; full pass daily (finds deleted issues); reads use the list owner's account
-- **Webhook (optional):** `POST /forgejo/webhook/:linkId`, HMAC-SHA256 `X-Forgejo-Signature` over the raw body; triggers a sync, only `issue.number` is used
-- **Addresses:** http(s), no loopback or cloud metadata (`NOTIENT_ALLOW_LOCAL_FEEDS=1` allows loopback), redirects not followed
+- **Webhook:** `POST /forgejo/webhook/:linkId`, HMAC-SHA256 over the raw body (`X-Forgejo-Signature` or `X-Hub-Signature-256`); the issue it names is read first and the app told, then a normal sync
+- **Addresses:** http(s), no loopback or cloud metadata, checked again on the resolved IP at connect time (`server/src/lib/safeFetch.js`; LAN/VPN allowed; `NOTIENT_ALLOW_LOCAL_FEEDS=1` turns it off), redirects not followed
+
+## GitHub (`lib/github.js`)
+- Same routes, tables and sync; the client answers in Forgejo's shapes. `provider: "github"`, base `https://github.com` (an Enterprise Server's own address works too, untested)
+- **Token:** fine-grained with Issues read/write, plus Webhooks read/write for instant updates; or classic `repo`
+- **Columns:** GitHub's issue statuses (public preview) appear as labels with ids -1..-8, beside real labels. `Todo`, `In progress`, `In review` are suggested; `Backlog` = Uncategorized; `Done`, `Not planned`, `Duplicate` = closed. GitHub moves statuses itself (a linked pull request, an assignment)
+- **Priority, due date:** the repo's `Priority` and `Target date` issue fields when it has them (ids -101..-104 stand for the options), else `priority/*` labels, else local
+- Without write access GitHub drops labels and assignees silently: every write is compared with the answer, 409 if it differs
+- `GET`s carry `If-None-Match`; a 304 costs nothing of the 5,000 requests an hour
+- Tests: `tests/github.test.js` on a stand-in
+
+## Instant updates
+Repo → server: webhook. Server → app: the existing `/live` WebSocket. (Neither service offers a WebSocket for repo events.) Notient adds the webhook when a board is linked, or with `POST /forgejo/links/:listId/webhook`; removes it on unlink. `live` is true once one has arrived with a right signature. Token needs: GitHub Webhooks write, Forgejo `write:repository`. Measured on github.com: 2 to 5 s from the change to the board
 
 ## Mapping
 | Issue | Card |
@@ -38,7 +50,7 @@ Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card
 | Route | |
 |---|---|
 | `GET /forgejo/integrations` | `{providers[{id, name, available}], accounts[]}`: what Settings ▸ Integrations shows |
-| `GET /forgejo/accounts`, `POST {baseUrl, token}`, `DELETE /:id` | own accounts, one per server |
+| `GET /forgejo/accounts`, `POST {provider, baseUrl?, token}`, `DELETE /:id` | own accounts, one per server |
 | `GET /forgejo/accounts/:id/repos`, `GET …/repos/:owner/:repo` | choices; labels (column order suggested) and people |
 | `GET /forgejo/links/:listId` | `{link}` or `{link: null}`; `webhook {url, secret}` for the owner |
 | `POST /forgejo/links {listId?, accountId, owner, repo, labelIds[], people[{login, isBot}]}` | owner; makes sections, board view, Done; without `listId` a new list named after the repo |

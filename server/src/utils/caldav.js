@@ -2,6 +2,7 @@ import ical from 'ical-generator';
 import icalParser from 'node-ical';
 import logger from './logger.js';
 import { nanoid } from 'nanoid';
+import { safeFetch } from '../lib/safeFetch.js';
 
 /**
  * Syncs events from a CalDAV server
@@ -114,7 +115,7 @@ export class CalDAVSync {
     
     logger.debug(`[CalDAV] Pushing to: PUT ${url} (User: ${calendar.username})`);
 
-    const response = await fetch(url, {
+    const response = await safeFetch(url, {
       method: 'PUT',
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
@@ -152,7 +153,7 @@ export class CalDAVSync {
     
     logger.debug(`[CalDAV] Deleting: DELETE ${url} (User: ${calendar.username})`);
 
-    const response = await fetch(url, {
+    const response = await safeFetch(url, {
       method: 'DELETE',
       headers: {
         'Authorization': `Basic ${auth}`,
@@ -201,7 +202,7 @@ export class CalDAVSync {
       headers['Authorization'] = `Basic ${auth}`;
     }
     
-    const response = await fetch(cleanUrl, { headers });
+    const response = await safeFetch(cleanUrl, { headers });
     
     if (!response.ok) {
       const errorBody = await response.text();

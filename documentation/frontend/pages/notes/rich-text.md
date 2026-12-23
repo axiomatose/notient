@@ -27,6 +27,13 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
 - Container: `scroll width=100% overflow-x=hidden`, text `overflow-wrap=anywhere` (fixed width, word wrap).
 
 ### Edit mode = exact Markdown editor
+- **Formatting commands (Exact 3, branch `chore/exact3`):** `format()` is refused on macOS/iOS, so no call remains. `fn mdFormat(src, selStart, selEnd, command, arg) -> MdEdit {from,to,text,start,end}` (`app/app.contract`, above `MarkdownToolbar`) computes one replacement; each editor's `runFormat(command, arg)` applies it with `setRangeText` + `setSelectionRange` (one undo step). `from = -1` = no-op (inside a fence, unknown command, link with no target).
+  - Commands: `bold italic strike code link heading(1-6) bullet ordered task quote codeblock indent outdent`. Not implemented: `toggleTask footnote figure newline` (unused).
+  - `MarkdownToolbar` takes `run=runFormat`; editors track the selection with `selectionchange=selMoved`.
+  - Lit buttons and link prefill: `derive fmtNow = mdState(src, selStart, selEnd)` -> `MdState {formats,unavailable,link}`, same words as Exact's `MarkdownSelection`. Replaces the `select` event (refused on macOS/iOS). Reads a selection's first 40 lines only.
+  - Limit: Contract stops at 65,536 list steps per evaluation; inline formats over several hundred selected lines, or lists over ~1,000, are refused (nothing changes). Mentions of `format(...)` below describe Exact 2.
+  - File actions go through the native module: [exact3-data.md](../../exact3-data.md#files).
+  - Reader: link lines are plain `markup="markdown"` text again (no `spansOf`). Coloured code is `lines` of tokens (`app.ts` `linesOf`), one wrapping row per line. Text selection works per line, not across lines (no `user-select` on a group). Selectable text needs `overflow-wrap="break-word"`, not `anywhere`.
 - Toolbar (edit + new-note): bold, italic, strike, code, heading, bullet, ordered, task, quote, codeblock, link (sheet for URL), indent/outdent.
 - Active state from `select` → `MarkdownSelection.formats`; disable from `.unavailable`.
 

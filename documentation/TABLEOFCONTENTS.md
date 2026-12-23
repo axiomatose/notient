@@ -87,6 +87,8 @@
 - **Large screen layouts** → [styles/largescreens.md](styles/largescreens.md)
 - **Desktop sidebar (≥900px), window width, Notes and Tasks trees (fold, whole when it fits, else fixed height + Show more)** → [frontend/pages/desktop-sidebar.md](frontend/pages/desktop-sidebar.md)
 - **Page backgrounds (picker, gradients, dot texture)** → [frontend/pages/backgrounds.md](frontend/pages/backgrounds.md)
+- **Exact 3 data layer (native request module, token, offline notes, web build and test)** → [frontend/exact3-data.md](frontend/exact3-data.md)
+- **Forgejo issues as a board (proposal: labels as columns, webhook, outbox)** → [forgejo-board.md](forgejo-board.md)
 - **Templates (start a note/list from a built-in or saved template, save as template, templates table)** → [frontend/pages/templates.md](frontend/pages/templates.md), [backend/database.md](backend/database.md)
 - **Import / drop zones (drop images on a note or task, Markdown files and folders become notes)** → [frontend/pages/import.md](frontend/pages/import.md)
 
@@ -101,5 +103,5 @@
 - **Token-efficient documentation format** → [../CLAUDE.md](../CLAUDE.md)
 - **File size limits, headers** → [../CLAUDE.md](../CLAUDE.md)
 - Calendar subscriptions (ICS links, CalDAV) → backend/services/calendar-sync.md
-- **Forgejo boards (issues as cards, accounts, webhook, people)** → [backend/services/forgejo.md](backend/services/forgejo.md)
+- **Forgejo and GitHub boards (issues as cards, accounts, webhook, people)** → [backend/services/forgejo.md](backend/services/forgejo.md)
 - Universal search (title bar / phone sheet, `GET /search`) → frontend/pages/search.md

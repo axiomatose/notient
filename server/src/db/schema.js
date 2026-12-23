@@ -729,4 +729,14 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    id: 40,
+    name: "add_board_webhooks",
+    up: `
+      -- The webhook Notient made in the repo, and when one last arrived with the right signature.
+      ALTER TABLE forgejo_links ADD COLUMN hook_id INTEGER;
+      ALTER TABLE forgejo_links ADD COLUMN hook_seen_at INTEGER;
+      ALTER TABLE forgejo_accounts ADD COLUMN avatar_url TEXT;
+    `,
+  },
 ];
