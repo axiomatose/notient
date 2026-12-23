@@ -150,7 +150,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         parentId: query.parentId ?? null,
         includeDeleted: query.includeDeleted ?? false,
       });
-      res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks) : tasks, count: tasks.length });
+      res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks, me) : tasks, count: tasks.length });
     } catch (error) {
       if (error instanceof z.ZodError) {
         next(new HttpError(400, "Invalid query parameters", "invalid_query"));
@@ -177,7 +177,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         .flatMap((task) => repos.tasks.list({ userId, parentId: task.id }));
       res.json({
         sections: repos.taskSections.list({ userId, listId }),
-        tasks: forgejo ? forgejo.decorate(listId, tasks) : tasks,
+        tasks: forgejo ? forgejo.decorate(listId, tasks, me) : tasks,
         subtasks,
         members: access.members(listId),
       });
@@ -268,6 +268,16 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         next(new HttpError(400, "A note needs some text", "invalid_note"));
         return;
       }
+      next(error);
+    }
+  });
+
+  // What happened to the issue a card is (labels, people, commits…), beside its notes. An ordinary task has none.
+  router.get("/:id/history", async (req, res, next) => {
+    try {
+      noteAccess(req.params.id, req.auth.userId, false);
+      res.json({ history: (await forgejo?.history(req.params.id, req.auth.userId)) ?? [] });
+    } catch (error) {
       next(error);
     }
   });

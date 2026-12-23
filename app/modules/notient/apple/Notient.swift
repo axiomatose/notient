@@ -121,6 +121,37 @@ final class NotientModule: ExactModule {
     return Self.write("login", [:])
   }
 
+  /// The blur behind Settings, turned down so the page behind it can still be made out: AppKit's materials have one strength.
+  /// It is only asked of the filter if the filter is there; if it is not, the material stays as AppKit draws it.
+  func softenBlur(context: CallContext, args: LocalNotient_SoftenBlurArgs) async throws -> Bool {
+    #if os(macOS)
+      guard let page = await window()?.contentView else { return false }
+      for _ in 0..<40 where !Task.isCancelled {
+        if Self.soften(page, in: page.bounds.width) { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+    #endif
+    return false
+  }
+
+  #if os(macOS)
+    private static func soften(_ view: NSView, in width: CGFloat) -> Bool {
+      if view is NSVisualEffectView, view.bounds.width >= width - 1, view.bounds.height > 200, let layer = view.layer { return soften(layer) }
+      return view.subviews.reversed().contains { soften($0, in: width) }
+    }
+
+    private static func soften(_ layer: CALayer) -> Bool {
+      let blurs = (layer.filters ?? []).contains {
+        String(describing: type(of: $0)) == "CAFilter" && ($0 as AnyObject).value(forKey: "name") as? String == "gaussianBlur"
+      }
+      if blurs {
+        layer.setValue(5, forKeyPath: "filters.gaussianBlur.inputRadius")
+        return true
+      }
+      return (layer.sublayers ?? []).contains { soften($0) }
+    }
+  #endif
+
   func saveCache(context: CallContext, args: LocalNotient_SaveCacheArgs) async throws -> Bool {
     let file = try Self.cacheFile(args.name)
     try Data(args.text.utf8).write(to: file, options: .atomic)
@@ -792,6 +823,9 @@ private final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
     init(_ window: NSWindow, report: @escaping (Double) -> Void) {
       (self.window, self.report) = (window, report)
       window.titleVisibility = .hidden
+      // Where and how big the person left it; from here on AppKit keeps it with each move and resize.
+      window.setFrameUsingName("Notient")
+      window.setFrameAutosaveName("Notient")
       // Exact puts up a toolbar with a Back button when a page opens; the page has its own way back (the crumbs).
       watches.append(
         window.observe(\.toolbar) { [weak self] window, _ in

@@ -34,6 +34,7 @@ module:
   async saveSettings(changes: string) -> bool
   async signedIn(server: string, token: string) -> bool
   async signedOut() -> bool
+  async softenBlur() -> bool
   async saveCache(name: string, text: string) -> bool
   async loadCache(name: string) -> string
   async prepareLive(server: string, ticket: string) -> bool

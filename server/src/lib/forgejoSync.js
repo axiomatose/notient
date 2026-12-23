@@ -9,6 +9,9 @@ import { randomBytes } from "node:crypto";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
 import { assigneesAfter } from "../db/tasks.js";
+import { createListAccess } from "./listAccess.js";
+import { readNotices } from "./issueNotices.js";
+import { issueHistory, withinRepo } from "./issueHistory.js";
 import { setCheckbox } from "./checkbox.js";
 import { ForgejoError, fetchAvatar } from "./forgejo.js";
 import { providerOf } from "./integrations.js";
@@ -51,6 +54,9 @@ const nameOf = (x) => providerOf(x.provider)?.name ?? "the repo’s server";
 
 export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }) {
   const store = repos.forgejo;
+  const access = createListAccess(repos);
+  const senders = new Map(); // "link id:issue" -> the service's user a webhook says did it
+  let push_ = null; // set once the push service is there
   const running = new Map(); // link id -> the sync on its way
 
   async function clientFor(account) {
@@ -317,11 +323,15 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return changed;
   }
 
-  /** Puts each card's issue, pull requests and blocks on it, for the app. */
-  function decorate(listId, tasks) {
+  /**
+   * Puts each card's issue, pull requests and blocks on it, for the app. They were read as the board's owner: anyone else is
+   * told that something in another repo is in the way, not what.
+   */
+  function decorate(listId, tasks, userId) {
     const link = store.linkFor(listId);
     if (!link) return tasks;
     const here = `${link.owner}/${link.repo}`.toLowerCase();
+    const owner = ownerOf(link) === userId;
     const rows = new Map(store.issues(link.id).map((r) => [r.taskId, r]));
     const cards = new Map(tasks.filter((t) => rows.has(t.id)).map((t) => [rows.get(t.id).number, t]));
     const pulls = store.pulls(link.id);
@@ -329,15 +339,51 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       const row = rows.get(t.id);
       if (!row) return t;
       // A blocker on this board is as its card is now.
-      const blockedBy = row.blockedBy.map((b) => {
+      const [near, far] = [row.blockedBy.filter((b) => owner || b.repo.toLowerCase() === here), row.blockedBy.filter((b) => !owner && b.repo.toLowerCase() !== here)];
+      const blockedBy = near.map((b) => {
         const card = b.repo.toLowerCase() === here ? cards.get(b.number) : null;
         return card ? { ...b, title: card.title, open: !card.isDone, taskId: card.id } : { ...b, taskId: null };
       });
+      // All of them as one: how many there are is not theirs to know either.
+      if (far.length > 0) blockedBy.push({ repo: "", number: 0, title: "An issue in another repo", url: "", open: far.some((b) => b.open), taskId: null });
       return { ...t, issueNumber: row.number, blockedBy, blocks: [], pulls: pulls.filter((p) => p.issues.includes(row.number)).map(({ issues: _, ...p }) => p) };
     });
     const byId = new Map(shown.map((t) => [t.id, t]));
     for (const t of shown) for (const b of t.blockedBy ?? []) if (b.taskId) byId.get(b.taskId)?.blocks.push({ taskId: t.id, number: t.issueNumber, title: t.title, open: !t.isDone });
     return shown;
+  }
+
+  /** Tells the board's people (its owner, and who it is shared with) what others did to its issues since the last time. */
+  async function tell(link, repo, issues, moves) {
+    if (!link.notified || !link.cursor) {
+      // From now on, not what was there already; by the service's clock, which may not be ours.
+      const seen = Math.max(0, time(link.cursor), ...issues.map((i) => time(i.updated_at)));
+      store.setNotified(link.id, { at: seen + 1000, ids: [], seen });
+      return;
+    }
+    const columns = new Map(boardOf(link).columns.map((c) => [c.labelName, boardOf(link).sections.find((s) => s.id === c.sectionId)?.name]));
+    const { notified, notices } = await readNotices({
+      repo, issues, moves, notified: link.notified, provider: link.provider, repoUrl: `${link.baseUrl}/${link.owner}/${link.repo}`,
+      person: async (remote) => {
+        const { userId } = await personFor(link.baseUrl, remote);
+        return { id: userId, name: repos.users.getProfile(userId)?.display_name || remote.login, here: !store.isStandIn(userId) };
+      },
+      columnOf: (name) => columns.get(name) ?? null,
+    });
+    store.setNotified(link.id, notified);
+    const people = access.members(link.listId).filter((m) => !["collaborator", "bot"].includes(m.role));
+    const list = repos.taskLists.findByIdOnly(link.listId);
+    for (const { number, actor, text } of notices) {
+      const task = repos.tasks.findAnyById(store.issue(link.id, number)?.taskId);
+      if (!task || task.deletedAt) continue;
+      for (const { id } of people.filter((p) => p.id !== actor.id)) {
+        const [title, message] = [`#${number} ${task.title}`, `${actor.name} ${text}`];
+        const now = Date.now();
+        repos.taskNotifications.create({ taskId: task.id, userId: id, type: "issue", scheduledAt: now, sentAt: now, payload: { title, message, listId: link.listId, listName: list?.name ?? "" } });
+        liveHub?.send([id], { type: "notify", kind: "notifications" });
+        push_?.sendPushNotification(id, title, { body: message, data: { url: `/task/${task.id}` } }).catch(() => {});
+      }
+    }
   }
 
   async function run(linkId, { full, numbers }) {
@@ -357,10 +403,27 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     link = { ...link, hasPriorities: (await repo.labels()).some((l) => priorityOf(l.name) !== null) };
     // Asked for by number (a webhook): first, and told at once. A list can be a few seconds behind the webhook, too.
     let changed = false;
+    const read = new Map(); // issue number -> as it was read last
+    const moves = new Map();
+    /** `applyIssue`, and a note of the column it went to where the service's history leaves that out (GitHub's statuses). */
+    const apply = async (issue) => {
+      read.set(issue.number, issue);
+      const card = () => repos.tasks.findAnyById(store.issue(link.id, issue.number)?.taskId);
+      const was = link.provider === "github" ? card() : null;
+      const did = await applyIssue(link, issue);
+      const is = did && was ? card() : null;
+      if (is && is.sectionId !== was.sectionId && is.isDone === was.isDone) {
+        const by = senders.get(`${link.id}:${issue.number}`);
+        const who = by && (await personFor(link.baseUrl, by));
+        moves.set(issue.number, { to: boardOf(link).sections.find((s) => s.id === is.sectionId)?.name ?? "Uncategorized", by: who ? { id: who.userId, name: repos.users.getProfile(who.userId)?.display_name || by.login } : null });
+      }
+      senders.delete(`${link.id}:${issue.number}`);
+      return did;
+    };
     for (const n of numbers) {
       try {
         const issue = await repo.issue(n);
-        changed = (await applyIssue(link, issue)) || changed;
+        changed = (await apply(issue)) || changed;
         if (!issue.pull_request) changed = (await applyComments(link, repo, issue, { force: true })) || changed;
       } catch (error) {
         if (error.remoteStatus !== 404) throw error;
@@ -379,7 +442,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
 
     for (const issue of issues) {
       if (!store.link(linkId)) return; // unlinked meanwhile
-      changed = (await applyIssue(link, issue)) || changed;
+      changed = (await apply(issue)) || changed;
       if (!issue.pull_request) changed = (await applyComments(link, repo, issue)) || changed;
     }
     if (whole) {
@@ -396,6 +459,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       }
     }
     changed = (await applyExtras(link, repo, [...new Set([...numbers, ...issues.filter((i) => !i.pull_request && i.state === "open").map((i) => i.number)])])) || changed;
+    await tell(link, repo, [...read.values()], moves).catch((error) => logger?.warn?.({ err: error }, "Notices not read"));
     // Forgejo's own clock, and what is of that very second again next time.
     const newest = (rows, last) => rows.reduce((at, x) => (time(x.updated_at) > time(at) ? x.updated_at : at), last ?? new Date(Date.now() - DAY).toISOString());
     const edits = link.commentsCursor ? await repo.commentsSince(link.commentsCursor) : [];
@@ -408,7 +472,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
    * Reads what changed, and all comments of the issues `numbers`. One at a time for a board; asked again while one runs, it
    * runs once more after.
    */
-  function sync(linkId, { full = false, numbers = [] } = {}) {
+  function sync(linkId, { full = false, numbers = [], sender = null } = {}) {
+    if (sender) for (const n of numbers) senders.set(`${linkId}:${n}`, sender);
     const now = running.get(linkId);
     if (now) {
       now.next.full ||= full;
@@ -604,6 +669,28 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return text;
   }
 
+  /** What happened to the task's issue, oldest first. Read as the person, or as the board's owner for one without an account. */
+  async function history(taskId, userId) {
+    const found = linkOfTask(taskId);
+    if (!found) return [];
+    const { row, link } = found;
+    const own = store.accountFor(userId, link.baseUrl);
+    const account = own ?? store.accountFor(ownerOf(link), link.baseUrl);
+    if (!account) return [];
+    const events = (await (await clientFor(account)).repo(link.owner, link.repo).timeline(row.number)) ?? [];
+    const known = new Map();
+    const person = async (remote) => {
+      if (!known.has(remote.id)) {
+        const { userId: id } = await personFor(link.baseUrl, remote);
+        const u = repos.users.getProfile(id);
+        known.set(remote.id, { id, name: u?.display_name || remote.login, avatarColor: u?.avatar_color ?? null, avatarUrl: u?.avatar_url ?? null, avatarUpdatedAt: u?.avatar_updated_at ?? null });
+      }
+      return known.get(remote.id);
+    };
+    const rows = await issueHistory(events, { provider: link.provider, repoUrl: repoUrl(taskId), person });
+    return own ? rows : withinRepo(rows, repoUrl(taskId)); // the owner may see repos this person may not
+  }
+
   /** Where the task's repo is, for links in its text that leave the address out ("pulls/12", "#12"). */
   function repoUrl(taskId) {
     const link = linkOfTask(taskId)?.link;
@@ -739,5 +826,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, check, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { notifyWith: (service) => (push_ = service), connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, check, history, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

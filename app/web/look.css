@@ -73,3 +73,6 @@ a[data-testid] { color: inherit; text-decoration: none; }
 [role="menu"] button[style*="appearance:none"]:not([style*="display"]):is(:hover, :focus-visible) { background: AccentColor !important; color: AccentColorText !important; }
 [role="menu"] button { box-sizing: border-box; }
 button[role="tab"] { gap: 6px; }
+
+/* Behind Settings the app is blurred; the Mac does it with its own material. */
+[data-testid="settings-scrim"] { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }

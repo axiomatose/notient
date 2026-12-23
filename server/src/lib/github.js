@@ -270,6 +270,18 @@ export function createGithubClient(baseUrl, token) {
       comments: async (n) => (await all(`${at}/issues/${n}/comments`)).map((c) => ({ ...c, user: person(c.user) })),
       commentsSince: async (since) => (await all(`${at}/issues/comments?since=${encodeURIComponent(since)}`)).map((c) => ({ ...c, user: person(c.user) })),
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
+      /** With the first line of each commit that names the issue, for the last ten: the timeline has only its id. */
+      async timeline(n) {
+        const events = await all(`${at}/issues/${n}/timeline`);
+        const commits = events.filter((e) => e.event === "referenced" && e.commit_id && String(e.commit_url ?? "").startsWith(`${api}${at}/commits/`)).slice(-10);
+        await Promise.all(
+          commits.map(async (e) => {
+            const c = await request("GET", `${at}/commits/${e.commit_id}`).catch(() => null);
+            if (c?.commit?.message) e.message = c.commit.message.split("\n")[0];
+          }),
+        );
+        return events.map((e) => ({ ...e, ...(e.actor ? { actor: person(e.actor) } : {}), ...(e.assignee ? { assignee: person(e.assignee) } : {}) }));
+      },
       editComment: (id, body) => request("PATCH", `${at}/issues/comments/${id}`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
       addHook: async (url, secret) =>

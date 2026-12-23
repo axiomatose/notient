@@ -556,6 +556,36 @@ type TextRow = {
   cells: string[],
 }
 
+// Something that happened to a card's issue (server/src/lib/issueHistory.js has the kinds). `self`: `who` is the one who did it.
+type TaskEvent = {
+  id: string,
+  kind: string,
+  at: number,
+  name: string,
+  color: string,
+  photo: string,
+  added: EventLabel[],
+  removed: EventLabel[],
+  who: string,
+  self: bool,
+  text: string,
+  number: number,
+  url: string,
+}
+
+// A label as the service draws it: "status/planned" is `scope` status, `name` planned. `dark`: its colour wants dark words.
+type EventLabel = {
+  scope: string,
+  name: string,
+  color: string,
+  dark: bool,
+}
+
+type TaskHistory = {
+  taskId: string,
+  events: TaskEvent[],
+}
+
 type TaskNotes = {
   owner: string,
   taskId: string,
@@ -934,9 +964,70 @@ fn withPerson(ids: string[], id: string) -> string = (ids.includes(id) ? ids.fil
 fn isBlocked(t: Task) -> bool = !t.isDone && t.blockedBy.filter(b => b.open).length > 0
 fn pullColor(p: Pull) -> string = p.state == "merged" ? "#AF52DE" : p.state == "closed" || p.checks == "failed" || p.review == "changes" ? "#FF3B30" : p.state == "draft" ? "-exact-secondary-label" : p.checks == "running" ? "#FF9500" : "#34C759"
 fn pullSays(p: Pull) -> string = [p.state == "merged" ? "Merged" : p.state == "closed" ? "Closed" : p.state == "draft" ? "Draft" : "Open"].concat(p.state == "merged" || p.state == "closed" ? [] : [p.checks == "passed" ? "Checks passed" : p.checks == "failed" ? "Checks failed" : p.checks == "running" ? "Checks running" : "", p.review == "approved" ? "Approved" : p.review == "changes" ? "Changes requested" : ""]).filter(x => x != "").join(" · ")
-// Lucide's git-pull-request and ban.
-fn pullPaths() -> string[] = ["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6", "M13 6h3a2 2 0 0 1 2 2v7", "M6 9v12"]
-fn blockedPaths() -> string[] = ["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20", "M4.93 4.93l14.14 14.14"]
+// The task panel's icons (Lucide, ISC), every shape as a path.
+fn glyphs() -> BundledIcon[] = [
+  BundledIcon(name="text-align-start", paths=["M21 5H3", "M15 12H3", "M17 19H3"]),
+  BundledIcon(name="text-align-center", paths=["M21 5H3", "M17 12H7", "M19 19H5"]),
+  BundledIcon(name="text-align-end", paths=["M21 5H3", "M21 12H9", "M21 19H7"]),
+  BundledIcon(name="copy", paths=["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"]),
+  BundledIcon(name="ellipsis", paths=["M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0 -2", "M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0 -2", "M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0 -2"]),
+  BundledIcon(name="chevron-left", paths=["m15 18-6-6 6-6"]),
+  BundledIcon(name="chevron-right", paths=["m9 18 6-6-6-6"]),
+  BundledIcon(name="pin", paths=["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"]),
+  BundledIcon(name="share", paths=["M12 2v13", "m16 6-4-4-4 4", "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"]),
+  BundledIcon(name="square-pen", paths=["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"]),
+  BundledIcon(name="hash", paths=["M4 9L20 9", "M4 15L20 15", "M10 3L8 21", "M16 3L14 21"]),
+  BundledIcon(name="folder", paths=["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"]),
+  BundledIcon(name="settings", paths=["M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6"]),
+  BundledIcon(name="circle-user-round", paths=["M17.925 20.056a6 6 0 0 0-11.851.001", "M12 7a4 4 0 1 0 0 8a4 4 0 1 0 0 -8", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20"]),
+  BundledIcon(name="lock", paths=["M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2", "M7 11V7a5 5 0 0 1 10 0v4"]),
+  BundledIcon(name="palette", paths=["M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z", "M13.5 6a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1", "M17.5 10a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1", "M6.5 12a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1", "M8.5 7a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1"]),
+  BundledIcon(name="plug", paths=["M12 22v-5", "M15 8V2", "M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z", "M9 8V2"]),
+  BundledIcon(name="server", paths=["M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2", "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2", "M6 6L6.01 6", "M6 18L6.01 18"]),
+  BundledIcon(name="download", paths=["M12 15V3", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5"]),
+  BundledIcon(name="log-out", paths=["m16 17 5-5-5-5", "M21 12H9", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"]),
+  BundledIcon(name="git-commit-horizontal", paths=["M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M3 12L9 12", "M15 12L21 12"]),
+  BundledIcon(name="pencil", paths=["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", "m15 5 4 4"]),
+  BundledIcon(name="milestone", paths=["M12 13v8", "M12 3v3", "M18.172 6a2 2 0 0 1 1.414.586l2.06 2.06a1.207 1.207 0 0 1 0 1.708l-2.06 2.06a2 2 0 0 1-1.414.586H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"]),
+  BundledIcon(name="square-kanban", paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M8 7v7", "M12 7v4", "M16 7v9"]),
+  BundledIcon(name="user-minus", paths=["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0 -8", "M22 11L16 11"]),
+  BundledIcon(name="circle-dot", paths=["M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0 -2", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20"]),
+  BundledIcon(name="circle-check", paths=["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20", "m16 9-5.5 5.5L8 12"]),
+  BundledIcon(name="git-pull-request", paths=["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M13 6h3a2 2 0 0 1 2 2v7", "M6 9L6 21"]),
+  BundledIcon(name="git-merge", paths=["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 21V9a9 9 0 0 0 9 9"]),
+  BundledIcon(name="git-pull-request-closed", paths=["m15.5 3.5 5 5", "m15.5 8.5 5-5", "M18 11.62V15", "M6 9v12", "M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6"]),
+  BundledIcon(name="git-pull-request-draft", paths=["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M18 6V5", "M18 11v-1", "M6 9L6 21"]),
+  BundledIcon(name="ban", paths=["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20", "M4.929 4.929 19.07 19.071"]),
+  BundledIcon(name="user-plus", paths=["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0 -8", "M19 8L19 14", "M22 11L16 11"]),
+  BundledIcon(name="list-todo", paths=["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "M4 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1"]),
+  BundledIcon(name="columns-3", paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M9 3v18", "M15 3v18"]),
+  BundledIcon(name="calendar", paths=["M8 2v3", "M16 2v3", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M3 9h18"]),
+  BundledIcon(name="clock", paths=["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20", "M12 6v6l4 2"]),
+  BundledIcon(name="repeat", paths=["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"]),
+  BundledIcon(name="bell", paths=["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"]),
+  BundledIcon(name="flag", paths=["M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"]),
+  BundledIcon(name="signal-high", paths=["M2 20h.01", "M7 20v-4", "M12 20v-8", "M17 20V8"]),
+  BundledIcon(name="tag", paths=["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z", "M7.5 7a0.5 0.5 0 1 0 0 1a0.5 0.5 0 1 0 0 -1"]),
+  BundledIcon(name="list-checks", paths=["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "m3 7 2 2 4-4"]),
+  BundledIcon(name="image", paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M9 7a2 2 0 1 0 0 4a2 2 0 1 0 0 -4", "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"]),
+  BundledIcon(name="link", paths=["m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13", "m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11", "m9 15 6-6"]),
+  BundledIcon(name="trash-2", paths=["M10 11v6", "M14 11v6", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M3 6h18", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"]),
+  BundledIcon(name="external-link", paths=["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]),
+  BundledIcon(name="x", paths=["M18 6 6 18", "m6 6 12 12"]),
+  BundledIcon(name="plus", paths=["M5 12h14", "M12 5v14"]),
+  BundledIcon(name="check", paths=["M20 6 9 17l-5-5"]),
+  BundledIcon(name="chevrons-up-down", paths=["m7 15 5 5 5-5", "m7 9 5-5 5 5"])
+]
+fn glyph(name: string) -> string[] = match first(glyphs().filter(g => g.name == name)) { case some(g) => g.paths, case none => [] }
+fn eventIcon(k: string) -> string = k == "labels" ? "tag" : k == "assigned" ? "user-plus" : k == "unassigned" ? "user-minus" : k == "closed" ? "circle-check" : k == "reopened" ? "circle-dot" : k == "renamed" ? "pencil" : k == "commit" ? "git-commit-horizontal" : k == "pull" ? "git-pull-request" : k == "blocked" || k == "unblocked" ? "ban" : k == "due" || k == "undue" ? "calendar" : k == "milestone" || k == "unmilestone" ? "milestone" : k == "project" || k == "unproject" ? "square-kanban" : "link"
+fn eventSays(e: TaskEvent) -> string = e.kind == "assigned" ? (e.self ? "took this on" : `assigned ${e.who}`) : e.kind == "unassigned" ? (e.self ? "left this" : `took ${e.who} off`) : e.kind == "closed" ? "closed this" : e.kind == "reopened" ? "reopened this" : e.kind == "renamed" ? `renamed this to “${e.text}”` : e.kind == "commit" ? "mentioned this in a commit" : e.kind == "pull" ? "linked a pull request" : e.kind == "blocked" ? "marked this as blocked" : e.kind == "unblocked" ? "removed a block" : e.kind == "due" ? `set the due date to ${e.text}` : e.kind == "undue" ? "removed the due date" : e.kind == "milestone" ? `added this to ${e.text}` : e.kind == "unmilestone" ? `took this out of ${e.text}` : e.kind == "project" ? "added this to a project" : e.kind == "unproject" ? "took this out of a project" : "mentioned this"
+// Whether it happened after note `i` and before the next.
+fn between(e: TaskEvent, notes: TaskNote[], i: number) -> bool = e.at >= (notes.map(n => n.createdAt).at(i) ?? 0) && (i + 1 >= notes.length || e.at < (notes.map(n => n.createdAt).at(i + 1) ?? 0))
+fn eventLine(e: TaskEvent) -> string = e.kind == "commit" ? e.text : e.number > 0 ? `#${e.number} ${e.text}` : ""
+fn pullIcon(p: Pull) -> string = p.state == "merged" ? "git-merge" : p.state == "closed" ? "git-pull-request-closed" : p.state == "draft" ? "git-pull-request-draft" : "git-pull-request"
+// "https://host/owner/repo/issues/7": the repo's name and its own page.
+fn repoName(url: string) -> string = url.split("/").slice(0, max(0, url.split("/").length - 2)).slice(-2).join("/")
+fn repoPage(url: string) -> string = url.split("/").slice(0, max(0, url.split("/").length - 2)).join("/")
 fn taskAfter(was: Task, all: Change[]) -> Task:
   let mine = all.filter(c => c.id == was.id)
   let edited = mine.map((c, i) => c.kind == "edit" ? i : -1).filter(i => i >= 0).at(-1) ?? -1
@@ -1150,10 +1241,38 @@ fn mdImage(u: string) -> string = u.indexOf("\t") >= 0 && u.slice(u.indexOf("\t"
 fn afterImage(lines: string[], i: number) -> bool = match lines.slice(0, i).filter(x => x.trim() != "").at(-1) { case some(p) => isImageLine(p), case none => false }
 fn beforeImage(lines: string[], i: number) -> bool = match lines.slice(i + 1).filter(x => x.trim() != "").at(0) { case some(n) => isImageLine(n), case none => false }
 fn inImageRun(lines: string[], l: string, i: number) -> bool = afterImage(lines, i) && (isImageLine(l) || (l.trim() == "" && beforeImage(lines, i)))
-fn blockStarts(lines: string[]) -> number[] = lines.map((l, i) => startsBlock(lines, l, i) && !inImageRun(lines, l, i) ? i : -1).filter(i => i >= 0)
+// A table: a line of cells, a line of dashes under it, and every line with a bar after that. Lines `from` up to `to`.
+type LineSpan = {
+  from: number,
+  to: number,
+}
+
+// (A long dash counts too: a Mac may have made one of three.)
+fn isTableRule(l: string) -> bool:
+  let t = l.replaceAll("—", "--").replaceAll("–", "--")
+  t.includes("|") && t.includes("-") && t.replaceAll("|", "").replaceAll("-", "").replaceAll(":", "").trim() == ""
+fn tableEnd(lines: string[], from: number) -> number = lines.slice(from).map((l, k) => l.includes("|") ? -1 : from + k).filter(k => k >= 0).at(0) ?? lines.length
+fn tableSpans(lines: string[]) -> LineSpan[] = lines.map((l, i) => isTableRule(l) && i > 0 && (lines.at(i - 1) ?? "").includes("|") && !isTableRule(lines.at(i - 1) ?? "") && !insideFence(lines, i) ? i - 1 : -1).filter(i => i >= 0).map(i => LineSpan(from=i, to=tableEnd(lines, i)))
+// The cells of a line; "\\|" is a bar in the text.
+fn cellsOf(t: string) -> string[]:
+  let bare = t.trim().replaceAll("\\|", "\u{1}")
+  let inner = (bare.startsWith("|") ? bare.slice(1) : bare)
+  (inner.endsWith("|") ? inner.slice(0, inner.length - 1) : inner).split("|").map(c => c.trim().replaceAll("\u{1}", "|"))
+fn alignOf(t: string) -> string = t.startsWith(":") && t.endsWith(":") ? "center" : t.endsWith(":") ? "end" : "start"
+fn padTo(t: string, n: number) -> string = t + "                                                  ".slice(0, max(0, n - t.length))
+// A table as Markdown, its columns lined up so that it can be read in the editor too.
+fn tableText(rows: TextRow[], aligns: string[]) -> string:
+  let safe = rows.map(r => TextRow(cells=aligns.map((a, c) => (r.cells.at(c) ?? "").split("\n").join(" ").replaceAll("|", "\\|").trim())))
+  let widths = aligns.map((a, c) => min(48, max(3, sortBy(safe.map(r => (r.cells.at(c) ?? "").length), n => n, "desc").at(0) ?? 3)))
+  let line = safe.map(r => "| " + r.cells.map((x, c) => padTo(x, widths.at(c) ?? 3)).join(" | ") + " |")
+  let rule = "| " + aligns.map((a, c) => (a == "center" ? ":" : "-") + "------------------------------------------------".slice(0, max(1, (widths.at(c) ?? 3) - 2)) + (a == "start" ? "-" : ":")).join(" | ") + " |"
+  line.slice(0, 1).concat([rule]).concat(line.slice(1)).join("\n")
+fn blockStarts(lines: string[]) -> number[]:
+  let tables = tableSpans(lines)
+  lines.map((l, i) => tables.filter(t => i > t.from && i < t.to).length > 0 ? -1 : tables.filter(t => i == t.from || i == t.to).length > 0 || (startsBlock(lines, l, i) && !inImageRun(lines, l, i)) ? i : -1).filter(i => i >= 0)
 fn blockEnd(starts: number[], k: number, n: number) -> number = match starts.slice(k + 1).at(0) { case some(e) => e, case none => n }
 fn codeText(chunk: string[]) -> string = chunk.slice(1).filter((l, j) => !(j == chunk.length - 2 && isFenceLine(l))).join("\n")
-fn blockAt(chunk: string[], h: string, s: number) -> ViewBlock = isTickLine(h) ? ViewBlock(kind="code", text=tickText(h), index=s, checked=false, indent=0) : isRuleLine(h) ? ViewBlock(kind="rule", text="", index=s, checked=false, indent=0) : isFenceLine(h) ? ViewBlock(kind="code", text=codeText(chunk), index=s, checked=false, indent=0) : isImageLine(h) ? ViewBlock(kind=(chunk.filter(x => isImageLine(x)).length > 1 ? "gallery" : "image"), text=chunk.filter(x => isImageLine(x)).join("\n"), index=s, checked=false, indent=0) : isLinkLine(h) ? ViewBlock(kind="link", text=h, index=s, checked=false, indent=0) : isTaskLine(h) ? ViewBlock(kind="task", text=taskLabel(h), index=s, checked=isDoneLine(h), indent=taskIndent(h)) : isInlineLine(h) ? ViewBlock(kind="inline", text=h, index=s, checked=false, indent=0) : ViewBlock(kind="md", text=chunk.join("\n"), index=s, checked=false, indent=0)
+fn blockAt(chunk: string[], h: string, s: number) -> ViewBlock = h.includes("|") && isTableRule(chunk.at(1) ?? "") ? ViewBlock(kind="table", text=chunk.join("\n"), index=s, checked=false, indent=0) : isTickLine(h) ? ViewBlock(kind="code", text=tickText(h), index=s, checked=false, indent=0) : isRuleLine(h) ? ViewBlock(kind="rule", text="", index=s, checked=false, indent=0) : isFenceLine(h) ? ViewBlock(kind="code", text=codeText(chunk), index=s, checked=false, indent=0) : isImageLine(h) ? ViewBlock(kind=(chunk.filter(x => isImageLine(x)).length > 1 ? "gallery" : "image"), text=chunk.filter(x => isImageLine(x)).join("\n"), index=s, checked=false, indent=0) : isLinkLine(h) ? ViewBlock(kind="link", text=h, index=s, checked=false, indent=0) : isTaskLine(h) ? ViewBlock(kind="task", text=taskLabel(h), index=s, checked=isDoneLine(h), indent=taskIndent(h)) : isInlineLine(h) ? ViewBlock(kind="inline", text=h, index=s, checked=false, indent=0) : ViewBlock(kind="md", text=chunk.join("\n"), index=s, checked=false, indent=0)
 fn blockOf(chunk: string[], s: number) -> ViewBlock = match chunk.at(0) { case some(h) => blockAt(chunk, h, s), case none => ViewBlock(kind="md", text="", index=s, checked=false, indent=0) }
 fn blocksOf(lines: string[], starts: number[]) -> ViewBlock[] = starts.map((s, k) => blockOf(lines.slice(s, blockEnd(starts, k, lines.length)), s)).filter(b => b.kind != "md" || b.text.trim() != "")
 // The desktop sidebar's visible rows, as its trees draw them: a folder row, then its notes (or lists and their tasks) while it is open.
@@ -1490,6 +1609,7 @@ component App:
   resource notifications = loadNotifications() as shape Notifications else empty()
   resource taskHome = loadTaskHome(listInNav == "" ? openTask : "") as shape string else empty()
   resource taskNotes = loadTaskNotes(openTask) as shape TaskNotes else empty()
+  resource taskHistory = loadTaskHistory(openTask) as shape TaskHistory else empty()
   resource attachments = loadAttachments(openTask) as shape Attachments else empty()
   resource calendarsNow = loadCalendars() as shape Calendars else empty()
   resource templates = loadTemplates() as shape Templates else empty()
@@ -1578,8 +1698,9 @@ component App:
   mutation linkRevoked as shape Reply refreshes links
   mutation personShared as shape Reply refreshes noteSharesRes
   mutation personUnshared as shape Reply refreshes noteSharesRes
-  mutation taskSaved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterTaskSaved
+  mutation taskSaved as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterTaskSaved
   mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteAdded
+  mutation backdropSoftened as shape Reply
   mutation taskNoteTicked as shape Reply queue refreshes taskNotes then saidTaskNoteTicked
   mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
   mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskDeleted
@@ -1587,7 +1708,7 @@ component App:
   mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow then saidSubtaskAdded
   mutation subtaskDone as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow then saidSubtaskDone
   mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidSubtaskRenamed
-  mutation taskDropped as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow then saidTaskDropped
+  mutation taskDropped as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow then saidTaskDropped
   mutation sectionMoved as shape Reply queue refreshes sectionsNow, tasksNow then saidSectionMoved
   mutation folderAdded as shape Reply refreshes taskFolders then afterFolderAdd
   mutation listSaved as shape Reply queue refreshes listsNow then afterListSave
@@ -1616,11 +1737,11 @@ component App:
   mutation listQuickAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow then afterListQuickAdd
   mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterNewTaskAdd
   mutation taskReordered as shape ReorderReply refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow
-  mutation taskAssigned as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskAssigned
-  mutation taskBlocked as shape Reply queue refreshes tasksNow, sectionsNow then saidTaskBlocked
+  mutation taskAssigned as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskAssigned
+  mutation taskBlocked as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow then saidTaskBlocked
   mutation notificationsRead as shape Reply refreshes notifications
-  mutation taskToggled as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskToggled
-  mutation taskPatched as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskPatched
+  mutation taskToggled as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskToggled
+  mutation taskPatched as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskPatched
   mutation taskMoved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskMoved
   mutation ctxDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidCtxDeleted
   mutation eventAdded as shape Reply queue refreshes viewNow, recentEventsNow then afterEventAdd
@@ -1839,6 +1960,7 @@ component App:
     elif liveKind == "notifications":
       refresh notifications
     elif liveKind == "tasks":
+      refresh taskHistory
       refresh recentTasksNow
       refresh viewNow
       refresh recentEventsNow
@@ -1981,11 +2103,15 @@ component App:
       sheetBack = sheet
       sheetBackArg = sheetArg
       openSheet("settings", "")
+      send backdropSoftened = softenBackdrop()
   action openSettings:
-    settingsTab = "general"
+    openSettingsAt("general")
+  action openSettingsAt(page: string):
+    settingsTab = page
     iconQuery = ""
     if wide:
       openSheet("settings", "")
+      send backdropSoftened = softenBackdrop()
     else:
       nav = push(nav, "/settings")
   action saveName(v: string):
@@ -3290,8 +3416,8 @@ component App:
             pointer-events="auto"
             background-color="light-dark(#00000040, #00000099)"
         // The title bar: our own row under the window controls (display_override window-controls-overlay, wide routes say navigationBar="none").
-        row position="absolute" top=0 left=0 right=0 height=44 z-index=10 align-items="center" box-sizing="border-box" border-bottom="1px solid light-dark(#e5e5ea, #2c2c2e)" pointer-events="none" testId="titlebar":
-          row width=(sideOpen ? "23rem" : "auto") height=44 flex-shrink=0 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left=(chrome.left + 8) padding-right=12 background-color=(sideOpen && !hasBackdrop ? "light-dark(#eef1f6, #1a1c21)" : "transparent") testId="titlebar-left":
+        row position="absolute" top=0 left=0 right=0 height=44 z-index=10 align-items="center" box-sizing="border-box" pointer-events="none" testId="titlebar":
+          row width=(sideOpen ? "23rem" : "auto") height=44 flex-shrink=0 align-items="center" gap=6 box-sizing="border-box" padding-top=8 padding-left=(chrome.left + 8) padding-right=12 testId="titlebar-left":
             button press=toggleSidebar appearance="none" pointer-events="auto" aria-label="Toggle the sidebar" testId="sidebar-toggle" width=28 height=28 display="flex" align-items="center" justify-content="center":
               LucideIcon(
                 paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M9 3v18"],
@@ -3367,9 +3493,9 @@ component App:
             selected=selectedNote,
             signedIn=session.signedIn,
             shown=shown,
-            email=session.email,
             unread=unreadCount,
             openNotifications=openNotifications,
+            openSettings=openSettingsAt,
             notes=sideNotes,
             noteFolders=sectionFolders,
             query="",
@@ -3618,7 +3744,7 @@ component App:
                     contextPopover="empty-notes-menu"
                     header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona":
+                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona":
                           image "symbol:person"
                         if nav.tab == "notes":
                           NotifBell(count=unreadCount, show=openNotifications)
@@ -4290,7 +4416,7 @@ component App:
                     contextPopover="empty-tasks-menu"
                     header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-tasks":
+                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-tasks":
                           image "symbol:person"
                         if nav.tab == "tasks":
                           NotifBell(count=unreadCount, show=openNotifications)
@@ -4431,7 +4557,7 @@ component App:
                       scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type="x mandatory" scroll-padding="0 16px":
                         row gap=12 padding="8px 16px" height="100%" box-sizing="border-box" align-items="stretch" width="max-content":
                           for col in phoneCols key=col:
-                            column testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
+                            column testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
                               button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
                                 if sectionOf(sections.sections, col).icon != "":
                                   LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
@@ -4509,7 +4635,7 @@ component App:
                     inset=0
                     display="flex"
                     flex-direction="column"
-                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
+                    header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding=(wide ? "4px 4px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       row gap=6 align-items="center" flex="1 1 8rem" min-width=0:
                         if !wide:
                           if listOf(allLists, e.params.id).icon != "":
@@ -4521,10 +4647,10 @@ component App:
                       if groceryOn && aiStatus != "":
                         button press=sortByAisle disabled=aiBusy aria-label="Sort by aisle with Apple Intelligence" testId="list-ai":
                           image "symbol:sparkles"
-                      button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections ? 0 : 1) pointer-events=(reorderingSections ? "none" : "auto"):
-                        image "symbol:add"
-                      button popovertarget="list-menu-pop" aria-label="List options" testId="list-menu":
-                        image "symbol:ellipsis"
+                      button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections ? 0 : 1) pointer-events=(reorderingSections ? "none" : "auto") appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("plus"), color="-exact-label", size=16)
+                      button popovertarget="list-menu-pop" aria-label="List options" testId="list-menu" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("ellipsis"), color="-exact-label", size=16)
                     input hatch="ai"
                       data-request=aiRequest
                       value=aiValue
@@ -4707,7 +4833,7 @@ component App:
                         row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
                           for col in boardIds key=col:
                             if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
-                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
+                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
                                 // The whole collapsed column takes a card, under the name and the plus.
                                 view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
                                 button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
@@ -4727,7 +4853,7 @@ component App:
                                 button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
                                   image "symbol:add" width=16 height=16
                             else:
-                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000024, #ffffff4d)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1f)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
+                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
                                 row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
                                   button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
                                     row gap=6 align-items="center":
@@ -4935,7 +5061,7 @@ component App:
                             testId="list-quick-error"
                     if wide && drawerTask != "":
                       for tk in tasks.tasks.filter(x => x.id == drawerTask) key=`${tk.id}`:
-                        column position="absolute" left=0 right=0 bottom=0 margin="0 auto" width="min(80rem, calc(100% - 2rem))" height="min(80%, 60rem)" display="flex" flex-direction="column" background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#0000001f, #ffffff2e)" border-radius="14px 14px 0 0" box-shadow="0 -6px 24px #0000003d" overflow="hidden" testId="drawer":
+                        column position="absolute" left=0 right=0 bottom=-17 padding-bottom=17 box-sizing="border-box" margin="0 auto" width="min(80rem, calc(100% - 2rem))" height="min(80%, 60rem)" display="flex" flex-direction="column" background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 box-shadow="0 -6px 24px #0000003d" overflow="hidden" testId="drawer":
                           button appearance="none" press=closeDrawer aria-label="Collapse" testId="drawer-grabber" width="100%" height=18 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                             view width=36
                               height=5
@@ -4972,6 +5098,7 @@ component App:
                             offset=time.utcOffset,
                             today=today,
                             noteRows=(taskNotes.taskId == tk.id ? taskNotes.notes : []),
+                            history=(taskHistory.taskId == tk.id ? taskHistory.events : []),
                             unsent=(unsentTask == tk.id && !pending(taskNoteAdded) ? unsentNote : ""),
                             me=session.email,
                             todayMs=todayMs,
@@ -4981,6 +5108,7 @@ component App:
                             tickNoteBox=tickTaskNote,
                             boxes=changes.filter(c => c.kind == "box")
                           )
+                          GlassEdge()
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
                         Backdrop(kind=backdrop)
@@ -5094,6 +5222,7 @@ component App:
                         offset=time.utcOffset,
                         today=today,
                         noteRows=(taskNotes.taskId == tk.id ? taskNotes.notes : []),
+                        history=(taskHistory.taskId == tk.id ? taskHistory.events : []),
                         unsent=(unsentTask == tk.id && !pending(taskNoteAdded) ? unsentNote : ""),
                         me=session.email,
                         todayMs=todayMs,
@@ -5350,9 +5479,9 @@ component App:
                     display="flex"
                     flex-direction="column"
                     contextPopover="empty-cal-menu"
-                    header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
+                    header display="flex" align-items="center" gap=8 padding=(wide ? "12px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
                       if !wide:
-                        button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="persona-calendar":
+                        button press=openSettings aria-label=`Settings, signed in as ${shown}` testId="persona-calendar":
                           image "symbol:person"
                         if nav.tab == "calendar":
                           NotifBell(count=unreadCount, show=openNotifications)
@@ -5362,14 +5491,14 @@ component App:
                         flex=1
                         min-width=0
                         font-size="min(-exact-title2, 22px)"
-                      button press=prevPeriod aria-label="Previous" testId="prev-period":
-                        image "symbol:icon.chevron-left"
-                      button press=todayButton aria-label="Today" testId="today-button":
-                        image "symbol:calendar"
-                      button press=nextPeriod aria-label="Next" testId="next-period":
-                        image "symbol:icon.chevron-right"
-                      button popovertarget="cal-menu-pop" aria-label="Calendar options" testId="cal-menu":
-                        image "symbol:ellipsis"
+                      button press=prevPeriod aria-label="Previous" testId="prev-period" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("chevron-left"), color="-exact-label", size=16)
+                      button press=todayButton aria-label="Today" testId="today-button" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("calendar"), color="-exact-label", size=16)
+                      button press=nextPeriod aria-label="Next" testId="next-period" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("chevron-right"), color="-exact-label", size=16)
+                      button popovertarget="cal-menu-pop" aria-label="Calendar options" testId="cal-menu" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                        LucideIcon(paths=glyph("ellipsis"), color="-exact-label", size=16)
                     column id="cal-menu-pop" popover="auto" role="menu" aria-label="Calendar options" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="cal-menu-pop":
                       for m in ["day", "week", "month"] key=m:
                         button role="menuitemradio" aria-checked=(calMode == m) press=pickMode(m) popovertarget="cal-menu-pop" popovertargetaction="hide" testId=`cal-mode-${m}`:
@@ -5619,8 +5748,9 @@ component App:
               if e.name == "terms":
                 LegalPage(route=e.id, title="Terms of Service")
               if e.name == "settings":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="settings" position="absolute" inset=0 box-sizing="border-box" padding-top=(wide ? 44 : 0) width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   Settings(
+                    wide=wide,
                     route=e.id,
                     serverHost=serverCheck.host,
                     serverState=serverCheck.state,
@@ -5794,7 +5924,7 @@ component App:
                     saving=false,
                     offset=time.utcOffset,
                     today=today,
-                    noteRows=[], unsent="",
+                    noteRows=[], history=[], unsent="",
                     me=session.email,
                     todayMs=todayMs,
                     fetched=fetchedIcons,
@@ -5804,21 +5934,28 @@ component App:
                     boxes=changes.filter(c => c.kind == "box")
                   )
       if wide && session.signedIn && sheet != "":
-        column position="absolute" top=0 bottom=0 left="23rem" right=0 testId="sheet-layer":
-          button appearance="none"
-            press=closeSheet
-            aria-label="Close"
-            testId="sheet-scrim"
-            position="absolute"
-            inset=0
-            width="100%"
-            height="100%"
-            background-color="#00000040"
-          column position="absolute" left=0 right=0 bottom=0 margin="0 auto" width="min(40rem, calc(100% - 2rem))" height="min(86%, 46rem)" display="flex" flex-direction="column" background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#0000001f, #ffffff2e)" border-radius="14px 14px 0 0" box-shadow="0 -6px 24px #0000003d" overflow="hidden" testId="sheet":
-            button appearance="none" press=closeSheet aria-label="Close" testId="sheet-grabber" width="100%" height=18 flex-shrink=0 display="flex" align-items="center" justify-content="center":
-              view width=36 height=5 border-radius=3 background-color="light-dark(#c7c7cc, #48484a)"
+        // A drawer ends below the window's foot: its corners are then all alike, which the Mac's edge asks for.
+        // Forms rise from the foot of the page; Settings is the whole app's, so it sits in the middle of the window.
+        column position="absolute" top=0 bottom=0 left=(sheet == "settings" ? "0px" : "23rem") right=0 z-index=20 testId="sheet-layer":
+          if sheet == "settings":
+            button appearance="none" press=closeSheet aria-label="Close" testId="settings-scrim" position="absolute" inset=0 width="100%" height="100%" backgroundMaterial="ultra-thin" background-color="light-dark(#ffffff33, #0000004d)"
+          else:
+            button appearance="none"
+              press=closeSheet
+              aria-label="Close"
+              testId="sheet-scrim"
+              position="absolute"
+              inset=0
+              width="100%"
+              height="100%"
+              background-color="#00000040"
+          column position="absolute" left=0 right=0 bottom=(sheet == "settings" ? "8%" : "-17px") padding-bottom=(sheet == "settings" ? 0 : 17) box-sizing="border-box" margin="0 auto" width=(sheet == "settings" ? "min(64rem, calc(100% - 4rem))" : "min(40rem, calc(100% - 2rem))") height=(sheet == "settings" ? "84%" : "min(86%, 46rem)") display="flex" flex-direction="column" background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 box-shadow="0 8px 40px #00000066" overflow="hidden" testId="sheet":
+            if sheet != "settings":
+              button appearance="none" press=closeSheet aria-label="Close" testId="sheet-grabber" width="100%" height=18 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                view width=36 height=5 border-radius=3 background-color="light-dark(#c7c7cc, #48484a)"
             if sheet == "settings":
               Settings(
+                wide=wide,
                 route=0,
                 serverHost=serverCheck.host,
                 serverState=serverCheck.state,
@@ -6054,7 +6191,7 @@ component App:
                 saving=false,
                 offset=time.utcOffset,
                 today=today,
-                noteRows=[], unsent="",
+                noteRows=[], history=[], unsent="",
                 me=session.email,
                 todayMs=todayMs,
                 fetched=fetchedIcons,
@@ -6063,6 +6200,7 @@ component App:
                 tickNoteBox=tickTaskNote,
                 boxes=changes.filter(c => c.kind == "box")
               )
+            GlassEdge()
       row role="tablist" testId="tabs" display=(wide ? "none" : "flex") padding-bottom="calc(env(safe-area-inset-bottom) + 6px)":
         button role="tab"
           aria-controls="panel-notes"
@@ -6227,14 +6365,6 @@ component App:
             hr
             button press=ctxNoteTrash popovertarget="note-menu" popovertargetaction="hide" testId="ctx-note-trash":
               text "Move to Trash" color="-exact-system-red"
-          column id="persona-menu" popover="auto" role="menu" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="15rem" testId="persona-menu":
-            text shown testId="persona-name"
-            button role="menuitem" press=openSettings popovertarget="persona-menu" popovertargetaction="hide" testId="menu-settings":
-              text "Settings"
-            button role="menuitem" press=exportLibrary popovertarget="persona-menu" popovertargetaction="hide" -exact-menu="file" aria-label="Export All Notes…" testId="menu-export-library":
-              text "Export all notes"
-            button role="menuitem" press=doSignOut popovertarget="persona-menu" popovertargetaction="hide" testId="sign-out":
-              text "Sign Out"
       dialog id="move-to-trash" role="alertdialog" aria-label="Move to Trash?":
         text "The note moves to the trash. You can restore it there."
         button press=trashIt(selectedNote) destructive=true commandfor="move-to-trash" command="close" testId="trash-confirm":
@@ -6269,7 +6399,7 @@ component App:
                     image u width=64 height=48 object-fit="cover" border-radius=4 alt=""
           button commandfor="lightbox" command="close" aria-label="Close image" testId="lightbox-close" position="absolute" top="calc(env(safe-area-inset-top) + 56px)" right=16 width=40 height=40 border-radius=20 background-color="#00000080" color="#ffffff" display="flex" align-items="center" justify-content="center":
             image "symbol:close"
-      dialog id="new-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="new-folder":
+      dialog id="new-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#00000014, #ffffff1a)" border-radius=16 testId="new-folder":
         column gap=12 min-width="18rem":
           text "New folder" font="-exact-headline"
           input value=newFolderName
@@ -6291,7 +6421,7 @@ component App:
             button press=createFolder commandfor="new-folder" command="close" buttonStyle="filled" disabled=(newFolderName.trim() == "") testId="new-folder-create":
               text "Create"
       if onPhone():
-        dialog id="new-list-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="new-list-folder":
+        dialog id="new-list-folder" aria-label="New folder" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#00000014, #ffffff1a)" border-radius=16 testId="new-list-folder":
           column gap=12 min-width="18rem":
             text "New folder" font="-exact-headline"
             input value=folderDraft input=editFolderDraft placeholder="Folder name" aria-label="Folder name" autofocus=true testId="folder-draft" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=10 background-color="light-dark(#f2f2f7, #1c1c1e)"
@@ -6300,7 +6430,7 @@ component App:
                 text "Cancel"
               button press=addFolder commandfor="new-list-folder" command="close" buttonStyle="filled" disabled=(folderDraft.trim() == "") testId="add-folder":
                 text "Create"
-        dialog id="new-calendar" aria-label="New calendar" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="new-calendar":
+        dialog id="new-calendar" aria-label="New calendar" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#00000014, #ffffff1a)" border-radius=16 testId="new-calendar":
           column gap=12 min-width="18rem":
             text "New calendar" font="-exact-headline"
             input value=calDraft input=editCalDraft placeholder="Calendar name" aria-label="Calendar name" autofocus=true testId="cal-draft" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=10 background-color="light-dark(#f2f2f7, #1c1c1e)"
@@ -6309,7 +6439,7 @@ component App:
                 text "Cancel"
               button press=createCalendarNow commandfor="new-calendar" command="close" buttonStyle="filled" disabled=(calDraft.trim() == "") testId="add-calendar":
                 text "Create"
-      dialog id="export-options" aria-label="Export notes" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=16 testId="export-options":
+      dialog id="export-options" aria-label="Export notes" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#00000014, #ffffff1a)" border-radius=16 testId="export-options":
         column gap=12 min-width="18rem":
           text (exportKind == "folder" ? `Export “${lastSegment(folderFilter)}”` : "Export all notes") font="-exact-headline"
           text "Notes are saved as Markdown files in folders, in a zip." color="-exact-secondary-label"
@@ -6857,8 +6987,26 @@ component ServiceHelpText:
         text (github ? "Notient can’t read or change your code with it. A classic token with the repo scope works too, but that one can. The token lasts a year; press New Token when it runs out." : "On a Forgejo older than 17 the page may not open. Go to Settings, Applications there and choose the same permissions by hand.") color="-exact-secondary-label" font="-exact-footnote"
         text "Your token is stored encrypted on your Notient server and is never shown again." color="-exact-secondary-label" font="-exact-footnote"
 
+fn lightBackdrops() -> string[] = ["none", "arc-bands", "aurora", "cherry-petal", "coral-glow", "frost-mesh", "halftone-pop", "honey-ember", "ink-wash", "linen-weave", "mint-lagoon", "paper-fold", "rain-prism", "sand-drift", "soft-spotlight", "sunrise-horizon", "sunset-bloom", "terrazzo-fragment", "tropical-tide"]
+fn darkBackdrops() -> string[] = ["none", "dark-arc-bands", "dark-aurora", "dark-carbon-spotlight", "dark-ember", "dark-ink-field", "dark-midnight-mesh", "dark-rose-noir", "dark-teal-depth"]
+// The pages of the Settings window: `general` is what the narrow sheet calls everything but the integrations.
+type SettingsPage = {
+  id: string,
+  group: string,
+  icon: string,
+  name: string,
+}
+
+fn settingsPages(integrations: bool) -> SettingsPage[] = [
+  SettingsPage(id="general", group="You", icon="circle-user-round", name="Profile"),
+  SettingsPage(id="password", group="You", icon="lock", name="Password"),
+  SettingsPage(id="appearance", group="App", icon="palette", name="Appearance"),
+  SettingsPage(id="export", group="App", icon="download", name="Export")
+].concat(integrations ? [SettingsPage(id="integrations", group="Connections", icon="plug", name="Integrations")] : []).concat([SettingsPage(id="server", group="Connections", icon="server", name="Server")])
+
 component Settings:
   props:
+    wide: bool
     route: number
     serverHost: string
     serverState: string
@@ -6905,14 +7053,18 @@ component Settings:
     exportAll: action
     leave: action
   state picking = false
-  state nameDraft = shown
+  // Follows the profile, which may load after the page, until it is typed in.
+  state nameTyped = false
+  state nameText = ""
+  derive nameDraft = nameTyped ? nameText : shown
   state icon = avatarIcon
   state color = avatarColor
   state pwCurrent = ""
   state pwNew = ""
   state pwConfirm = ""
   action editName(v: string):
-    nameDraft = v
+    nameTyped = true
+    nameText = v
   action editCurrent(v: string):
     pwCurrent = v
   action editNew(v: string):
@@ -6940,156 +7092,333 @@ component Settings:
   derive noName = nameDraft.trim() == "" || nameSaving
   derive noPassword = pwCurrent == "" || pwNew.length < 8 || pwNew != pwConfirm || pwSaving
   view:
-    header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
-      text "Settings" role="heading"
-      button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="settings-done":
-        text "Done"
-    list id="settings" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
-      if integrations.supported:
-        section:
-          row role="tablist" aria-label="Settings" gap=0:
-            for t in ["general", "integrations"] key=t:
-              button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
-                text (t == "general" ? "General" : "Integrations")
-      if tab == "integrations" && integrations.supported:
-        for p in integrations.providers.filter(x => x.available) key=p.id:
-          ServiceCard(
-            service=p,
-            accounts=integrations.accounts.filter(a => a.provider == p.id),
-            stats=stats,
-            connect=connect,
-            disconnect=disconnect,
-            linking=linking,
-            leaving=leaving,
-            error=linkError,
-            returning=returning,
-            makeBoard=makeBoard
-          )
-        section:
-          text "Coming later" color="-exact-secondary-label" font="-exact-footnote"
-          for p in integrations.providers.filter(x => !x.available) key=p.id:
-            row gap=12 align-items="center" testId=`later-${p.id}`:
-              ServiceMark(id=p.id, size=20, color="-exact-tertiary-label")
-              text p.name flex=1 min-width=0 color="-exact-secondary-label"
-              if !onPhone():
-                button popovertarget=`help-${p.id}` appearance="none" aria-label=`About ${p.name}` testId=`help-open-${p.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
-                  image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
-      else:
-        section:
-          row gap=14 align-items="center":
-            Avatar(
-              size=56,
-              name=shown,
-              icon=avatarIcon,
-              color=avatarColor,
-              photoUrl=avatarUrl,
-              fetched=fetched,
-              testId="settings-avatar-preview",
-              show=true
+    // Beside the pages, the page: the window's shape. The phone and narrow windows have it all in one list.
+    if wide:
+      row width="100%" flex=1 min-height=0 testId="settings-window":
+        column width=208 height="100%" flex-shrink=0 box-sizing="border-box" padding="14px 8px 12px" gap=2 background-color="light-dark(#f1f1f4, #262628)" border-right="1px solid light-dark(#00000014, #ffffff1a)" testId="settings-nav":
+          for g in ["You", "App", "Connections"] key=g:
+            text g font-size=12 color="-exact-secondary-label" padding=(g == "You" ? "2px 10px 4px" : "14px 10px 4px")
+            for q in settingsPages(integrations.supported).filter(x => x.group == g) key=q.id:
+              button press=setTab(q.id) aria-current=(tab == q.id ? "page" : "false") appearance="none" testId=`settings-tab-${q.id}` width="100%" height=32 padding="0 10px" box-sizing="border-box" border-radius=8 display="flex" align-items="center" gap=10 text-align="start" background-color=(tab == q.id ? "light-dark(#0000000f, #ffffff14)" : "transparent"):
+                LucideIcon(paths=glyph(q.icon), color=(tab == q.id ? "-exact-label" : "-exact-secondary-label"), size=15)
+                text q.name font-size=13 flex=1 min-width=0
+          view flex=1
+          row gap=10 align-items="center" padding="0 8px":
+            Avatar(size=26, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="settings-nav-avatar", show=true)
+            text shown font-size=13 flex=1 min-width=0 line-clamp=1
+        column flex=1 min-width=0 height="100%" background-color="light-dark(#fafafb, #202022)":
+          row width="100%" height=48 flex-shrink=0 align-items="center" gap=6 padding="0 12px 0 20px" box-sizing="border-box" border-bottom="1px solid light-dark(#00000014, #ffffff1a)":
+            text "Settings" font-size=13 color="-exact-secondary-label"
+            text "/" font-size=13 color="-exact-tertiary-label"
+            text settingsPages(integrations.supported).filter(x => x.id == tab).map(x => x.name).join("") font-size=13 font-weight=600 flex=1 min-width=0 role="heading" aria-level=1 testId="settings-page"
+            button press=done appearance="none" aria-label="Done" testId="settings-done" width=30 height=30 border-radius=8 display="flex" align-items="center" justify-content="center":
+              LucideIcon(paths=glyph("x"), color="-exact-secondary-label", size=16)
+          if tab == "integrations" && integrations.supported:
+            list id="settings-integrations" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+              for p in integrations.providers.filter(x => x.available) key=p.id:
+                ServiceCard(
+                  service=p,
+                  accounts=integrations.accounts.filter(a => a.provider == p.id),
+                  stats=stats,
+                  connect=connect,
+                  disconnect=disconnect,
+                  linking=linking,
+                  leaving=leaving,
+                  error=linkError,
+                  returning=returning,
+                  makeBoard=makeBoard
+                )
+              section:
+                text "Coming later" color="-exact-secondary-label" font="-exact-footnote"
+                for p in integrations.providers.filter(x => !x.available) key=p.id:
+                  row gap=12 align-items="center" testId=`later-${p.id}`:
+                    ServiceMark(id=p.id, size=20, color="-exact-tertiary-label")
+                    text p.name flex=1 min-width=0 color="-exact-secondary-label"
+                    if !onPhone():
+                      button popovertarget=`help-${p.id}` appearance="none" aria-label=`About ${p.name}` testId=`help-open-${p.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
+                        image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
+          else:
+            scroll flex=1 min-height=0 width="100%" testId="settings-scroll":
+              column width="min(44rem, 100%)" margin="0 auto" gap=22 padding="24px 28px 36px" box-sizing="border-box":
+                if tab == "general":
+                  column width="100%" gap=10:
+                    text "Photo" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        Avatar(size=44, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="settings-avatar-preview", show=true)
+                        column flex=1 min-width=0 gap=2:
+                          text "Photo" font-size=13 font-weight=600
+                          text "People you share lists and notes with see it." font-size=12 color="-exact-secondary-label"
+                        if avatarUrl != "":
+                          button press=removePhoto disabled=photoSaving buttonStyle="bordered" testId="avatar-remove":
+                            text "Remove"
+                        button press=pickPhoto disabled=photoSaving buttonStyle="bordered" testId="avatar-upload":
+                          text (avatarUrl == "" ? "Upload…" : "Replace…")
+                      if photoError != "" && !photoSaving:
+                        text photoError color="-exact-system-red" font-size=12 padding="0 16px 12px" testId="avatar-error"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Icon and color" font-size=13 font-weight=600
+                          text "Shown while there is no photo. Your initial is used when there is no icon." font-size=12 color="-exact-secondary-label"
+                        if icon != "" || color != "":
+                          button press=clearStyle buttonStyle="bordered" testId="avatar-initials":
+                            text "Use Initial"
+                        button press=togglePicking buttonStyle="bordered" testId="avatar-style":
+                          text (picking ? "Done" : "Choose…")
+                      if picking:
+                        view width="100%" box-sizing="border-box" padding="0 8px 8px":
+                          IconColorPicker(icon=icon, color=color, paths=iconPathsOf(icon, fetched), query=query, hits=hits, queryEdit=queryEdit, onIcon=pickIcon, onColor=pickColor, onNone=clearStyle)
+                  column width="100%" gap=10:
+                    text "Account" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Display name" font-size=13 font-weight=600
+                          text "The name on your comments and shares." font-size=12 color="-exact-secondary-label"
+                        input value=nameDraft input=editName placeholder="Display name" aria-label="Display name" testId="settings-name" width="15rem" height=30 padding="0 10px" box-sizing="border-box" font-size=13 border-radius=8 border="1px solid light-dark(#0000001f, #ffffff26)" background-color="light-dark(#ffffff, #1f1f21)" appearance="none" outline="none"
+                        button press=saveName(nameDraft.trim()) disabled=(noName || nameDraft.trim() == shown) buttonStyle="bordered" testId="settings-name-save":
+                          text "Save"
+                      if nameError != "" && !nameSaving:
+                        text nameError color="-exact-system-red" font-size=12 padding="0 16px 12px" testId="settings-name-error"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Email" font-size=13 font-weight=600
+                          text "What you sign in with." font-size=12 color="-exact-secondary-label"
+                        text email font-size=13 color="-exact-secondary-label" line-clamp=1 testId="settings-email"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Sign out" font-size=13 font-weight=600
+                          text "Your notes and tasks stay on the server." font-size=12 color="-exact-secondary-label"
+                        button press=leave buttonStyle="bordered" testId="settings-sign-out":
+                          text "Sign Out"
+                if tab == "password":
+                  column width="100%" gap=10:
+                    text "Change Password" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Current password" font-size=13 font-weight=600
+                        input type="password" value=pwCurrent input=editCurrent placeholder="Current password" aria-label="Current password" testId="pw-current" width="15rem" height=30 padding="0 10px" box-sizing="border-box" font-size=13 border-radius=8 border="1px solid light-dark(#0000001f, #ffffff26)" background-color="light-dark(#ffffff, #1f1f21)" appearance="none" outline="none"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "New password" font-size=13 font-weight=600
+                          text "At least 8 characters." font-size=12 color="-exact-secondary-label"
+                        input type="password" value=pwNew input=editNew placeholder="New password" aria-label="New password" testId="pw-new" width="15rem" height=30 padding="0 10px" box-sizing="border-box" font-size=13 border-radius=8 border="1px solid light-dark(#0000001f, #ffffff26)" background-color="light-dark(#ffffff, #1f1f21)" appearance="none" outline="none"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Confirm new password" font-size=13 font-weight=600
+                        input type="password" value=pwConfirm input=editConfirm placeholder="Confirm new password" aria-label="Confirm new password" testId="pw-confirm" width="15rem" height=30 padding="0 10px" box-sizing="border-box" font-size=13 border-radius=8 border="1px solid light-dark(#0000001f, #ffffff26)" background-color="light-dark(#ffffff, #1f1f21)" appearance="none" outline="none"
+                      if pwConfirm != "" && pwNew != pwConfirm:
+                        text "The two new passwords are not the same." color="-exact-secondary-label" font-size=12 padding="0 16px 12px" testId="pw-mismatch"
+                      if pwError != "" && !pwSaving:
+                        text pwError color="-exact-system-red" font-size=12 padding="0 16px 12px" testId="pw-error"
+                      if pwDone && !pwSaving:
+                        text "Password changed" color="-exact-system-green" font-size=12 padding="0 16px 12px" testId="pw-done"
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      row width="100%" justify-content="flex-end" padding="10px 16px" box-sizing="border-box":
+                        button press=savePassword disabled=noPassword buttonStyle="bordered-prominent" testId="pw-save":
+                          text "Change Password"
+                if tab == "appearance":
+                  column width="100%" gap=10:
+                    text "Theme" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Light or dark" font-size=13 font-weight=600
+                          text "Auto follows your device." font-size=12 color="-exact-secondary-label"
+                        row role="radiogroup" aria-label="Appearance" gap=2 padding=2 border-radius=9 background-color="light-dark(#e9e9ed, #1f1f21)":
+                          for m in ["auto", "light", "dark"] key=m:
+                            button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` appearance="none" width=64 height=26 border-radius=7 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#ffffff, #48484a)" : "transparent"):
+                              text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark") font-size=13
+                  column width="100%" gap=10:
+                    text "Background" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      column width="100%" gap=6 padding="12px 0 8px" box-sizing="border-box":
+                        column gap=2 width="100%" padding="0 16px" box-sizing="border-box":
+                          text "In light mode" font-size=13 font-weight=600
+                          text "Drawn behind the app while it is light." font-size=12 color="-exact-secondary-label"
+                        Swatches(choices=lightBackdrops(), chosen=lightBackdrop, scheme="light", pick=pickBackdrop)
+                      view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+                      column width="100%" gap=6 padding="12px 0 8px" box-sizing="border-box":
+                        column gap=2 width="100%" padding="0 16px" box-sizing="border-box":
+                          text "In dark mode" font-size=13 font-weight=600
+                          text "Drawn behind the app while it is dark." font-size=12 color="-exact-secondary-label"
+                        Swatches(choices=darkBackdrops(), chosen=darkBackdrop, scheme="dark", pick=pickDarkBackdrop)
+                if tab == "export":
+                  column width="100%" gap=10:
+                    text "Export" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "All notes" font-size=13 font-weight=600
+                          text "A zip of Markdown files in their folders, with their pictures." font-size=12 color="-exact-secondary-label"
+                        button press=exportAll buttonStyle="bordered" testId="menu-export-library":
+                          text "Export…"
+                if tab == "server":
+                  column width="100%" gap=10:
+                    text "Server" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                    column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                      row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                        column flex=1 min-width=0 gap=2:
+                          text "Address" font-size=13 font-weight=600
+                          text "Where your notes and tasks are kept. To use another one, sign out in Profile first." font-size=12 color="-exact-secondary-label"
+                        view flex-shrink=0 max-width="16rem":
+                          ServerLine(host=serverHost, state=serverState)
+    else:
+      header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
+        text "Settings" role="heading"
+        button press=done buttonStyle="bordered-prominent" aria-label="Done" testId="settings-done":
+          text "Done"
+      list id="settings" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+        if integrations.supported:
+          section:
+            row role="tablist" aria-label="Settings" gap=0:
+              for t in ["general", "integrations"] key=t:
+                button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
+                  text (t == "general" ? "General" : "Integrations")
+        if tab == "integrations" && integrations.supported:
+          for p in integrations.providers.filter(x => x.available) key=p.id:
+            ServiceCard(
+              service=p,
+              accounts=integrations.accounts.filter(a => a.provider == p.id),
+              stats=stats,
+              connect=connect,
+              disconnect=disconnect,
+              linking=linking,
+              leaving=leaving,
+              error=linkError,
+              returning=returning,
+              makeBoard=makeBoard
             )
-            column flex=1 min-width=0 gap=0:
-              text shown font="-exact-headline" line-clamp=1
-              text email color="-exact-secondary-label"
+          section:
+            text "Coming later" color="-exact-secondary-label" font="-exact-footnote"
+            for p in integrations.providers.filter(x => !x.available) key=p.id:
+              row gap=12 align-items="center" testId=`later-${p.id}`:
+                ServiceMark(id=p.id, size=20, color="-exact-tertiary-label")
+                text p.name flex=1 min-width=0 color="-exact-secondary-label"
+                if !onPhone():
+                  button popovertarget=`help-${p.id}` appearance="none" aria-label=`About ${p.name}` testId=`help-open-${p.id}` width=28 height=28 display="flex" align-items="center" justify-content="center":
+                    image "symbol:icon.help" font-size=16 color="-exact-secondary-label"
+        else:
+          section:
+            row gap=14 align-items="center":
+              Avatar(
+                size=56,
+                name=shown,
+                icon=avatarIcon,
+                color=avatarColor,
+                photoUrl=avatarUrl,
+                fetched=fetched,
+                testId="settings-avatar-preview",
+                show=true
+              )
+              column flex=1 min-width=0 gap=0:
+                text shown font="-exact-headline" line-clamp=1
+                text email color="-exact-secondary-label"
+                  font="-exact-footnote"
+                  line-clamp=1
+                  testId="settings-email"
+                ServerLine(host=serverHost, state=serverState)
+            button press=togglePicking testId="avatar-style":
+              text "Choose icon & color"
+            if picking:
+              IconColorPicker(
+                icon=icon,
+                color=color,
+                paths=iconPathsOf(icon, fetched),
+                query=query,
+                hits=hits,
+                queryEdit=queryEdit,
+                onIcon=pickIcon,
+                onColor=pickColor,
+                onNone=clearStyle
+              )
+            button press=pickPhoto testId="avatar-upload":
+              text "Upload photo"
+            button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
+              text "Remove photo"
+            button press=clearStyle testId="avatar-initials":
+              text "Use initials"
+            if photoError != "" && !photoSaving:
+              text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
+          section:
+            row gap=8 align-items="center":
+              input value=nameDraft
+                input=editName
+                placeholder="Display name"
+                aria-label="Display name"
+                enterkeyhint="done"
+                testId="settings-name"
+                flex=1
+                min-width=0
+                appearance="none"
+                outline="none"
+            if nameError != "" && !nameSaving:
+              text nameError color="-exact-system-red"
                 font="-exact-footnote"
-                line-clamp=1
-                testId="settings-email"
-              ServerLine(host=serverHost, state=serverState)
-          button press=togglePicking testId="avatar-style":
-            text "Choose icon & color"
-          if picking:
-            IconColorPicker(
-              icon=icon,
-              color=color,
-              paths=iconPathsOf(icon, fetched),
-              query=query,
-              hits=hits,
-              queryEdit=queryEdit,
-              onIcon=pickIcon,
-              onColor=pickColor,
-              onNone=clearStyle
+                testId="settings-name-error"
+            button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
+              text "Save Name"
+          section:
+            text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
+            row role="radiogroup" aria-label="Appearance" gap=0:
+              for m in ["auto", "light", "dark"] key=m:
+                button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
+                  text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
+          section:
+            text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
+            Swatches(
+              choices=lightBackdrops(),
+              chosen=lightBackdrop,
+              scheme="light",
+              pick=pickBackdrop
             )
-          button press=pickPhoto testId="avatar-upload":
-            text "Upload photo"
-          button press=removePhoto disabled=noPhoto color=(noPhoto ? "-exact-tertiary-label" : "-exact-system-red") destructive=true testId="avatar-remove":
-            text "Remove photo"
-          button press=clearStyle testId="avatar-initials":
-            text "Use initials"
-          if photoError != "" && !photoSaving:
-            text photoError color="-exact-system-red" font="-exact-footnote" testId="avatar-error"
-        section:
-          row gap=8 align-items="center":
-            input value=nameDraft
-              input=editName
-              placeholder="Display name"
-              aria-label="Display name"
-              enterkeyhint="done"
-              testId="settings-name"
-              flex=1
-              min-width=0
+          section:
+            text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
+            Swatches(
+              choices=darkBackdrops(),
+              chosen=darkBackdrop,
+              scheme="dark",
+              pick=pickDarkBackdrop
+            )
+          section:
+            input type="password"
+              value=pwCurrent
+              input=editCurrent
+              placeholder="Current password"
+              aria-label="Current password"
+              testId="pw-current"
               appearance="none"
               outline="none"
-          if nameError != "" && !nameSaving:
-            text nameError color="-exact-system-red"
-              font="-exact-footnote"
-              testId="settings-name-error"
-          button press=saveName(nameDraft.trim()) disabled=noName color=(noName ? "-exact-tertiary-label" : "AccentColor") testId="settings-name-save":
-            text "Save Name"
-        section:
-          text "Appearance" color="-exact-secondary-label" font="-exact-footnote"
-          row role="radiogroup" aria-label="Appearance" gap=0:
-            for m in ["auto", "light", "dark"] key=m:
-              button role="radio" aria-checked=(appearance == m) press=pickAppearance(m) testId=`appearance-${m}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(appearance == m ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
-                text (m == "auto" ? "Auto" : m == "light" ? "Light" : "Dark")
-        section:
-          text "Background in light mode" color="-exact-secondary-label" font="-exact-footnote"
-          Swatches(
-            choices=["none", "arc-bands", "aurora", "cherry-petal", "coral-glow", "frost-mesh", "halftone-pop", "honey-ember", "ink-wash", "linen-weave", "mint-lagoon", "paper-fold", "rain-prism", "sand-drift", "soft-spotlight", "sunrise-horizon", "sunset-bloom", "terrazzo-fragment", "tropical-tide"],
-            chosen=lightBackdrop,
-            scheme="light",
-            pick=pickBackdrop
-          )
-        section:
-          text "Background in dark mode" color="-exact-secondary-label" font="-exact-footnote"
-          Swatches(
-            choices=["none", "dark-arc-bands", "dark-aurora", "dark-carbon-spotlight", "dark-ember", "dark-ink-field", "dark-midnight-mesh", "dark-rose-noir", "dark-teal-depth"],
-            chosen=darkBackdrop,
-            scheme="dark",
-            pick=pickDarkBackdrop
-          )
-        section:
-          input type="password"
-            value=pwCurrent
-            input=editCurrent
-            placeholder="Current password"
-            aria-label="Current password"
-            testId="pw-current"
-            appearance="none"
-            outline="none"
-          input type="password"
-            value=pwNew
-            input=editNew
-            placeholder="New password (8+ characters)"
-            aria-label="New password"
-            testId="pw-new"
-            appearance="none"
-            outline="none"
-          input type="password"
-            value=pwConfirm
-            input=editConfirm
-            placeholder="Confirm new password"
-            aria-label="Confirm new password"
-            testId="pw-confirm"
-            appearance="none"
-            outline="none"
-          if pwError != "" && !pwSaving:
-            text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
-          if pwDone && !pwSaving:
-            text "Password changed" color="-exact-secondary-label"
-              font="-exact-footnote"
-              testId="pw-done"
-          button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
-            text "Change Password"
-        if onPhone():
+            input type="password"
+              value=pwNew
+              input=editNew
+              placeholder="New password (8+ characters)"
+              aria-label="New password"
+              testId="pw-new"
+              appearance="none"
+              outline="none"
+            input type="password"
+              value=pwConfirm
+              input=editConfirm
+              placeholder="Confirm new password"
+              aria-label="Confirm new password"
+              testId="pw-confirm"
+              appearance="none"
+              outline="none"
+            if pwError != "" && !pwSaving:
+              text pwError color="-exact-system-red" font="-exact-footnote" testId="pw-error"
+            if pwDone && !pwSaving:
+              text "Password changed" color="-exact-secondary-label"
+                font="-exact-footnote"
+                testId="pw-done"
+            button press=savePassword disabled=noPassword color=(noPassword ? "-exact-tertiary-label" : "AccentColor") testId="pw-save":
+              text "Change Password"
           section:
             button press=exportAll testId="menu-export-library":
               text "Export All Notes…"
@@ -7298,11 +7627,11 @@ component TaskLabel:
         row gap=6 align-items="center" flex-wrap="wrap":
           if isBlocked(tk):
             row gap=3 align-items="center" flex-shrink=0 testId=`task-blocked-${tk.id}`:
-              LucideIcon(paths=blockedPaths(), color="#FF3B30", size=12)
-              text `Blocked by ${tk.blockedBy.filter(b => b.open).map(b => `#${b.number}`).join(", ")}` color="-exact-system-red" font="-exact-footnote"
+              LucideIcon(paths=glyph("ban"), color="#FF3B30", size=12)
+              text `Blocked by ${tk.blockedBy.filter(b => b.open).map(b => b.number == 0 ? "another repo" : `#${b.number}`).join(", ")}` color="-exact-system-red" font="-exact-footnote"
           for p in tk.pulls.slice(0, 3) key=p.number:
             row gap=3 align-items="center" flex-shrink=0 aria-label=`Pull request ${p.number}: ${pullSays(p)}` testId=`task-pull-${tk.id}-${p.number}`:
-              LucideIcon(paths=pullPaths(), color=pullColor(p), size=12)
+              LucideIcon(paths=glyph(pullIcon(p)), color=pullColor(p), size=12)
               text `#${p.number}` color=pullColor(p) font="-exact-footnote"
           if tk.dueAt != 0:
             text dueText(tk, todayMs, offset)
@@ -7315,6 +7644,133 @@ component TaskLabel:
               font="-exact-footnote"
           for t in tk.tags key=t:
             text `#${t}` color="-exact-secondary-label" font="-exact-footnote"
+
+// A task's notes with what happened to its issue between them, and the box to write the next one.
+component TaskThread:
+  props:
+    notes: TaskNote[]
+    history: TaskEvent[]
+    boxes: Change[]
+    unsent: string
+    me: string
+    todayMs: number
+    offset: number
+    fetched: IconPaths[]
+    tick: action
+    zoom: action
+    drop: action
+    post: action
+    repost: action
+  state noteDraft = ""
+  action editNoteDraft(v: string):
+    noteDraft = v
+  // Taps on the row around the field (inside a list a field only takes focus from its own tap): focus it.
+  action focusNoteDraft:
+    focus("task-note-draft")
+  action submitNote:
+    if noteDraft.trim() != "":
+      post(noteDraft)
+      noteDraft = ""
+  derive early = history.filter(e => notes.length == 0 || e.at < (notes.map(n => n.createdAt).at(0) ?? 0))
+  view:
+    column gap=14 width="100%" min-width=0 testId="task-notes":
+      if early.length > 0:
+        TaskActivity(events=early, todayMs=todayMs, offset=offset)
+      for n, ni in notes key=n.id:
+        column gap=6 width="100%" min-width=0 testId=`task-note-${n.id}`:
+          row gap=8 align-items="center" width="100%":
+            Avatar(size=24, name=n.name, icon=n.icon, color=n.color, photoUrl=n.photo, fetched=fetched, testId=`task-note-avatar-${n.id}`, show=true)
+            text (n.name == "" ? "You" : n.name) font="-exact-subheadline" font-weight=600 line-clamp=1 min-width=0 testId=`task-note-author-${n.id}`
+            text (n.createdAt == 0 ? "Now" : formatDay(n.createdAt, todayMs, offset, "list")) color="-exact-secondary-label" font="-exact-footnote" flex=1 min-width=0 testId=`task-note-time-${n.id}`
+            if n.name == "" || n.email == me:
+              button press=drop(n.id) appearance="none" aria-label="Delete note" testId=`task-note-delete-${n.id}` width=26 height=26 display="flex" align-items="center" justify-content="center":
+                LucideIcon(paths=glyph("trash-2"), color="-exact-tertiary-label", size=14)
+          TaskText(noteId=n.id, blocks=n.blocks, boxes=boxes, tick=tick, zoom=zoom)
+        if history.filter(e => between(e, notes, ni)).length > 0:
+          TaskActivity(events=history.filter(e => between(e, notes, ni)), todayMs=todayMs, offset=offset)
+        if ni < notes.length - 1:
+          view width="100%" height=1 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+      if unsent != "":
+        row gap=8 align-items="center" testId="task-note-unsent":
+          text `Not sent: ${unsent}` color="-exact-system-red" font="-exact-footnote" flex=1 min-width=0 overflow-wrap="anywhere"
+          button press=repost testId="task-note-resend":
+            text "Try Again"
+      row role="button" aria-label="Add a comment" press=focusNoteDraft gap=8 align-items="flex-end" width="100%" min-width=0 box-sizing="border-box" padding="4px 8px 4px 12px" border-radius=10 border="1px solid light-dark(#00000014, #ffffff1a)":
+        textarea id="task-note-draft" -exact-smart-quotes=false -exact-smart-dashes=false
+          value=noteDraft
+          input=editNoteDraft
+          placeholder="Add a comment"
+          aria-label="New note"
+          rows=1
+          testId="task-note-draft"
+          flex=1
+          min-width=0
+          white-space="pre-wrap"
+          overflow-wrap="anywhere"
+          outline="none"
+          field-sizing="content"
+          overflow-y="hidden"
+          min-height="2rem"
+          padding="7px 0"
+        button press=submitNote disabled=(noteDraft.trim() == "") aria-label="Add" testId="task-note-add":
+          text "Add"
+
+// The glass edge of a box that clips what is in it: the Mac hides such a box's own border, so this lies over it, last.
+component GlassEdge:
+  view:
+    view position="absolute" inset=0 border-radius=16 border="1px solid light-dark(#00000014, #ffffff1a)" pointer-events="none" aria-hidden=true
+
+// A label as the service draws it.
+component LabelChip:
+  props:
+    label: EventLabel
+    color: string
+  view:
+    row border-radius=5 overflow="hidden" flex-shrink=0 max-width="100%" background-color=(color == "" ? "AccentColor" : color):
+      if label.scope != "":
+        text label.scope font-size=12 line-height="18px" font-weight=600 padding="0 5px" color=(label.dark ? "#000000" : "#ffffff") background-color="#00000026" flex-shrink=0
+      text label.name font-size=12 line-height="18px" font-weight=600 padding="0 5px" color=(label.dark ? "#000000" : "#ffffff") min-width=0 line-clamp=1
+
+// What happened to the issue between two notes. A long run shows its last five.
+component TaskActivity:
+  props:
+    events: TaskEvent[]
+    todayMs: number
+    offset: number
+  state all = false
+  action showAll:
+    all = true
+  view:
+    column gap=8 width="100%" min-width=0 testId="task-activity":
+      if !all && events.length > 6:
+        button press=showAll appearance="none" testId="activity-more" display="flex" align-items="center" gap=8 text-align="start":
+          text `Show ${events.length - 5} earlier` color="AccentColor" font="-exact-footnote"
+      for e in (all || events.length <= 6 ? events : events.slice(events.length - 5)) key=e.id:
+        row gap=8 align-items="flex-start" width="100%" min-width=0 testId=`activity-${e.kind}`:
+          view width=18 height=20 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+            LucideIcon(paths=glyph(eventIcon(e.kind)), color="-exact-secondary-label", size=14)
+          column gap=2 flex=1 min-width=0:
+            row gap=5 row-gap=3 flex-wrap="wrap" align-items="center" width="100%" min-width=0:
+              Assignee(name=e.name, color=e.color, photo=e.photo, size=16)
+              text e.name font="-exact-footnote" font-weight=600 flex-shrink=0
+              if e.kind == "labels":
+                if e.added.length > 0:
+                  text "added" font="-exact-footnote" color="-exact-secondary-label" flex-shrink=0
+                for l in e.added key=`${l.scope}/${l.name}`:
+                  LabelChip(label=l, color=l.color)
+                if e.removed.length > 0:
+                  text (e.added.length > 0 ? "and removed" : "removed") font="-exact-footnote" color="-exact-secondary-label" flex-shrink=0
+                for l in e.removed key=`${l.scope}/${l.name}`:
+                  LabelChip(label=l, color=l.color)
+              else:
+                text eventSays(e) font="-exact-footnote" color="-exact-secondary-label" min-width=0 overflow-wrap="break-word"
+              text formatDay(e.at, todayMs, offset, "list") font="-exact-footnote" color="-exact-tertiary-label" flex-shrink=0
+            if eventLine(e) != "":
+              if e.url != "":
+                link href=e.url aria-label=`Open ${eventLine(e)}` testId=`activity-link-${e.id}`:
+                  text eventLine(e) font="-exact-footnote" color="AccentColor" line-clamp=1
+              else:
+                text eventLine(e) font="-exact-footnote" color="-exact-label" line-clamp=1
 
 // A task note's text: Markdown, with boxes to tick and parts that fold.
 component TaskText:
@@ -7408,6 +7864,7 @@ component TaskEditor:
     offset: number
     today: string
     noteRows: TaskNote[]
+    history: TaskEvent[]
     unsent: string
     me: string
     todayMs: number
@@ -7449,7 +7906,6 @@ component TaskEditor:
   state sectionPicked = false
   state sectionChosen = ""
   derive sectionSel = sectionPicked ? sectionChosen : task.sectionId
-  state noteDraft = ""
   // A choice is taken at once and the menu goes back to its prompt.
   action addPerson(id: string):
     if id != "":
@@ -7457,18 +7913,17 @@ component TaskEditor:
   action addBlock(id: string):
     if id != "":
       block(task.id, id)
+  derive service = serviceOf(listOf(lists, listId).icon)
   derive onIt = members.filter(m => task.assigneeIds.includes(m.id))
   derive offIt = members.filter(m => !task.assigneeIds.includes(m.id))
   derive waitsFor = task.blockedBy.map(b => b.taskId)
   derive canBlock = task.issueNumber == 0 ? [] : cards.filter(c => c.id != task.id && !c.isDone && c.issueNumber > 0 && !waitsFor.includes(c.id))
-  action editNoteDraft(v: string):
-    noteDraft = v
-  // Taps on the row around the field (inside a list a field only takes focus from its own tap): focus it.
-  action focusNoteDraft:
-    focus("task-note-draft")
-  action submitNote:
-    postNote(task.id, noteDraft)
-    noteDraft = ""
+  action postFrom(text: string):
+    postNote(task.id, text)
+  action postAgain:
+    postNote(task.id, unsent)
+  action dropFrom(noteId: string):
+    dropNote(task.id, noteId)
   state subtaskDraft = ""
   state editingSub = ""
   state subEditDraft = ""
@@ -7617,16 +8072,19 @@ component TaskEditor:
     autoSave()
     addImage(task.id)
   derive simple = listOf(lists, listSel).grocery
-  // The drawer has two columns: what the task says (title, notes) in the wider one, everything about it beside. The sheet keeps one.
-  derive cols = drawer ? ["left", "right"] : ["all"]
+  // The drawer has the title in its header, then the notes and what happened, with everything else in the panel beside; the sheet lists it all.
+  derive cols = drawer ? [] : ["all"]
   view:
     header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px":
       if creating:
         button id="back" press=cancel aria-label="Cancel" testId="new-task-cancel":
           image "symbol:close"
-      text (simple ? (creating ? "New Item" : "Item") : creating ? "New Reminder" : "Task") role="heading"
-        aria-level=2
-        flex="1 1 6rem"
+      if wide && drawer:
+        input value=title input=editTitle blur=autoSave placeholder="Title" aria-label="Title" testId="task-title" font="-exact-title2" font-weight=600 flex="1 1 6rem" min-width=0 appearance="none" outline="none"
+      else:
+        text (simple ? (creating ? "New Item" : "Item") : creating ? "New Reminder" : "Task") role="heading"
+          aria-level=2
+          flex="1 1 6rem"
       if creating:
         button press=doSave
           disabled=(title.trim() == "" || saving)
@@ -7640,8 +8098,8 @@ component TaskEditor:
           image "symbol:checkmark"
     row flex=1 min-height=0 width="100%" gap=8:
       for col in cols key=col:
-        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=1 max-width=(col == "right" ? 420 : 4000) min-height=0:
-          if col != "right":
+        list id=(col == "all" ? "task-edit" : `task-edit-${col}`) listStyle="inset-grouped" flex=1 min-width=1 min-height=0:
+          if col == "all":
             section:
               row:
                 input value=title
@@ -7683,7 +8141,7 @@ component TaskEditor:
                     data-formats=fmtNow.formats
                     data-unavailable=fmtNow.unavailable
                     data-link=fmtNow.link
-                    markup="markdown" data-markdown-links="true" data-markdown-tables="true"
+                    markup="markdown" -exact-smart-quotes=false -exact-smart-dashes=false data-markdown-links="true" data-markdown-tables="true"
                     rows=6
                     testId="task-notes"
                     flex=1
@@ -7720,57 +8178,51 @@ component TaskEditor:
             if !creating:
               section:
                 header:
-                  text "Notes" testId="task-notes-header"
-                for n in noteRows key=n.id:
-                  column gap=6 width="100%" min-width=0 testId=`task-note-${n.id}`:
-                    row gap=8 align-items="center" width="100%":
-                      Avatar(
-                        size=24,
-                        name=n.name,
-                        icon=n.icon,
-                        color=n.color,
-                        photoUrl=n.photo,
-                        fetched=fetched,
-                        testId=`task-note-avatar-${n.id}`,
-                        show=true
-                      )
-                      text (n.name == "" ? "You" : n.name) font="-exact-subheadline"
-                        line-clamp=1
-                        min-width=0
-                        testId=`task-note-author-${n.id}`
-                      text (n.createdAt == 0 ? "Now" : formatDay(n.createdAt, todayMs, offset, "list")) color="-exact-secondary-label"
-                        font="-exact-footnote"
-                        flex=1
-                        min-width=0
-                        testId=`task-note-time-${n.id}`
-                      if n.name == "" || n.email == me:
-                        button press=dropNote(task.id, n.id) appearance="none" aria-label="Delete note" testId=`task-note-delete-${n.id}`:
-                          image "symbol:delete"
-                    TaskText(noteId=n.id, blocks=n.blocks, boxes=boxes, tick=tickNoteBox, zoom=zoom)
-                if unsent != "":
-                  row gap=8 align-items="center" testId="task-note-unsent":
-                    text `Not sent: ${unsent}` color="-exact-system-red" font="-exact-footnote" flex=1 min-width=0 overflow-wrap="anywhere"
-                    button press=postNote(task.id, unsent) testId="task-note-resend":
-                      text "Try Again"
-                row role="button" aria-label="Add a comment" press=focusNoteDraft gap=8 align-items="flex-end" width="100%" min-width=0:
-                  textarea id="task-note-draft"
-                    value=noteDraft
-                    input=editNoteDraft
-                    placeholder="Add a note"
-                    aria-label="New note"
-                    rows=2
-                    testId="task-note-draft"
-                    flex=1
-                    min-width=0
-                    white-space="pre-wrap"
-                    overflow-wrap="anywhere"
-                    outline="none"
-                    field-sizing="content"
-                    overflow-y="hidden"
-                    min-height="2.5rem"
-                    padding="8px 0"
-                  button press=submitNote disabled=(noteDraft.trim() == "") testId="task-note-add":
-                    text "Add"
+                  text (history.length > 0 ? "Notes and Activity" : "Notes") testId="task-notes-header"
+                TaskThread(notes=noteRows, history=history, boxes=boxes, unsent=unsent, me=me, todayMs=todayMs, offset=offset, fetched=fetched, tick=tickNoteBox, zoom=zoom, drop=dropFrom, post=postFrom, repost=postAgain)
+          if col != "left":
+            if task.issueNumber > 0:
+              section:
+                link href=task.url testId="task-issue" display="flex" align-items="center" gap=10 padding="8px 16px" min-height=44 box-sizing="border-box":
+                  LucideIcon(paths=glyph(task.isDone ? "circle-check" : "circle-dot"), color=(task.isDone ? "#AF52DE" : "#34C759"), size=18)
+                  column flex=1 min-width=0 gap=0:
+                    text `Issue #${task.issueNumber}` color="-exact-label"
+                    text `${repoName(task.url)} · ${task.isDone ? "Closed" : "Open"}` color="-exact-secondary-label" font="-exact-footnote"
+          if col != "left":
+            if task.pulls.length > 0:
+              section:
+                header:
+                  text "Pull Requests" testId="pulls-header"
+                for p in task.pulls key=p.number:
+                  link href=p.url testId=`pull-${p.number}` display="flex" align-items="center" gap=10 padding="8px 16px" min-height=44 box-sizing="border-box":
+                    LucideIcon(paths=glyph(pullIcon(p)), color=pullColor(p), size=18)
+                    column flex=1 min-width=0 gap=0:
+                      text p.title line-clamp=2 color="-exact-label"
+                      text `#${p.number} · ${pullSays(p)}` color="-exact-secondary-label" font="-exact-footnote"
+          if col != "left":
+            if !creating && task.issueNumber > 0 && (canBlock.length > 0 || task.blockedBy.length > 0 || task.blocks.length > 0):
+              section:
+                header:
+                  text "Blocked By" testId="blocked-header"
+                for b in task.blockedBy key=`${b.repo}#${b.number}`:
+                  row gap=10 align-items="center" testId=`blocker-${b.number}`:
+                    LucideIcon(paths=glyph("ban"), color=(b.open ? "#FF3B30" : "#34C759"), size=18)
+                    column flex=1 min-width=0 gap=0:
+                      text b.title line-clamp=2 color=(b.open ? "-exact-label" : "-exact-secondary-label")
+                      text ((b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
+                    if b.number > 0:
+                      button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
+                        image "symbol:close"
+                if canBlock.length > 0:
+                  // Alone in its row: iOS makes a menu as wide as its longest choice, and issue titles are long.
+                  row align-items="center":
+                    select value="" change=addBlock aria-label="Blocked by" testId="task-block" flex=1 min-width=0:
+                      option "Choose a card it waits for…" value=""
+                      for c in canBlock key=c.id:
+                        option `#${c.issueNumber} ${c.title}` value=c.id
+                if task.blocks.filter(b => b.open).length > 0:
+                  row:
+                    text `Holds up ${task.blocks.filter(b => b.open).map(b => `#${b.number} ${b.title}`).join(", ")}` color="-exact-secondary-label" font="-exact-footnote" testId="task-blocks"
           if col != "left":
             section:
               if !creating && members.length > 1:
@@ -7799,40 +8251,6 @@ component TaskEditor:
                     option "Uncategorized" value=""
                     for s in sections key=s.id:
                       option s.name value=s.id
-          if col != "left":
-            if task.pulls.length > 0:
-              section:
-                header:
-                  text "Pull Requests" testId="pulls-header"
-                for p in task.pulls key=p.number:
-                  link href=p.url testId=`pull-${p.number}` display="flex" align-items="center" gap=10 padding="8px 16px" min-height=44 box-sizing="border-box":
-                    LucideIcon(paths=pullPaths(), color=pullColor(p), size=18)
-                    column flex=1 min-width=0 gap=0:
-                      text p.title line-clamp=2 color="-exact-label"
-                      text `#${p.number} · ${pullSays(p)}` color="-exact-secondary-label" font="-exact-footnote"
-          if col != "left":
-            if !creating && task.issueNumber > 0 && (canBlock.length > 0 || task.blockedBy.length > 0 || task.blocks.length > 0):
-              section:
-                header:
-                  text "Blocked By" testId="blocked-header"
-                for b in task.blockedBy key=`${b.repo}#${b.number}`:
-                  row gap=10 align-items="center" testId=`blocker-${b.number}`:
-                    LucideIcon(paths=blockedPaths(), color=(b.open ? "#FF3B30" : "#34C759"), size=18)
-                    column flex=1 min-width=0 gap=0:
-                      text b.title line-clamp=2 color=(b.open ? "-exact-label" : "-exact-secondary-label")
-                      text ((b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
-                    button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
-                      image "symbol:close"
-                if canBlock.length > 0:
-                  // Alone in its row: iOS makes a menu as wide as its longest choice, and issue titles are long.
-                  row align-items="center":
-                    select value="" change=addBlock aria-label="Blocked by" testId="task-block" flex=1 min-width=0:
-                      option "Choose a card it waits for…" value=""
-                      for c in canBlock key=c.id:
-                        option `#${c.issueNumber} ${c.title}` value=c.id
-                if task.blocks.filter(b => b.open).length > 0:
-                  row:
-                    text `Holds up ${task.blocks.filter(b => b.open).map(b => `#${b.number} ${b.title}`).join(", ")}` color="-exact-secondary-label" font="-exact-footnote" testId="task-blocks"
           if col != "left":
             if !simple:
               section:
@@ -8014,7 +8432,7 @@ component TaskEditor:
                       button appearance="none" press=zoom(a.url, images.map(x => x.url).join("\n")) aria-label="View image full size" testId=`task-image-view-${a.id}` padding=0:
                         image a.url width=104 height=104 alt=""
           if col != "left":
-            if !simple:
+            if !simple && task.issueNumber == 0:
               section:
                 row:
                   input type="url"
@@ -8039,6 +8457,270 @@ component TaskEditor:
                 row:
                   button press=trash destructive=true testId="task-delete" flex=1:
                     text "Delete Task"
+      if wide && drawer:
+        scroll flex=1 min-width=0 min-height=0 height="100%" testId="task-thread":
+          column width="100%" box-sizing="border-box" padding="2px 12px 20px 20px":
+            TaskThread(notes=noteRows, history=history, boxes=boxes, unsent=unsent, me=me, todayMs=todayMs, offset=offset, fetched=fetched, tick=tickNoteBox, zoom=zoom, drop=dropFrom, post=postFrom, repost=postAgain)
+      // The panel beside a task's text: what is the repo's, then what is Notient's. The phone has the same in its list above.
+      if wide && drawer:
+        scroll width=312 flex-shrink=0 min-height=0 height="100%" testId="task-panel":
+          column width="calc(100% - 16px)" margin-bottom=16 box-sizing="border-box" border-radius=16 position="relative" background-color="light-dark(#f7f7f9, #38383a)" overflow="hidden":
+            if task.issueNumber > 0:
+              column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+                link href=repoPage(task.url) testId="panel-repo" aria-label=`Open ${repoName(task.url)}` display="flex" align-items="center" gap=10 min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                  if service != "":
+                    ServiceMark(id=service, size=16, color=listOf(lists, listId).color)
+                  else:
+                    LucideIcon(paths=glyph("link"), color="-exact-secondary-label", size=15)
+                  text repoName(task.url) font-size=13 font-weight=600 color="-exact-label" flex=1 min-width=0 line-clamp=1
+                  LucideIcon(paths=glyph("external-link"), color="-exact-tertiary-label", size=13)
+                link href=task.url testId="panel-issue" aria-label=`Open issue ${task.issueNumber}` display="flex" align-items="center" gap=10 min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                  LucideIcon(paths=glyph(task.isDone ? "circle-check" : "circle-dot"), color=(task.isDone ? "#AF52DE" : "#34C759"), size=15)
+                  text `Issue #${task.issueNumber}` font-size=13 color="AccentColor" flex=1 min-width=0
+                  text (task.isDone ? "Closed" : "Open") font-size=12 color="-exact-secondary-label" flex-shrink=0
+                for p in task.pulls key=p.number:
+                  link href=p.url testId=`panel-pull-${p.number}` aria-label=`Open pull request ${p.number}: ${pullSays(p)}` display="flex" align-items="flex-start" gap=10 padding="6px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph(pullIcon(p)), color=pullColor(p), size=15)
+                    column flex=1 min-width=0 gap=1:
+                      text p.title font-size=13 color="-exact-label" line-clamp=1
+                      text `#${p.number} · ${pullSays(p)}` font-size=12 color="-exact-secondary-label" line-clamp=1
+                for b in task.blockedBy key=`${b.repo}#${b.number}`:
+                  row gap=10 align-items="flex-start" padding="6px 12px" box-sizing="border-box" width="100%" testId=`panel-blocker-${b.number}`:
+                    LucideIcon(paths=glyph(b.open ? "ban" : "circle-check"), color=(b.open ? "#FF3B30" : "#34C759"), size=15)
+                    if b.number == 0:
+                      text b.title font-size=13 color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+                    else:
+                      link href=b.url aria-label=`Open ${b.title}` display="flex" flex-direction="column" flex=1 min-width=0 gap=1:
+                        text b.title font-size=13 color=(b.open ? "-exact-label" : "-exact-secondary-label") line-clamp=1
+                        text ((b.open ? "Blocked by " : "Was blocked by ") + (b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`)) font-size=12 color="-exact-secondary-label" line-clamp=1
+                      button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`panel-unblock-${b.number}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                        LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                if task.blocks.filter(b => b.open).length > 0:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("ban"), color="-exact-secondary-label", size=15)
+                    text `Blocks ${task.blocks.filter(b => b.open).map(b => `#${b.number}`).join(", ")}` font-size=13 color="-exact-secondary-label" flex=1 min-width=0 testId="panel-blocks"
+                if canBlock.length > 0:
+                  button popovertarget="panel-block" appearance="none" aria-label="Blocked by" testId="panel-block-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("plus"), color="-exact-secondary-label", size=15)
+                    text "Blocked by…" font-size=13 color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+                    LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                  column id="panel-block" popover="auto" role="menu" aria-label="Blocked by" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-block":
+                    for c in canBlock key=c.id:
+                      button press=addBlock(c.id) aria-checked=false popovertarget="panel-block" popovertargetaction="hide" testId=`panel-block-${c.issueNumber}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                        text `#${c.issueNumber} ${c.title}` font-size=13 flex=1 min-width=0 line-clamp=1
+                        if false:
+                          LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+            if task.issueNumber > 0:
+              view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+            column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+              for m in onIt key=m.id:
+                row gap=8 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%" testId=`panel-on-${m.id}`:
+                  Assignee(name=m.name, color=m.color, photo=m.photo, size=18)
+                  text (m.role == "bot" ? `${m.name} (bot)` : m.name) font-size=13 flex=1 min-width=0 line-clamp=1
+                  button press=assign(task.id, withPerson(task.assigneeIds, m.id)) appearance="none" aria-label=`Take ${m.name} off` testId=`panel-off-${m.id}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                    LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+              if members.length > 1 && offIt.length > 0:
+                button popovertarget="panel-assignee" appearance="none" aria-label="Assign to" testId="panel-assignee-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                  LucideIcon(paths=glyph("user-plus"), color="-exact-secondary-label", size=15)
+                  text (onIt.length == 0 ? "Assign…" : "Assign someone else…") font-size=13 color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+                  LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                column id="panel-assignee" popover="auto" role="menu" aria-label="Assign to" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-assignee":
+                  for m in offIt key=m.id:
+                    button press=addPerson(m.id) aria-checked=false popovertarget="panel-assignee" popovertargetaction="hide" testId=`panel-assign-${m.id}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text (m.role == "bot" ? `${m.name} (bot)` : m.name) font-size=13 flex=1 min-width=0 line-clamp=1
+                      if false:
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+              button popovertarget="panel-list" appearance="none" aria-label="List" testId="panel-list-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                LucideIcon(paths=glyph("list-todo"), color="-exact-secondary-label", size=15)
+                text "List" font-size=13 flex=1 min-width=0
+                text listName(lists, listSel) font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+              column id="panel-list" popover="auto" role="menu" aria-label="List" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-list":
+                for l in lists key=l.id:
+                  button press=pickList(l.id) aria-checked=(listSel == l.id) popovertarget="panel-list" popovertargetaction="hide" testId=`panel-list-${l.id}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text l.name font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (listSel == l.id):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+              if sameList:
+                button popovertarget="panel-section" appearance="none" aria-label="Section" testId="panel-section-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                  LucideIcon(paths=glyph("columns-3"), color="-exact-secondary-label", size=15)
+                  text "Section" font-size=13 flex=1 min-width=0
+                  text (sectionSel == "" ? "Uncategorized" : sections.filter(x => x.id == sectionSel).map(x => x.name).join("")) font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                  LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                column id="panel-section" popover="auto" role="menu" aria-label="Section" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-section":
+                  button press=pickSection("") aria-checked=(sectionSel == "") popovertarget="panel-section" popovertargetaction="hide" testId="panel-section-none" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text "Uncategorized" font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (sectionSel == ""):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  for s in sections key=s.id:
+                    button press=pickSection(s.id) aria-checked=(sectionSel == s.id) popovertarget="panel-section" popovertargetaction="hide" testId=`panel-section-${s.id}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text s.name font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (sectionSel == s.id):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+            if !simple:
+              view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+              column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+                if !hasDate:
+                  button press=toggleDate(true) appearance="none" testId="panel-date-add" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("calendar"), color="-exact-secondary-label", size=15)
+                    text "Add a date" font-size=13 color="-exact-secondary-label" flex=1 min-width=0
+                if hasDate:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("calendar"), color="-exact-secondary-label", size=15)
+                    text "Date" font-size=13 flex=1 min-width=0
+                    input type="date" value=dueDate input=editDue aria-label="Due date" blur=autoSave testId="panel-due" font-size=13 outline="none" flex-shrink=0
+                    button press=toggleDate(false) appearance="none" aria-label="Remove the date" testId="panel-date-off" width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                      LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                if hasDate && !hasTime:
+                  button press=toggleTime(true) appearance="none" testId="panel-time-add" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("clock"), color="-exact-secondary-label", size=15)
+                    text "Add a time" font-size=13 color="-exact-secondary-label" flex=1 min-width=0
+                if hasTime:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("clock"), color="-exact-secondary-label", size=15)
+                    text "Time" font-size=13 flex=1 min-width=0
+                    input type="time" value=timeText input=editTime aria-label="Time of day" blur=autoSave testId="panel-time" font-size=13 outline="none" flex-shrink=0
+                    button press=toggleTime(false) appearance="none" aria-label="Remove the time" testId="panel-time-off" width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                      LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                if hasDate:
+                  button popovertarget="panel-repeat" appearance="none" aria-label="Repeat" testId="panel-repeat-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("repeat"), color="-exact-secondary-label", size=15)
+                    text "Repeat" font-size=13 flex=1 min-width=0
+                    text (repeatSel == "none" ? "Never" : repeatSel == "daily" ? "Every Day" : repeatSel == "weekdays" ? "Every Weekday" : repeatSel == "weekly" ? "Every Week" : repeatSel == "monthly" ? "Every Month" : "Every Year") font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                    LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                  column id="panel-repeat" popover="auto" role="menu" aria-label="Repeat" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-repeat":
+                    button press=pickRepeat("none") aria-checked=(repeatSel == "none") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-none" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Never" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "none"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("daily") aria-checked=(repeatSel == "daily") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-daily" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Every Day" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "daily"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("weekdays") aria-checked=(repeatSel == "weekdays") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-weekdays" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Every Weekday" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "weekdays"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("weekly") aria-checked=(repeatSel == "weekly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-weekly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Every Week" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "weekly"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("monthly") aria-checked=(repeatSel == "monthly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-monthly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Every Month" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "monthly"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("yearly") aria-checked=(repeatSel == "yearly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-yearly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Every Year" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (repeatSel == "yearly"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                if hasDate:
+                  button popovertarget="panel-reminder" appearance="none" aria-label="Reminder" testId="panel-reminder-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("bell"), color="-exact-secondary-label", size=15)
+                    text "Reminder" font-size=13 flex=1 min-width=0
+                    text (reminderSel == "none" ? "None" : reminderSel == "due" ? "At time of due" : reminderSel == "1h" ? "1 hour before" : reminderSel == "1d" ? "1 day before" : "Custom") font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                    LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                  column id="panel-reminder" popover="auto" role="menu" aria-label="Reminder" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-reminder":
+                    button press=pickReminder("none") aria-checked=(reminderSel == "none") popovertarget="panel-reminder" popovertargetaction="hide" testId="panel-reminder-none" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "None" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (reminderSel == "none"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickReminder("due") aria-checked=(reminderSel == "due") popovertarget="panel-reminder" popovertargetaction="hide" testId="panel-reminder-due" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "At time of due" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (reminderSel == "due"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickReminder("1h") aria-checked=(reminderSel == "1h") popovertarget="panel-reminder" popovertargetaction="hide" testId="panel-reminder-1h" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "1 hour before" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (reminderSel == "1h"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickReminder("1d") aria-checked=(reminderSel == "1d") popovertarget="panel-reminder" popovertargetaction="hide" testId="panel-reminder-1d" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "1 day before" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (reminderSel == "1d"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickReminder("keep") aria-checked=(reminderSel == "keep") popovertarget="panel-reminder" popovertargetaction="hide" testId="panel-reminder-keep" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Custom" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if (reminderSel == "keep"):
+                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+            if !simple:
+              view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+              column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+                button press=toggleFlag(!flagged) appearance="none" aria-pressed=flagged aria-label="Flag" testId="panel-flag" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                  LucideIcon(paths=glyph("flag"), color=(flagged ? "#FF9500" : "-exact-secondary-label"), size=15)
+                  text "Flag" font-size=13 flex=1 min-width=0
+                  text (flagged ? "Flagged" : "Off") font-size=13 color=(flagged ? "-exact-system-orange" : "-exact-secondary-label")
+                button popovertarget="panel-priority" appearance="none" aria-label="Priority" testId="panel-priority-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                  LucideIcon(paths=glyph("signal-high"), color="-exact-secondary-label", size=15)
+                  text "Priority" font-size=13 flex=1 min-width=0
+                  text (prioritySel == "0" ? "None" : prioritySel == "1" ? "Low" : prioritySel == "2" ? "Medium" : "High") font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                  LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                column id="panel-priority" popover="auto" role="menu" aria-label="Priority" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-priority":
+                  button press=pickPriority("0") aria-checked=(prioritySel == "0") popovertarget="panel-priority" popovertargetaction="hide" testId="panel-priority-0" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text "None" font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (prioritySel == "0"):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  button press=pickPriority("1") aria-checked=(prioritySel == "1") popovertarget="panel-priority" popovertargetaction="hide" testId="panel-priority-1" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text "Low" font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (prioritySel == "1"):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  button press=pickPriority("2") aria-checked=(prioritySel == "2") popovertarget="panel-priority" popovertargetaction="hide" testId="panel-priority-2" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text "Medium" font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (prioritySel == "2"):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  button press=pickPriority("3") aria-checked=(prioritySel == "3") popovertarget="panel-priority" popovertargetaction="hide" testId="panel-priority-3" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                    text "High" font-size=13 flex=1 min-width=0 line-clamp=1
+                    if (prioritySel == "3"):
+                      LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                  LucideIcon(paths=glyph("tag"), color="-exact-secondary-label", size=15)
+                  input value=tagsText input=editTags placeholder="Tags, separated by commas" aria-label="Tags" blur=autoSave testId="panel-tags" font-size=13 flex=1 min-width=0 appearance="none" outline="none"
+                if task.issueNumber == 0:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("link"), color="-exact-secondary-label", size=15)
+                    input type="url" value=url input=editUrl placeholder="Link" aria-label="Link" blur=autoSave testId="panel-url" font-size=13 flex=1 min-width=0 appearance="none" outline="none"
+                    if isWeb(task.url):
+                      link href=task.url aria-label="Open the link" testId="panel-url-open" width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                        LucideIcon(paths=glyph("external-link"), color="AccentColor", size=14)
+            if !simple:
+              view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+              column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+                row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                  LucideIcon(paths=glyph("list-checks"), color="-exact-secondary-label", size=15)
+                  input value=subtaskDraft input=editSubtaskDraft submit=submitSubtask placeholder="Add a subtask" aria-label="New subtask" testId="panel-subtask-draft" font-size=13 flex=1 min-width=0 appearance="none" outline="none"
+                  if subtaskDraft.trim() != "":
+                    button press=submitSubtask appearance="none" aria-label="Add" testId="panel-add-subtask" width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                      LucideIcon(paths=glyph("plus"), color="AccentColor", size=15)
+                for s in openSubtasks.concat(doneSubtasks) key=s.id:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    input type="checkbox" checked=s.isDone change=toggleSubtask(s.id) aria-label=`Check off ${s.title}` testId=`panel-subtask-${s.id}` outline="none" flex-shrink=0
+                    if editingSub == s.id:
+                      input value=subEditDraft input=editSubDraft submit=commitSubEdit(s) blur=commitSubEdit(s) autofocus=true aria-label=`Rename ${s.title}` testId=`panel-subtask-edit-${s.id}` font-size=13 flex=1 min-width=0 appearance="none" outline="none"
+                    else:
+                      view role="button" press=startSubEdit(s) flex=1 min-width=0 testId=`panel-subtask-title-${s.id}`:
+                        text s.title font-size=13 color=(s.isDone ? "-exact-secondary-label" : "-exact-label") line-clamp=2
+                    if members.length > 1:
+                      select value=s.assigneeId change=assign(s.id) aria-label=`Assign ${s.title}` testId=`panel-subtask-assignee-${s.id}` font-size=12 appearance="none" text-align="end" flex-shrink=0 max-width="6rem":
+                        option "Nobody" value=""
+                        for m in members key=m.id:
+                          option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
+                    button press=removeSubtask(s.id) appearance="none" aria-label=`Delete ${s.title}` testId=`panel-subtask-delete-${s.id}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                      LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+            view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+            column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+              button press=pickImage appearance="none" testId="panel-image" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                LucideIcon(paths=glyph("image"), color="-exact-secondary-label", size=15)
+                text "Add image" font-size=13 flex=1 min-width=0
+              if images.length > 0:
+                row flex-wrap="wrap" gap=6 padding="4px 12px 6px" box-sizing="border-box" width="100%":
+                  for a in images key=a.id:
+                    button appearance="none" press=zoom(a.url, images.map(x => x.url).join("\n")) aria-label="View image full size" testId=`panel-image-view-${a.id}` padding=0:
+                      image a.url width=64 height=64 border-radius=6 object-fit="cover" alt=""
+            view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+            column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+              button press=trash appearance="none" testId="panel-delete" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                LucideIcon(paths=glyph("trash-2"), color="#FF3B30", size=15)
+                text "Delete task" font-size=13 color="-exact-system-red" flex=1 min-width=0
+            GlassEdge()
+          if error != "" && !saving:
+            text error color="-exact-system-red" font="-exact-footnote" testId="panel-error"
 
 component SignIn:
   props:
@@ -8226,6 +8908,22 @@ component LegalPage:
           text "This document has not been published yet." color="-exact-secondary-label"
             testId="legal-body"
 
+// A Markdown table: its head, a line, its rows. Many columns scroll sideways.
+component TableView:
+  props:
+    lines: string[]
+  derive aligns = cellsOf(lines.at(1) ?? "").map(c => alignOf(c))
+  derive rows = lines.filter((l, i) => i != 1).map(l => TextRow(cells=cellsOf(l)))
+  view:
+    scroll overflow-x="auto" overflow-y="hidden" width="100%":
+      column min-width=`${aligns.length * 104}px` width="100%" box-sizing="border-box" border-radius=10 border="1px solid light-dark(#00000014, #ffffff1a)":
+        for r, ri in rows key=`${ri}`:
+          if ri > 0:
+            view width="100%" height=1 background-color="light-dark(#00000014, #ffffff1a)" aria-hidden=true
+          row width="100%" min-height=37 align-items="stretch" background-color=(ri == 0 ? "light-dark(#00000008, #ffffff0d)" : "transparent"):
+            for a, ci in aligns key=`${ci}`:
+              text (r.cells.at(ci) ?? "") markup="markdown" data-markdown-links="true" flex="1 1 0" min-width=0 padding="8px 12px" box-sizing="border-box" font-size=15 line-height="21px" font-weight=(ri == 0 ? 600 : 400) text-align=(a == "center" ? "center" : a == "end" ? "end" : "start") overflow-wrap="break-word"
+
 component NoteBlocks:
   props:
     body: string
@@ -8340,6 +9038,9 @@ component NoteBlocks:
                   line-height="26px"
                   overflow-wrap="break-word"
                   min-width=0
+        elif b.kind == "table":
+          column width="100%" padding="4px 16px" box-sizing="border-box" testId=`view-table-${b.index}`:
+            TableView(lines=b.text.split("\n"))
         elif b.kind == "rule":
           column width="100%" padding="8px 16px" box-sizing="border-box" aria-hidden=true testId=`view-rule-${b.index}`:
             view width="100%" height=1 background-color="-exact-separator"
@@ -8507,11 +9208,61 @@ component NoteEditor:
   state selEnd = 0
   derive selCollapsed = selStart == selEnd
   // Divider at the caret (no Markdown command for it: a rule line).
+  // The table being filled in: its lines (the head first), how each column is set, and the lines of the note it takes the place of.
+  state grid: TextRow[] = []
+  state gridAligns: string[] = []
+  state gridFrom = -1
+  state gridTo = -1
+  // Where a new one goes: the caret as the button was pressed.
+  state gridAt = 0
+  action openTable:
+    gridAt = min(selEnd, body.length)
+    let lines = body.split("\n")
+    let at = body.slice(0, min(selEnd, body.length)).split("\n").length - 1
+    let here = tableSpans(lines).filter(t => at >= t.from && at < t.to)
+    gridFrom = match here.at(0) { case some(t) => t.from, case none => -1 }
+    gridTo = match here.at(0) { case some(t) => t.to, case none => -1 }
+    grid = match here.at(0) { case some(t) => lines.slice(t.from, t.to).filter((l, i) => i != 1).map(l => TextRow(cells=cellsOf(l))), case none => [0, 1, 2].map(i => TextRow(cells=["", "", ""])) }
+    gridAligns = match here.at(0) { case some(t) => cellsOf(lines.at(t.from + 1) ?? "").map(c => alignOf(c)), case none => ["start", "start", "start"] }
+    showModal("table-editor")
+  action setCell(ri: number, ci: number, v: string):
+    grid = grid.map((x, i) => i == ri ? TextRow(cells=gridAligns.map((a, c) => c == ci ? v : x.cells.at(c) ?? "")) : x)
+  action addGridRow:
+    grid = grid.concat([TextRow(cells=gridAligns.map(a => ""))])
+  action addGridColumn:
+    grid = grid.map(x => TextRow(cells=gridAligns.map((a, c) => x.cells.at(c) ?? "").concat([""])))
+    gridAligns = gridAligns.concat(["start"])
+  action dropGridRow(ri: number):
+    grid = grid.filter((x, i) => i != ri)
+  action dropGridColumn(ci: number):
+    grid = grid.map(x => TextRow(cells=x.cells.filter((c, i) => i != ci)))
+    gridAligns = gridAligns.filter((a, i) => i != ci)
+  action turnGridColumn(ci: number):
+    gridAligns = gridAligns.map((a, i) => i != ci ? a : a == "start" ? "center" : a == "center" ? "end" : "start")
+  // Written once the window is gone: a browser changes nothing behind an open one.
+  state gridReady = false
+  action saveTable:
+    gridReady = true
+  action gridClosed:
+    if gridReady:
+      gridReady = false
+      putTable()
+  action putTable:
+    focus("note-body")
+    let lines = body.split("\n")
+    if gridFrom >= 0:
+      let from = lineStart(lines, gridFrom)
+      setRangeText("note-body", tableText(grid, gridAligns), from, from + lines.slice(gridFrom, gridTo).join("\n").length, "end")
+    else:
+      let at = min(gridAt, body.length)
+      setRangeText("note-body", (at == 0 ? "" : body.slice(at - 1, at) == "\n" ? "\n" : "\n\n") + tableText(grid, gridAligns) + "\n\n", at, at, "end")
   action extraFmt(kind: string):
     if kind == "rule":
       let at = min(selEnd, body.length)
       let before = at == 0 ? "" : (body.slice(at - 1, at) == "\n" ? "\n" : "\n\n")
       setRangeText("note-body", before + "___\n\n", at, at)
+    elif kind == "table":
+      openTable()
     elif kind == "link-open":
       linking = true
     elif kind == "link-done":
@@ -8627,7 +9378,7 @@ component NoteEditor:
           text imageError color="-exact-system-red" font="-exact-footnote" padding="4px 16px" testId="note-image-error"
         if mode == "edit":
           input value=title input=editTitle submit=doneTitleEdit focus=began blur=ended placeholder="Title" aria-label="Title" enterkeyhint="next" autofocus=fresh appearance="none" font="-exact-title2" font-weight=700 padding="10px 16px 6px" width="100%" box-sizing="border-box" flex-shrink=0 testId="note-title"
-          textarea id="note-body" value=body input=typeBody selectionchange=selMoved focus=began blur=ended placeholder="Start writing" aria-label="Body" markup="markdown" data-markdown-links="true" data-markdown-tables="true" flex=1 min-height=0 width="100%" box-sizing="border-box" padding=(typing || linking ? "4px 16px 16px" : "4px 16px 100px") testId="note-body"
+          textarea id="note-body" value=body input=typeBody selectionchange=selMoved focus=began blur=ended placeholder="Start writing" aria-label="Body" markup="markdown" -exact-smart-quotes=false -exact-smart-dashes=false data-markdown-links="true" data-markdown-tables="true" flex=1 min-height=0 width="100%" box-sizing="border-box" padding=(typing || linking ? "4px 16px 16px" : "4px 16px 100px") testId="note-body"
           if imageSelected && typing:
             row gap=4 align-items="center" padding="0 16px" flex-shrink=0 testId="image-bar":
               text "Image" font="-exact-footnote" color="-exact-secondary-label" flex=1
@@ -8655,60 +9406,41 @@ component NoteEditor:
         padding-top=(wide ? 44 : 0)
         display="flex"
         flex-direction="column"
-        header display=(chromeHidden ? "none" : "flex") align-items="center" gap=(wide ? 14 : 8) padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
+        header display=(chromeHidden ? "none" : "flex") align-items="center" gap=8 padding=(wide ? "12px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0) background-color=(wide ? "transparent" : "unset") box-sizing="border-box" border-bottom="none":
           if !wide:
             text (mode == "edit" ? "Edit Note" : "View Note") role="heading"
               aria-level=2
               flex=1
               font-size="min(-exact-title3, 31px)"
           if wide:
-            button press=toggleVault aria-label=(vault ? "Turn off vault" : "Make a vault note") testId="note-vault" color=(vault ? "AccentColor" : "-exact-label"):
-              // Wide, every header button is borderless: a symbol with its own `color` is (on Mac a button's `color` does not reach its symbol), so all take one, at 20pt.
-              image "symbol:lock" color=(vault ? "AccentColor" : "-exact-label")
-                width=20
-                height=20
-                object-fit="contain"
-            button press=exportIt aria-label="Export Note…" -exact-menu="file" testId="note-export" disabled=(noteId == ""):
-              LucideIcon(
-                paths=["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
-                color="-exact-label",
-                size=20
-              )
-            button press=saveTpl aria-label="Save as template" testId="note-template" disabled=(title.trim() == "" && body.trim() == ""):
-              LucideIcon(
-                paths=["M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M17 14h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"],
-                color="-exact-label",
-                size=20
-              )
-          button press=togglePin aria-label=(pinned ? "Unpin note" : "Pin note") testId="note-pin" color=(pinned ? "AccentColor" : "-exact-label"):
-            if wide:
-              image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label")
-                width=20
-                height=20
-                object-fit="contain"
+            // The same button as on the other pages (a Mac button with a coloured symbol has no face of its own, so this one is drawn).
+            if vault:
+              button press=toggleVault aria-label="Turn off vault" testId="note-vault-on" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                LucideIcon(paths=glyph("lock"), color="AccentColor", size=16)
+            button press=togglePin aria-label=(pinned ? "Unpin note" : "Pin note") testId="note-pin" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+              LucideIcon(paths=glyph("pin"), color=(pinned ? "AccentColor" : "-exact-label"), size=16)
+            button press=share(noteId) aria-label="Share" testId="note-share" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+              LucideIcon(paths=glyph("share"), color="-exact-label", size=16)
+            if mode == "edit":
+              button press=saveAndClose disabled=((title.trim() == "" && (noteId != "" || body.trim() == "")) || saving) aria-label="Save and close" testId="note-save" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                LucideIcon(paths=glyph("check"), color="-exact-label", size=16)
             else:
-              image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label")
-          if wide:
-            button press=share(noteId) aria-label="Share" testId="note-share":
-              image "symbol:share" color="-exact-label" width=20 height=20 object-fit="contain"
-            button press=trash aria-label="Move to Trash" testId="note-trash":
-              image "symbol:delete" color="-exact-label" width=20 height=20 object-fit="contain"
-          if mode == "edit":
-            button press=saveAndClose disabled=((title.trim() == "" && (noteId != "" || body.trim() == "")) || saving) aria-label="Save and close" testId="note-save":
-              if wide:
-                image "symbol:checkmark" color="-exact-label" width=20 height=20 object-fit="contain"
-              else:
-                image "symbol:checkmark"
+              button press=startEdit aria-label="Edit" testId="note-edit" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                LucideIcon(paths=glyph("square-pen"), color="-exact-label", size=16)
+            button popovertarget="note-bar-menu" aria-label="More" testId="note-more" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+              LucideIcon(paths=glyph("ellipsis"), color="-exact-label", size=16)
           else:
-            button press=startEdit aria-label="Edit" testId="note-edit":
-              if wide:
-                image "symbol:compose" color="-exact-label" width=20 height=20 object-fit="contain"
-              else:
+            button press=togglePin aria-label=(pinned ? "Unpin note" : "Pin note") testId="note-pin" color=(pinned ? "AccentColor" : "-exact-label"):
+              image "symbol:pin" color=(pinned ? "AccentColor" : "-exact-label")
+            if mode == "edit":
+              button press=saveAndClose disabled=((title.trim() == "" && (noteId != "" || body.trim() == "")) || saving) aria-label="Save and close" testId="note-save":
+                image "symbol:checkmark"
+            else:
+              button press=startEdit aria-label="Edit" testId="note-edit":
                 image "symbol:compose"
-          if !wide:
             button popovertarget="note-more-pop" aria-label="More" testId="note-more":
               image "symbol:ellipsis"
-        row display=(chromeHidden ? "none" : "flex") gap=8 align-items="center" padding="8px 16px" flex-wrap="wrap":
+        row display=(chromeHidden ? "none" : "flex") gap=8 align-items="center" padding=(wide ? "8px 12px" : "8px 16px") flex-wrap="wrap":
           if titleEditing:
             input value=title
               input=editTitle
@@ -8719,17 +9451,20 @@ component NoteEditor:
               outline="none"
               submit=doneTitleEdit
               testId="note-title"
+              font-size=24
+              font-weight=700
+              padding="0 4px"
               flex=1
               min-width=0
             button press=doneTitleEdit aria-label="Done" testId="note-title-done":
               image "symbol:checkmark"
           else:
-            button press=startTitleEdit testId="note-title-display" flex=1 min-width=0 text-align="start" buttonStyle="gray":
-              text (title == "" ? "Untitled" : title) font-size="min(-exact-title3, 31px)"
-          button popovertarget="note-folder-pop" aria-label="Folder" testId="note-folder-button":
-            image "symbol:filter"
-          button popovertarget="note-tags-pop" aria-label="Tags" testId="note-tags-button":
-            image "symbol:hashtag"
+            button press=startTitleEdit testId="note-title-display" flex=1 min-width=0 text-align="start" appearance="none" padding="0 4px":
+              text (title == "" ? "Untitled" : title) font-size=24 font-weight=700 line-height="30px" line-clamp=2
+          button popovertarget="note-folder-pop" aria-label="Folder" testId="note-folder-button" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+            LucideIcon(paths=glyph("folder"), color="-exact-label", size=16)
+          button popovertarget="note-tags-pop" aria-label="Tags" testId="note-tags-button" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+            LucideIcon(paths=glyph("hash"), color="-exact-label", size=16)
         if mode == "edit":
           row display=(nativeBar ? "none" : "flex") gap=8 align-items="center" padding=(chromeHidden ? "calc(env(safe-area-inset-top) + 8px) 16px 4px 16px" : "4px 16px"):
             view flex=1 min-width=0:
@@ -8793,7 +9528,7 @@ component NoteEditor:
                 data-formats=fmtNow.formats
                 data-unavailable=fmtNow.unavailable
                 data-link=fmtNow.link
-                markup="markdown" data-markdown-links="true" data-markdown-tables="true"
+                markup="markdown" -exact-smart-quotes=false -exact-smart-dashes=false data-markdown-links="true" data-markdown-tables="true"
                 testId="note-body"
                 flex=1
                 min-height=0
@@ -8825,6 +9560,21 @@ component NoteEditor:
           if imageError != "":
             text imageError color="-exact-system-red" font="-exact-footnote" testId="note-image-error"
           text metaLine color="-exact-secondary-label" font="-exact-footnote" testId="note-info"
+      if wide:
+        column id="note-bar-menu" popover="auto" role="menu" aria-label="More" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="14rem" testId="note-bar-menu":
+          button role="menuitem" press=toggleVault popovertarget="note-bar-menu" popovertargetaction="hide" testId="note-vault" appearance="none" width="100%" min-height=30 padding="4px 10px" box-sizing="border-box" border-radius=6 display="flex" align-items="center" gap=10 text-align="start":
+            LucideIcon(paths=glyph("lock"), color="-exact-label", size=15)
+            text (vault ? "Turn off vault" : "Make a vault note") font-size=13 color="-exact-label" flex=1 min-width=0
+          button role="menuitem" press=exportIt popovertarget="note-bar-menu" popovertargetaction="hide" testId="note-export" appearance="none" width="100%" min-height=30 padding="4px 10px" box-sizing="border-box" border-radius=6 display="flex" align-items="center" gap=10 text-align="start" -exact-menu="file" disabled=(noteId == ""):
+            LucideIcon(paths=glyph("download"), color="-exact-label", size=15)
+            text "Export note…" font-size=13 color="-exact-label" flex=1 min-width=0
+          button role="menuitem" press=saveTpl popovertarget="note-bar-menu" popovertargetaction="hide" testId="note-template" appearance="none" width="100%" min-height=30 padding="4px 10px" box-sizing="border-box" border-radius=6 display="flex" align-items="center" gap=10 text-align="start" disabled=(title.trim() == "" && body.trim() == ""):
+            LucideIcon(paths=glyph("copy"), color="-exact-label", size=15)
+            text "Save as template" font-size=13 color="-exact-label" flex=1 min-width=0
+          hr
+          button role="menuitem" press=trash popovertarget="note-bar-menu" popovertargetaction="hide" testId="note-trash" appearance="none" width="100%" min-height=30 padding="4px 10px" box-sizing="border-box" border-radius=6 display="flex" align-items="center" gap=10 text-align="start":
+            LucideIcon(paths=glyph("trash-2"), color="#FF3B30", size=15)
+            text "Move to Trash" font-size=13 color="#FF3B30" flex=1 min-width=0
       column id="note-more-pop" popover="auto" role="menu" aria-label="More" padding=8 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=14 box-shadow="0 8px 28px #00000040" min-width="14rem" testId="note-more-pop":
         button role="menuitem" press=share(noteId) popovertarget="note-more-pop" popovertargetaction="hide" testId="note-share":
           image "symbol:share"
@@ -8835,6 +9585,42 @@ component NoteEditor:
         button role="menuitem" press=trash destructive=true popovertarget="note-more-pop" popovertargetaction="hide" testId="note-trash":
           image "symbol:delete"
           text "Move to Trash" font="-exact-headline"
+      if !onPhone():
+        dialog id="table-editor" close=gridClosed aria-label="Table" padding=20 background-color="light-dark(#ffffff, #2c2c2e)" border="1px solid light-dark(#00000014, #ffffff1a)" border-radius=16 testId="table-editor":
+          column gap=12 width="min(46rem, 80vw)" height="min(25rem, 64vh)":
+            row align-items="center" gap=10 width="100%":
+              text (gridFrom >= 0 ? "Edit Table" : "New Table") font-size=15 font-weight=600 flex=1
+              text "The first row is the heading. Tab moves to the next cell." font-size=12 color="-exact-secondary-label"
+            scroll overflow="auto" width="100%" flex=1 min-height=0:
+              column gap=6 min-width=`${gridAligns.length * 102 + 30}px` width="100%":
+                row gap=6 width="100%" align-items="center":
+                  for a, ci in gridAligns key=`${ci}`:
+                    row flex="1 1 0" min-width=96 justify-content="center" gap=2:
+                      button press=turnGridColumn(ci) aria-label=`Column ${ci + 1} is set ${a == "start" ? "left" : a == "center" ? "in the middle" : "right"}` testId=`table-align-${ci}` appearance="none" width=24 height=24 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
+                        LucideIcon(paths=glyph(a == "center" ? "text-align-center" : a == "end" ? "text-align-end" : "text-align-start"), color="-exact-secondary-label", size=14)
+                      if gridAligns.length > 1:
+                        button press=dropGridColumn(ci) aria-label=`Delete column ${ci + 1}` testId=`table-drop-col-${ci}` appearance="none" width=24 height=24 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
+                          LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                  view width=24 flex-shrink=0
+                for x, ri in grid key=`${ri}`:
+                  row gap=6 width="100%" align-items="center":
+                    for a, ci in gridAligns key=`${ci}`:
+                      input -exact-smart-quotes=false -exact-smart-dashes=false value=(x.cells.at(ci) ?? "") input=setCell(ri, ci) submit=addGridRow aria-label=(ri == 0 ? `Heading ${ci + 1}` : `Row ${ri}, column ${ci + 1}`) placeholder=(ri == 0 ? `Heading ${ci + 1}` : "") testId=`table-cell-${ri}-${ci}` font-weight=(ri == 0 ? 600 : 400) background-color=(ri == 0 ? "light-dark(#f2f2f5, #3a3a3c)" : "light-dark(#ffffff, #1f1f21)") height=32 padding="0 10px" box-sizing="border-box" font-size=13 border-radius=7 border="1px solid light-dark(#00000014, #ffffff1a)" appearance="none" outline="none" flex="1 1 0" min-width=96
+                    if ri > 0 && grid.length > 2:
+                      button press=dropGridRow(ri) aria-label=`Delete row ${ri}` testId=`table-drop-row-${ri}` appearance="none" width=24 height=24 flex-shrink=0 border-radius=6 display="flex" align-items="center" justify-content="center":
+                        LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                    else:
+                      view width=24 flex-shrink=0
+            row gap=8 align-items="center" width="100%":
+              button press=addGridRow buttonStyle="bordered" testId="table-add-row":
+                text "Add Row"
+              button press=addGridColumn disabled=(gridAligns.length >= 10) buttonStyle="bordered" testId="table-add-col":
+                text "Add Column"
+              view flex=1
+              button commandfor="table-editor" command="close" testId="table-cancel":
+                text "Cancel"
+              button press=saveTable commandfor="table-editor" command="close" buttonStyle="filled" testId="table-save":
+                text (gridFrom >= 0 ? "Save" : "Insert")
       column id="note-folder-pop" popover="auto" padding=8 gap=4 testId="note-folder-pop":
         row gap=8 align-items="center":
           text "Folder" font="-exact-footnote" color="-exact-secondary-label"
@@ -8910,9 +9696,9 @@ component DesktopSidebar:
     selected: string
     signedIn: bool
     shown: string
-    email: string
     unread: number
     openNotifications: action
+    openSettings: action
     notes: Note[]
     noteFolders: string[]
     query: string
@@ -8976,7 +9762,8 @@ component DesktopSidebar:
   derive taskRows = tasksOpen ? sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
   view:
-    column testId="sidebar" width="23rem" height="100%" flex-shrink=0 box-sizing="border-box" padding=12 gap=6 display="flex" flex-direction="column" position="relative" backgroundMaterial=(glass ? "thin" : "none") background-color=(glass ? "light-dark(rgba(238,241,246,0.55), rgba(26,28,33,0.5))" : "light-dark(#eef1f6, #1a1c21)"):
+    // A pane with the Mac window's own corners (16 pt) and the glass edge on its right; the title bar's buttons lie on it.
+    column testId="sidebar" border-radius=16 width="23rem" height="100%" flex-shrink=0 box-sizing="border-box" padding=12 gap=6 display="flex" flex-direction="column" position="relative" backgroundMaterial=(glass ? "thin" : "none") background-color=(glass ? "light-dark(rgba(238,241,246,0.55), rgba(26,28,33,0.5))" : "light-dark(#eef1f6, #1a1c21)"):
       view testId="sidebar-top" height=32 flex-shrink=0
       scroll flex="1 1 0%" min-height=0 overflow-y="auto":
         column gap=10:
@@ -9151,33 +9938,34 @@ component DesktopSidebar:
           button press=addFolder disabled=(folderDraft.trim() == "") testId="side-add-folder":
             text "Add"
       if signedIn:
-        row margin-top="auto" width="100%" gap=4 align-items="center":
-          button popovertarget="persona-menu" aria-label=`Signed in as ${shown}` testId="sidebar-user" appearance="none" flex=1 min-width=0 box-sizing="border-box" padding=8 border-radius=10 display="flex" align-items="center" gap=10 text-align="start":
-            Avatar(
-              size=32,
-              name=shown,
-              icon=avatarIcon,
-              color=avatarColor,
-              photoUrl=avatarUrl,
-              fetched=fetched,
-              testId="sidebar-avatar",
-              show=true
-            )
-            column flex=1 min-width=0 gap=0:
-              text shown font="-exact-subheadline" line-clamp=1
-              text email font="-exact-footnote" color="-exact-secondary-label" line-clamp=1
-              ServerLine(host=serverHost, state=serverState)
-          NotifBell(count=unread, show=openNotifications)
+        row margin-top="auto" width="100%" gap=4 align-items="center" padding="4px 4px 0" box-sizing="border-box" testId="sidebar-user":
+          button press=openSettings("general") aria-label=`Signed in as ${shown}` testId="sidebar-profile" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
+            Avatar(size=28, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="sidebar-avatar", show=true)
+          button press=openSettings("server") aria-label=`Server ${serverHost}: ${serverSays(serverState)}` title=`${serverHost}: ${serverSays(serverState)}` testId="sidebar-server" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
+            LucideIcon(paths=glyph("server"), color="-exact-secondary-label", size=17)
+            view position="absolute" right=5 bottom=6 width=8 height=8 border-radius=4 background-color=(serverState == "ok" ? "-exact-system-green" : serverState == "" ? "-exact-system-gray" : "-exact-system-red") aria-hidden=true testId=(serverState == "ok" ? "server-ok" : "server-bad")
+          button press=openSettings("general") aria-label="Settings" title="Settings" testId="sidebar-settings" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
+            LucideIcon(paths=glyph("settings"), color="-exact-secondary-label", size=17)
+          button press=openNotifications aria-label=(unread > 0 ? `Notifications, ${unread} unread` : "Notifications") title="Notifications" testId="bell" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
+            LucideIcon(paths=glyph("bell"), color="-exact-secondary-label", size=17)
+            if unread > 0:
+              view position="absolute" right=2 top=2 min-width=15 height=15 border-radius=8 padding="0 3px" box-sizing="border-box" background-color="-exact-system-red" display="flex" align-items="center" justify-content="center" pointer-events="none":
+                text (unread > 99 ? "99+" : `${unread}`) color="#ffffff" font-size=10 font-weight=600
+      // Its right edge, bent round the corners: a full outline of which only the last strip shows. (A border on one side alone
+      // is lost on the Mac as soon as anything in the pane changes.)
+      view position="absolute" top=0 right=0 bottom=0 width=16 overflow="hidden" pointer-events="none" aria-hidden=true:
+        view position="absolute" top=-1 right=0 bottom=-1 width=60 border-radius=16 border="1px solid light-dark(#00000014, #ffffff1a)"
 
 // The notifications bell: one image in the button (a button holding anything else draws its label on Android), the count
 // beside it as a badge that does not take taps.
 // The server this app talks to, with a check mark when it answered and accepted the token.
+fn serverSays(state: string) -> string = state == "ok" ? "connected" : state == "auth" ? "sign-in refused" : state == "" ? "checking" : "not reachable"
 component ServerLine:
   props:
     host: string
     state: string
   view:
-    row gap=4 align-items="center" testId="server-line" aria-label=`Server ${host}: ${state == "ok" ? "connected" : state == "auth" ? "sign-in refused" : state == "" ? "checking" : "not reachable"}`:
+    row gap=4 align-items="center" testId="server-line" aria-label=`Server ${host}: ${serverSays(state)}`:
       if state == "ok":
         image "symbol:checkmark" color="-exact-system-green" flex-shrink=0 testId="server-ok" alt=""
       if state != "ok" && state != "":
@@ -9984,7 +10772,7 @@ component EventEditor:
             data-formats=fmtNow.formats
             data-unavailable=fmtNow.unavailable
             data-link=fmtNow.link
-            markup="markdown" data-markdown-links="true" data-markdown-tables="true"
+            markup="markdown" -exact-smart-quotes=false -exact-smart-dashes=false data-markdown-links="true" data-markdown-tables="true"
             rows=6
             testId="event-notes"
             flex=1
@@ -10355,7 +11143,7 @@ component MarkdownToolbar:
   action fmt(command: string):
     if command == "code" && collapsed && !` ${formats} `.includes(" code "):
       codeHere()
-    elif command == "rule":
+    elif command == "rule" || command == "table":
       extra(command)
     else:
       run(command, "")
@@ -10541,6 +11329,16 @@ component MarkdownToolbar:
               unavailable=unavailable,
               apply=fmt
             )
+            if !onPhone():
+              FmtTool(
+                name="table",
+                icon="M12 3v18M3 9h18M3 15h18M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+                aria="Table",
+                prefix=prefix,
+                formats=formats,
+                unavailable=unavailable,
+                apply=fmt
+              )
           FmtTool(
             name="outdent",
             icon="M7 8l-4 4 4 4M21 12H11M21 6H11M21 18H11",

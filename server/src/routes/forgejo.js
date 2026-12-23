@@ -48,13 +48,16 @@ export function createForgejoWebhookRouter({ repos, forgejo, liveHub }) {
       // Deliveries can come twice or out of order, so the board reads what changed itself. Only the issue's number is used:
       // a deleted comment shows nowhere else.
       let number;
+      let sender = null;
       try {
-        number = JSON.parse(body.toString("utf8"))?.issue?.number;
+        const told = JSON.parse(body.toString("utf8"));
+        number = told?.issue?.number;
+        if (Number.isInteger(told?.sender?.id)) sender = told.sender;
       } catch { /* not JSON: a plain nudge */ }
       const first = !link.hookSeenAt;
       store.hookSeen(link.id);
       if (first) liveHub?.listChanged(link.listId, null); // the board’s sheet says so
-      forgejo.sync(link.id, { numbers: Number.isInteger(number) ? [number] : [] }).catch(() => {});
+      forgejo.sync(link.id, { numbers: Number.isInteger(number) ? [number] : [], sender }).catch(() => {});
       res.status(202).json({ ok: true });
     })().catch(next);
   });
