@@ -278,6 +278,13 @@ export function createTasksRepository(db) {
       AND l.deleted_at IS NULL AND l.archived_at IS NULL AND ${MINE}
     ORDER BY t.archived_at DESC LIMIT @limit
   `);
+  const mineStmt = db.prepare(`
+    SELECT ${columns}, l.name AS list_name, s.name AS section_name, p.title AS parent_title
+    FROM tasks t JOIN task_lists l ON l.id = t.list_id LEFT JOIN task_sections s ON s.id = t.section_id LEFT JOIN tasks p ON p.id = t.parent_id
+    WHERE t.is_done = 0 AND t.deleted_at IS NULL AND t.archived_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL
+      AND EXISTS (SELECT 1 FROM json_each(t.assignee_ids) a WHERE a.value = @userId) AND ${MINE}
+    ORDER BY COALESCE(t.priority, 0) DESC, t.due_at IS NULL, t.due_at ASC, t.created_at ASC LIMIT 200
+  `);
   const dueStmt = db.prepare(`
     SELECT ${columns}, l.name AS list_name, l.color AS list_color, p.title AS parent_title,
       (SELECT s.id FROM task_sections s WHERE s.list_id = l.id AND s.deleted_at IS NULL AND lower(trim(s.name)) = 'done' LIMIT 1) AS done_section
@@ -450,6 +457,10 @@ export function createTasksRepository(db) {
     },
     archived({ userId, limit = 200 }) {
       return archivedStmt.all({ userId, limit }).map((row) => ({ ...mapRow(row), listName: row.list_name }));
+    },
+    /** Open tasks and subtasks assigned to the person, in any list they can see: the most urgent first. */
+    mine(userId) {
+      return mineStmt.all({ userId }).map((row) => ({ ...mapRow(row), listName: row.list_name, sectionName: row.section_name, parentTitle: row.parent_title }));
     },
     /**
      * Open tasks and subtasks due before `before`, from the person's own lists and those shared with them, soonest first.

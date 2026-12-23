@@ -106,4 +106,21 @@ describe("archive and due", () => {
     expect((await due(me)).map((t) => t.title)).not.toContain("Child");
     expect((await agent.get("/tasks/due").set(me.auth)).status).toBe(400);
   });
+
+  it("lists what is assigned to someone in any board they can see, the most urgent first", async () => {
+    const trip = await list(me, "Trip zebra");
+    await share(trip, "edit");
+    const hidden = await list(me, "Hidden");
+    await task(me, trip, "Nobody's");
+    await task(me, trip, "Low", { assigneeIds: [dana.id], priority: 1 });
+    const high = await task(me, trip, "High", { assigneeIds: [me.id, dana.id], priority: 3 });
+    await task(me, trip, "Over", { assigneeIds: [dana.id], isDone: true });
+    expect((await post(me, "/tasks", { listId: hidden, title: "x", assigneeIds: [dana.id] })).status).toBe(400);
+    const { tasks } = await get(dana, "/tasks/mine");
+    expect(tasks.map((t) => [t.title, t.listName])).toEqual([["High", "Trip zebra"], ["Low", "Trip zebra"]]);
+    expect(titles((await get(dana, "/search", { q: "zebra" })).lists)).toEqual(["Trip zebra"]);
+    expect(titles((await get(dana, "/search", { q: "high" })).tasks)).toEqual(["High"]);
+    await post(me, `/tasks/${high}/archive`, { archived: true });
+    expect(titles((await get(dana, "/tasks/mine")).tasks)).toEqual(["Low"]);
+  });
 });
