@@ -254,6 +254,9 @@ suspend fun signedOut(context: ExactModuleContext): Boolean {
     }
 }
 
+/** Launchers count posted notifications only, and Notient posts none yet. */
+suspend fun setBadge(context: ExactModuleContext, count: Double): Boolean = false
+
 /** AppKit's blur only. */
 suspend fun softenBlur(context: ExactModuleContext): Boolean = false
 

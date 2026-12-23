@@ -74,6 +74,9 @@ export function androidSource(source) {
   swap(/^( *image (?:"symbol:|\(.*"symbol:|symbol ).*?) (?:object-fit="none" font-size=(\d+)|font-size=(\d+) object-fit="none")(.*)$/gm, (_, a, one, other, rest) => `${a} width=${one ?? other} height=${one ?? other}${rest.replace(/ (?:width|font-weight)=\d+/g, '')}`);
   swap('border="3px dashed AccentColor"', 'border="3px solid AccentColor"');
 
+  // --- The iPhone's module puts the count on its bell; here it is drawn.
+  swap('image (unreadCount > 0 ? "symbol:notifications-fill" : "symbol:notifications")', 'BellCount(count=unreadCount)', 2);
+
   // --- No pull to refresh. Live updates and coming back to the app load the same things.
   swap(/ refresh=\w+ refreshing=pending\(\w+\)/g, '', 3);
 

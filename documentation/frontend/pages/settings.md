@@ -3,7 +3,7 @@
 **Status:** ✅ Implemented | Avatar component, Settings modal, Auto/Light/Dark, password change
 
 ## Overview
-User menu (`persona-menu`) → Settings modal route `settings` ("/settings", `navigationPresentation="modal"`, rendered in App's stack loop so it opens from any tab). Avatar shows in the mobile headers (32px) and the desktop sidebar user button (32px) and the menu header (40px).
+Wide: a window over the page (`openSheet("settings")`), pages down its left side. Phone and narrow: the gear (`persona`, `persona-tasks`, `persona-calendar`) pushes `/settings`, a list of the same pages (`settingsPages`), each pushed as `/settings/:page` (`settingsPage`; general, password, appearance, export, integrations, server). `openSettingsAt(page)` goes straight to one.
 
 ## Avatar (`component Avatar`, app/app.contract)
 - Props: `size` (px), `name`, `icon`, `color`, `photoUrl`, `fetched: IconPaths[]`, `testId`, `show` (display flex/none).
@@ -14,7 +14,7 @@ User menu (`persona-menu`) → Settings modal route `settings` ("/settings", `na
 - Mobile headers: testId `avatar-mobile` (hidden when `wide`). Menu: `persona-avatar`. Sidebar: `sidebar-avatar` (`sidebar-brand` stays the Notient logo).
 
 ## Settings (`component Settings`)
-- Header "Settings", `settings-done` (Done → `back`).
+- Wide: `settings-done` closes. Phone: the bar's own back; web: `settings-back`. Rows: `settings-tab-<page>`; Sign Out on the first page.
 - Sheet width: root column `width="100%" min-width="min(34rem, 100%)"`, list `width="100%"` (Mac sizes a modal route to its content; web/iOS unaffected — same rule on EditListSheet, NewSectionSheet, TaskEditor, ManageCalendars, AddCalendar roots).
 - Avatar: `settings-avatar-preview`; `avatar-style` toggles IconColorPicker (`pick-icon-<name>`, `pick-color-<hex>`; picks save whole via `saveStyle(icon,color)` → PUT `/profile` avatarIcon/avatarColor); `avatar-upload` → `showPicker("settings-avatar")` → `pickPhoto` → `uploadAvatar` (POST `/profile/avatar` multipart `avatar`, ≤2 MB, png/jpeg/webp); `avatar-remove` → `removeAvatar` (DELETE `/profile/avatar`); `avatar-initials` → clears icon+color; `avatar-error`.
 - Name: `settings-name` input, `settings-name-save` → `saveName` → `updateName` (PUT `/profile` displayName; also stores `name` so `shown` updates); `settings-name-error`.
@@ -22,6 +22,11 @@ User menu (`persona-menu`) → Settings modal route `settings` ("/settings", `na
 - Password: `pw-current`, `pw-new`, `pw-confirm`; `pw-save` disabled unless current≠"", new≥8 chars, new==confirm; → `changePasswordNow` → `changePassword` (POST `/auth/change-password`). Errors `pw-error`: `Wrong current password.` (401 invalid_credentials), `Use at least 8 characters.` (400 invalid_body), else server text. Success `pw-done` "Password changed". Fields are not cleared after success.
 
 - Integrations, first card: `AgentsCard` (AI agents: `agent-add`, `agent-form`, `agent-setup`, `agent-edit-<id>`), see [agents.md](../../backend/services/agents.md)
+
+## Unread count
+- Bell: `BellCount` (web, narrow windows, Android), sidebar pill (wide). iPhone and iPad: the bar takes only a symbol, so the native module puts the system's count on it (iOS 26+; before that the bell is filled)
+- App icon: `showUnread(count)` → module `setBadge`: macOS Dock tile, iOS `setBadgeCount` (asks for permission at the first unread one), web `navigator.setAppBadge` where installed. Android: nothing (launchers count posted notifications)
+- Set by task `unreadBadge` on each change and page, and cleared on sign-out. Not updated while the app is closed: that needs push
 
 ## Menu (`persona-menu`)
 - Header: avatar 40px + `persona-name` + `persona-email`; items `menu-settings` (`openSettings`), `sign-out`.

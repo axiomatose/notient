@@ -107,6 +107,7 @@ export type SourceMap = {
   loadTaskHome: { args: [string]; result: string };
   loadTaskNotes: { args: [string]; result: { owner: string; taskId: string; notes: { id: string; body: string; createdAt: number; userId: string; name: string; email: string; icon: string; color: string; photo: string; blocks: TextBlock[] }[] } };
   loadTaskHistory: { args: [string]; result: { taskId: string; events: { id: string; kind: string; at: number; name: string; color: string; photo: string; added: EventLabel[]; removed: EventLabel[]; who: string; self: boolean; text: string; number: number; url: string }[] } };
+  showUnread: { args: [number]; result: { ok: boolean; error: string } };
   softenBackdrop: { args: []; result: { ok: boolean; error: string } };
   tickNote: { args: [string, string, number, string, boolean]; result: { ok: boolean; error: string } };
   addTaskNote: { args: [string, string]; result: { ok: boolean; error: string } };

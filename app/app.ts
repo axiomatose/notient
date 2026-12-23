@@ -84,6 +84,7 @@ import {
   removeTaskNoteSource,
   tickNoteSource,
   softenBackdropSource,
+  showUnreadSource,
   loadTaskHistorySource,
   loadAttachmentsSource,
   uploadTaskImagesSource,
@@ -376,6 +377,9 @@ export function addTaskNote(taskId: string, body: string): Promise<Result<'addTa
 }
 export function loadTaskHistory(taskId: string): Promise<Result<'loadTaskHistory'>> {
   return run(loadTaskHistorySource, [taskId]);
+}
+export function showUnread(count: number): Promise<Result<'showUnread'>> {
+  return run(showUnreadSource, [count]);
 }
 export function softenBackdrop(): Promise<Result<'softenBackdrop'>> {
   return run(softenBackdropSource, []);

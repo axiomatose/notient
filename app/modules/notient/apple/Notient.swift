@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 #else
   import PhotosUI
   import UIKit
+  import UserNotifications
 #endif
 
 import struct ExactModules.CallContext
@@ -133,6 +134,55 @@ final class NotientModule: ExactModule {
     #endif
     return false
   }
+
+  /// How many notifications are unread: on the app's icon, and on the bell in the iPhone's bar. Exact makes those bars, and
+  /// has no count for a button there; the button is found by its test id. The system asks once before the first count.
+  func setBadge(context: CallContext, args: LocalNotient_SetBadgeArgs) async throws -> Bool {
+    let count = max(0, Int(args.count))
+    #if os(macOS)
+      NSApplication.shared.dockTile.badgeLabel = count == 0 ? nil : String(count)
+      return true
+    #else
+      if #available(iOS 26, *) {
+        Self.bellRun?.cancel()
+        // A page's bar is there a moment after the page is.
+        Self.bellRun = Task { @MainActor in
+          for pause in [0, 150, 400, 900] {
+            try? await Task.sleep(for: .milliseconds(pause))
+            if Task.isCancelled { return }
+            Self.markBells(count)
+          }
+        }
+      }
+      let center = UNUserNotificationCenter.current()
+      var state = await center.notificationSettings().authorizationStatus
+      if state == .notDetermined && count > 0 {
+        _ = try? await center.requestAuthorization(options: [.badge])
+        state = await center.notificationSettings().authorizationStatus
+      }
+      guard state == .authorized || state == .provisional else { return false }
+      return (try? await center.setBadgeCount(count)) != nil
+    #endif
+  }
+
+  #if !os(macOS)
+    private static var bellRun: Task<Void, Never>?
+
+    @available(iOS 26, *)
+    private static func markBells(_ count: Int) {
+      func bars(in view: UIView) -> [UINavigationBar] {
+        if let bar = view as? UINavigationBar { return [bar] }
+        return view.subviews.flatMap(bars)
+      }
+      let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      for page in windows.flatMap(bars).flatMap({ $0.items ?? [] }) {
+        let buttons = (page.leftBarButtonItems ?? []) + (page.rightBarButtonItems ?? []) + (page.leadingItemGroups + page.trailingItemGroups).flatMap(\.barButtonItems)
+        for button in buttons where (button.accessibilityIdentifier ?? "").contains("bell") {
+          button.badge = count == 0 ? nil : .count(count)
+        }
+      }
+    }
+  #endif
 
   #if os(macOS)
     private static func soften(_ view: NSView, in width: CGFloat) -> Bool {
