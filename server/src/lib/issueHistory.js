@@ -105,12 +105,12 @@ function fromGithub(e, repoUrl) {
 export async function issueHistory(events, { provider, repoUrl, person, comments = false }) {
   const read = provider === "github" ? fromGithub : fromForgejo;
   const rows = [];
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
     const what = read(e, repoUrl);
     const by = e.actor ?? e.user;
     if (!what || !by || (what.kind === "comment" && !comments)) continue;
     const actor = await person(by);
-    const row = { id: String(e.id ?? `${e.event}-${e.created_at}`), at: time(e.created_at), actor, added: [], removed: [], who: "", text: "", number: 0, url: "", ...what };
+    const row = { id: String(e.id ?? `${e.event}-${e.created_at}-${i}`), at: time(e.created_at), actor, added: [], removed: [], who: "", text: "", number: 0, url: "", ...what };
     if (row.person) row.who = row.person.id === by.id ? "" : (await person(row.person)).name;
     row.self = row.person?.id === by.id;
     delete row.person;

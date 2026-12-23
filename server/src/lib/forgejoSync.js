@@ -339,11 +339,13 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       const row = rows.get(t.id);
       if (!row) return t;
       // A blocker on this board is as its card is now.
-      const blockedBy = row.blockedBy.map((b) => {
-        if (b.repo.toLowerCase() !== here && !owner) return { repo: "", number: 0, title: "An issue in another repo", url: "", open: b.open, taskId: null };
+      const [near, far] = [row.blockedBy.filter((b) => owner || b.repo.toLowerCase() === here), row.blockedBy.filter((b) => !owner && b.repo.toLowerCase() !== here)];
+      const blockedBy = near.map((b) => {
         const card = b.repo.toLowerCase() === here ? cards.get(b.number) : null;
         return card ? { ...b, title: card.title, open: !card.isDone, taskId: card.id } : { ...b, taskId: null };
       });
+      // All of them as one: how many there are is not theirs to know either.
+      if (far.length > 0) blockedBy.push({ repo: "", number: 0, title: "An issue in another repo", url: "", open: far.some((b) => b.open), taskId: null });
       return { ...t, issueNumber: row.number, blockedBy, blocks: [], pulls: pulls.filter((p) => p.issues.includes(row.number)).map(({ issues: _, ...p }) => p) };
     });
     const byId = new Map(shown.map((t) => [t.id, t]));

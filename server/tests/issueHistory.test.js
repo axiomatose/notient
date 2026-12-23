@@ -46,13 +46,15 @@ describe("issue history", () => {
       [
         { id: 1, event: "labeled", actor: ann, label: { name: "bug", color: "d73a4a" }, created_at: at(1) },
         { event: "cross-referenced", actor: ann, source: { issue: { number: 6, title: "Fix", html_url: "https://x.test/o/r/pull/6", pull_request: {} } }, created_at: at(2) },
+        { event: "cross-referenced", actor: ann, source: { issue: { number: 7, title: "Fix", html_url: "https://x.test/o/r/pull/7", pull_request: {} } }, created_at: at(2) },
         { id: 2, event: "blocked_by_added", actor: ann, blocked_by: { number: 2, title: "Two", html_url: "https://x.test/o/r/issues/2" }, created_at: at(3) },
         { id: 3, event: "subscribed", actor: ann, created_at: at(4) },
         { id: 4, event: "closed", actor: null, created_at: at(5) },
       ],
       "github",
     );
-    expect(rows.map((e) => [e.kind, e.number])).toEqual([["labels", 0], ["pull", 6], ["blocked", 2]]);
+    expect(rows.map((e) => [e.kind, e.number])).toEqual([["labels", 0], ["pull", 6], ["pull", 7], ["blocked", 2]]);
+    expect(new Set(rows.map((e) => e.id)).size).toBe(4); // two without an id, in the same second
   });
 });
 

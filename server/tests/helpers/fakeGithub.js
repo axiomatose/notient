@@ -51,7 +51,7 @@ export async function startFakeGithub() {
       if (body.query.includes("blockedBy")) {
         const nodes = repo.issues.filter((i) => i.state === "open" && !i.pull_request).map((i) => ({
           number: i.number,
-          blockedBy: { nodes: (i.waits ?? []).map((n) => ({ number: n, title: node(n).title, url: shown(node(n)).html_url, state: node(n).state.toUpperCase(), repository: inRepo })).concat(repo.elsewhere && i.number === 1 ? [repo.elsewhere] : []) },
+          blockedBy: { nodes: (i.waits ?? []).map((n) => ({ number: n, title: node(n).title, url: shown(node(n)).html_url, state: node(n).state.toUpperCase(), repository: inRepo })).concat(repo.elsewhere && i.number === 1 ? repo.elsewhere : []) },
         }));
         return answer(200, { data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes } } } });
       }

@@ -8210,8 +8210,9 @@ component TaskEditor:
                     column flex=1 min-width=0 gap=0:
                       text b.title line-clamp=2 color=(b.open ? "-exact-label" : "-exact-secondary-label")
                       text ((b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
-                    button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
-                      image "symbol:close"
+                    if b.number > 0:
+                      button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
+                        image "symbol:close"
                 if canBlock.length > 0:
                   // Alone in its row: iOS makes a menu as wide as its longest choice, and issue titles are long.
                   row align-items="center":
@@ -8486,11 +8487,14 @@ component TaskEditor:
                 for b in task.blockedBy key=`${b.repo}#${b.number}`:
                   row gap=10 align-items="flex-start" padding="6px 12px" box-sizing="border-box" width="100%" testId=`panel-blocker-${b.number}`:
                     LucideIcon(paths=glyph(b.open ? "ban" : "circle-check"), color=(b.open ? "#FF3B30" : "#34C759"), size=15)
-                    link href=b.url aria-label=`Open ${b.title}` display="flex" flex-direction="column" flex=1 min-width=0 gap=1:
-                      text b.title font-size=13 color=(b.open ? "-exact-label" : "-exact-secondary-label") line-clamp=1
-                      text ((b.open ? "Blocked by " : "Was blocked by ") + (b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`)) font-size=12 color="-exact-secondary-label" line-clamp=1
-                    button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`panel-unblock-${b.number}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
-                      LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                    if b.number == 0:
+                      text b.title font-size=13 color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+                    else:
+                      link href=b.url aria-label=`Open ${b.title}` display="flex" flex-direction="column" flex=1 min-width=0 gap=1:
+                        text b.title font-size=13 color=(b.open ? "-exact-label" : "-exact-secondary-label") line-clamp=1
+                        text ((b.open ? "Blocked by " : "Was blocked by ") + (b.number == 0 ? "another repo" : b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`)) font-size=12 color="-exact-secondary-label" line-clamp=1
+                      button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`panel-unblock-${b.number}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                        LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
                 if task.blocks.filter(b => b.open).length > 0:
                   row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
                     LucideIcon(paths=glyph("ban"), color="-exact-secondary-label", size=15)
