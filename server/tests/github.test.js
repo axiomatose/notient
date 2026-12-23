@@ -109,7 +109,7 @@ describe("github boards", () => {
 
   it("puts its webhook in the repo, and reads the issue it names", async () => {
     const [hook] = hub.repo.hooks;
-    expect(hook.events).toEqual(["issues", "issue_comment"]);
+    expect(hook.events).toEqual(expect.arrayContaining(["issues", "issue_comment", "issue_dependencies", "pull_request", "check_suite"]));
     const path = new URL(hook.config.url).pathname;
     const send = (payload) => {
       const text = JSON.stringify(payload);
@@ -127,6 +127,41 @@ describe("github boards", () => {
     await expect.poll(() => card("New one"), { timeout: 3000 }).toBeUndefined();
     await agent.delete(`/forgejo/links/${listId}`).set(me);
     expect(hub.repo.hooks).toEqual([]);
+  });
+
+  it("shows the pull requests that close an issue, their checks and review", async () => {
+    const pull = { number: 9, title: "Fix one", url: "https://github.test/mona/app/pull/9", state: "OPEN", isDraft: false, reviewDecision: "CHANGES_REQUESTED", statusCheckRollup: { state: "PENDING" }, closes: [1] };
+    hub.repo.pulls.push(pull, { ...pull, number: 10, closes: [] });
+    await sync();
+    expect((await card("One")).pulls).toEqual([{ number: 9, title: "Fix one", url: pull.url, state: "open", checks: "running", review: "changes" }]);
+    expect((await card("Two")).pulls).toEqual([]);
+    Object.assign(pull, { state: "MERGED", statusCheckRollup: { state: "SUCCESS" }, reviewDecision: "APPROVED" });
+    await sync();
+    expect((await card("One")).pulls).toMatchObject([{ state: "merged", checks: "passed", review: "approved" }]);
+    hub.repo.noPulls = true; // a token that may not read them
+    await sync();
+    expect((await card("One")).pulls.length).toBe(1);
+  });
+
+  it("keeps who blocks what in step, though GitHub does not call it a change", async () => {
+    issue(1).waits = [2];
+    await sync();
+    const two = await card("Two");
+    expect((await card("One")).blockedBy).toEqual([{ repo: "mona/app", number: 2, title: "Two", url: two.url, open: true, taskId: two.id }]);
+    expect(two.blocks).toMatchObject([{ number: 1, title: "One", open: true }]);
+    const at = `/tasks/${(await card("One")).id}/blockers`;
+    expect((await agent.delete(at).query({ repo: "mona/app", number: 2 }).set(me)).status).toBe(200);
+    expect(issue(1).waits).toEqual([]);
+    expect((await agent.post(at).set(me).send({ taskId: two.id })).status).toBe(200);
+    expect(issue(1).waits).toEqual([2]);
+    await sync();
+    expect((await card("One")).blockedBy.length).toBe(1);
+  });
+
+  it("says which service a list is from", async () => {
+    const { lists } = (await agent.get("/task-lists").set(me)).body;
+    expect(lists.map((l) => [l.name, l.provider])).toContainEqual(["app", "github"]);
+    expect(lists.filter((l) => l.id !== listId).every((l) => l.provider === null)).toBe(true);
   });
 
   it("asks for nothing twice when nothing changed", async () => {

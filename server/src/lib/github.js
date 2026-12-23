@@ -62,6 +62,7 @@ function issueOf(raw, fields) {
 
 function refusal(status, body, headers, path) {
   const said = typeof body?.message === "string" ? body.message : "";
+  if (/create a cycle/i.test(said)) return "Those two issues would block each other.";
   if (status === 401) return "GitHub no longer accepts your token. Connect your account again.";
   if (status === 429 || (status === 403 && (headers.get("retry-after") || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(said)))) {
     return "GitHub asks Notient to slow down. Try again in a few minutes.";
@@ -271,8 +272,60 @@ export function createGithubClient(baseUrl, token) {
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
       addHook: async (url, secret) =>
-        (await request("POST", `${at}/hooks`, { name: "web", active: true, events: ["issues", "issue_comment"], config: { url, secret, content_type: "json", insecure_ssl: "0" } })).id,
+        (await request("POST", `${at}/hooks`, { name: "web", active: true, events: ["issues", "issue_comment", "issue_dependencies", "pull_request", "pull_request_review", "check_suite", "status"], config: { url, secret, content_type: "json", insecure_ssl: "0" } })).id,
       removeHook: (id) => request("DELETE", `${at}/hooks/${id}`),
+
+      /** What every open issue waits for: GitHub does not count a new block as a change to the issue, so all are asked. */
+      async blockers() {
+        const found = new Map();
+        let after = null;
+        for (let page = 0; page < 10; page++) {
+          const d = await graphql(
+            `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { issues(first: 100, after: $after, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) {
+              pageInfo { hasNextPage endCursor }
+              nodes { number blockedBy(first: 20) { nodes { number title url state repository { nameWithOwner } } } } } } }`,
+            { owner, name, after },
+          );
+          const issues = d.repository?.issues;
+          for (const i of issues?.nodes ?? []) {
+            if (i) found.set(i.number, (i.blockedBy?.nodes ?? []).filter(Boolean).map((b) => ({ repo: b.repository.nameWithOwner, number: b.number, title: b.title, url: b.url, open: b.state === "OPEN" })));
+          }
+          if (!issues?.pageInfo.hasNextPage) break;
+          after = issues.pageInfo.endCursor;
+        }
+        return found;
+      },
+      async addBlocker(n, by) {
+        const { id } = await request("GET", `${at}/issues/${by}`);
+        return request("POST", `${at}/issues/${n}/dependencies/blocked_by`, { issue_id: id });
+      },
+      async removeBlocker(n, _repo, by) {
+        const rows = await all(`${at}/issues/${n}/dependencies/blocked_by`);
+        const row = rows.find((i) => i.number === by && String(i.repository_url ?? "").toLowerCase().endsWith(`/${_repo.toLowerCase()}`));
+        if (row) await request("DELETE", `${at}/issues/${n}/dependencies/blocked_by/${row.id}`);
+      },
+
+      /** Pull requests that close issues: all that are open, and the last that were closed. */
+      async pulls() {
+        const fields = `nodes { number title url state isDraft reviewDecision statusCheckRollup { state }
+          closingIssuesReferences(first: 20) { nodes { number repository { nameWithOwner } } } }`;
+        const d = await graphql(
+          `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+            open: pullRequests(first: 100, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { ${fields} }
+            closed: pullRequests(first: 50, states: [MERGED, CLOSED], orderBy: { field: UPDATED_AT, direction: DESC }) { ${fields} } } }`,
+          { owner, name },
+        );
+        const here = `${owner}/${name}`.toLowerCase();
+        return [...(d.repository?.open?.nodes ?? []), ...(d.repository?.closed?.nodes ?? [])].filter(Boolean).map((p) => ({
+          number: p.number,
+          title: p.title,
+          url: p.url,
+          state: p.state === "MERGED" ? "merged" : p.state === "CLOSED" ? "closed" : p.isDraft ? "draft" : "open",
+          checks: { SUCCESS: "passed", FAILURE: "failed", ERROR: "failed", PENDING: "running", EXPECTED: "running" }[p.statusCheckRollup?.state] ?? "",
+          review: { APPROVED: "approved", CHANGES_REQUESTED: "changes" }[p.reviewDecision] ?? "",
+          issues: (p.closingIssuesReferences?.nodes ?? []).filter((i) => i?.repository.nameWithOwner.toLowerCase() === here).map((i) => i.number),
+        }));
+      },
     };
   }
 

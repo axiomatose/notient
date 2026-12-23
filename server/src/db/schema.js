@@ -739,4 +739,30 @@ export const MIGRATIONS = [
       ALTER TABLE forgejo_accounts ADD COLUMN avatar_url TEXT;
     `,
   },
+  {
+    id: 41,
+    name: "add_assignees_pulls_blockers",
+    up: `
+      -- Everyone a task is assigned to; assignee_id stays the first of them.
+      ALTER TABLE tasks ADD COLUMN assignee_ids TEXT NOT NULL DEFAULT '[]';
+      UPDATE tasks SET assignee_ids = json_array(assignee_id) WHERE assignee_id IS NOT NULL;
+      -- The issues it waits for: [{repo, number, title, url, open}].
+      ALTER TABLE forgejo_issues ADD COLUMN blocked_by TEXT NOT NULL DEFAULT '[]';
+      -- Which set of events the webhook in the repo sends (HOOK_EVENTS in forgejoSync.js).
+      ALTER TABLE forgejo_links ADD COLUMN hook_version INTEGER NOT NULL DEFAULT 1;
+      -- Pull requests that say they close issues of the board.
+      CREATE TABLE forgejo_pulls (
+        link_id TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        url TEXT NOT NULL,
+        state TEXT NOT NULL, -- open, draft, merged, closed
+        checks TEXT NOT NULL DEFAULT '', -- passed, failed, running
+        review TEXT NOT NULL DEFAULT '', -- approved, changes
+        issues TEXT NOT NULL, -- [number]
+        PRIMARY KEY (link_id, number),
+        FOREIGN KEY (link_id) REFERENCES forgejo_links(id) ON DELETE CASCADE
+      );
+    `,
+  },
 ];

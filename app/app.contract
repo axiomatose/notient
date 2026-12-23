@@ -271,6 +271,33 @@ type Task = {
   parentId: string,
   assigneeId: string,
   completedAt: number,
+  // Everyone it is assigned to; assigneeId is the first.
+  assigneeIds: string[],
+  // On a board linked to a repo: the issue's number (0: none), the pull requests that close it, what it waits for and holds up.
+  issueNumber: number,
+  pulls: Pull[],
+  blockedBy: Blocker[],
+  blocks: Blocker[],
+}
+
+// `state` open, draft, merged or closed; `checks` passed, failed or running; `review` approved or changes; "" for neither.
+type Pull = {
+  number: number,
+  title: string,
+  url: string,
+  state: string,
+  checks: string,
+  review: string,
+}
+
+// `taskId` is its card here, "" when it has none (another repo).
+type Blocker = {
+  repo: string,
+  number: number,
+  title: string,
+  url: string,
+  open: bool,
+  taskId: string,
 }
 
 type Member = {
@@ -832,6 +859,8 @@ fn bundledNames() -> string[] = bundledIcons().map(b => b.name)
 fn isBundled(name: string) -> bool = bundledNames().includes(name)
 fn iconPaths(name: string) -> string[] = match first(bundledIcons().filter(b => b.name == name)) { case some(b) => b.paths, case none => [] }
 // An icon's paths: the bundle first, else the fetched answer (lucideIcons, for the names in the lists' and sections' icons).
+// A list that is a repo wears its service's mark (`service:github`), in the list's colour; its own icon is kept underneath.
+fn serviceOf(icon: string) -> string = icon.startsWith("service:") ? icon.slice(8) : ""
 fn iconPathsOf(name: string, fetched: IconPaths[]) -> string[] = name == "" ? [] : isBundled(name) ? iconPaths(name) : match first(fetched.filter(f => f.name == name)) { case some(f) => f.paths, case none => [] }
 // The 15 colors a list or section takes, stored as their hex.
 fn colorPalette() -> string[] = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#00C7BE", "#30B0C7", "#32ADE6", "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93", "#3A3A3C", "#7A8F3A"]
@@ -871,18 +900,28 @@ fn change(kind: string, id: string) -> Change = Change(kind=kind, id=id, done=""
 // A row added here that the server has not answered for: it has no id there yet.
 fn isNew(id: string) -> bool = id.startsWith("new:")
 fn goneIn(changes: Change[], id: string) -> bool = changes.filter(c => c.id == id && c.kind == "gone").length > 0
+// Several people travel as one text, "id,id".
+fn idsOf(text: string) -> string[] = text.split(",").filter(x => x != "")
+// The same people with one more, or one less.
+fn withPerson(ids: string[], id: string) -> string = (ids.includes(id) ? ids.filter(x => x != id) : ids.concat([id])).join(",")
+fn isBlocked(t: Task) -> bool = !t.isDone && t.blockedBy.filter(b => b.open).length > 0
+fn pullColor(p: Pull) -> string = p.state == "merged" ? "#AF52DE" : p.state == "closed" || p.checks == "failed" || p.review == "changes" ? "#FF3B30" : p.state == "draft" ? "-exact-secondary-label" : p.checks == "running" ? "#FF9500" : "#34C759"
+fn pullSays(p: Pull) -> string = [p.state == "merged" ? "Merged" : p.state == "closed" ? "Closed" : p.state == "draft" ? "Draft" : "Open"].concat(p.state == "merged" || p.state == "closed" ? [] : [p.checks == "passed" ? "Checks passed" : p.checks == "failed" ? "Checks failed" : p.checks == "running" ? "Checks running" : "", p.review == "approved" ? "Approved" : p.review == "changes" ? "Changes requested" : ""]).filter(x => x != "").join(" · ")
+// Lucide's git-pull-request and ban.
+fn pullPaths() -> string[] = ["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6", "M13 6h3a2 2 0 0 1 2 2v7", "M6 9v12"]
+fn blockedPaths() -> string[] = ["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20", "M4.93 4.93l14.14 14.14"]
 fn taskAfter(was: Task, all: Change[]) -> Task:
   let mine = all.filter(c => c.id == was.id)
   let edited = mine.map((c, i) => c.kind == "edit" ? i : -1).filter(i => i >= 0).at(-1) ?? -1
-  let t = match (mine.at(max(edited, 0))) { case some(c) => edited < 0 ? was : (match c.tasks.at(0) { case some(e) => e with { isDone: was.isDone, assigneeId: was.assigneeId, completedAt: was.completedAt }, case none => was }), case none => was }
+  let t = match (mine.at(max(edited, 0))) { case some(c) => edited < 0 ? was : (match c.tasks.at(0) { case some(e) => e with { isDone: was.isDone, assigneeId: was.assigneeId, assigneeIds: was.assigneeIds, issueNumber: was.issueNumber, pulls: was.pulls, blockedBy: was.blockedBy, blocks: was.blocks, completedAt: was.completedAt }, case none => was }), case none => was }
   let since = mine.slice(edited + 1)
   let done = match mine.filter(c => c.done != "").at(-1) { case some(c) => c.done == "true", case none => t.isDone }
   let section = match since.filter(c => c.to != "=").at(-1) { case some(c) => c.to, case none => t.sectionId }
-  let who = match mine.filter(c => c.who != "=").at(-1) { case some(c) => c.who, case none => t.assigneeId }
+  let who = match mine.filter(c => c.who != "=").at(-1) { case some(c) => idsOf(c.who), case none => t.assigneeIds }
   let flagged = match since.filter(c => c.flag != "").at(-1) { case some(c) => c.flag == "true", case none => t.flagged }
   let priority = match since.filter(c => c.priority >= 0).at(-1) { case some(c) => c.priority, case none => t.priority }
-  mine.length == 0 ? was : t with { isDone: done, sectionId: section, assigneeId: who, flagged: flagged, priority: priority, completedAt: done && !was.isDone ? 9000000000000 : was.completedAt }
-fn newTask(c: Change) -> Task = Task(id=c.id, title=c.title, isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId=c.to, version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0)
+  mine.length == 0 ? was : t with { isDone: done, sectionId: section, assigneeId: who.at(0) ?? "", assigneeIds: who, flagged: flagged, priority: priority, completedAt: done && !was.isDone ? 9000000000000 : was.completedAt }
+fn newTask(c: Change) -> Task = Task(id=c.id, title=c.title, isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId=c.to, version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
 // A moved row goes before `before`, or last. Only the newest move is placed; the rest already sit in their section.
 fn placed(rows: Task[], c: Change) -> Task[]:
   let rest = rows.filter(x => x.id != c.id)
@@ -960,7 +999,7 @@ fn boardTasks(all: Task[], col: string) -> Task[] = all.filter(x => !x.isDone &&
 fn doneTasks(all: Task[], col: string) -> Task[] = all.filter(x => x.isDone && x.sectionId == (col == "none" ? "" : col))
 // List-view rows: 44px for a title alone, +18px per extra line (notes, meta);
 // an empty section keeps a 36px drop zone.
-fn hasMeta(t: Task) -> bool = t.dueAt != 0 || t.recurrence != "none" || t.subtaskCount > 0 || t.tags.length > 0
+fn hasMeta(t: Task) -> bool = t.dueAt != 0 || t.recurrence != "none" || t.subtaskCount > 0 || t.tags.length > 0 || t.pulls.length > 0 || isBlocked(t)
 fn rowHeight(t: Task) -> number = 44 + (t.notes != "" ? 18 : 0) + (hasMeta(t) ? 18 : 0)
 fn rowsHeight(ts: Task[]) -> number = ts.length == 0 ? 36 : sum(ts.map(t => rowHeight(t)))
 fn memberOf(ms: Member[], id: string) -> Member = match first(ms.filter(m => m.id == id)) { case some(m) => m, case none => Member(id="", role="", name="", email="", icon="", color="", photo="") }
@@ -1283,7 +1322,7 @@ component App:
   derive newTaskListName = listOf(lists.lists, newTaskListId).name
   derive newTaskOpen = sheet == "newTask" || stack(nav).filter(e => e.name == "newTask").length > 0
   derive sectionsListId = openList != "" ? openList : newTaskOpen ? newTaskListId : ""
-  derive blankTask = Task(id="", title="", isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId="", version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0)
+  derive blankTask = Task(id="", title="", isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId="", version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
   derive ctxFolderEmpty = ctxFolder != "" && lib.notes.filter(n => underFolder(n, ctxFolder) && n.deletedAt == 0).length == 0
   derive ctxNoteRow = match first(lib.notes.filter(x => x.id == ctxNote)) { case some(n) => n, case none => Note(id="", title="", body="", isPinned=false, tags=[], folder="", updatedAt=0, deletedAt=0, version=0) }
   derive ctxCalRow = calOf(calendars.calendars, ctxCal)
@@ -1295,7 +1334,7 @@ component App:
   derive boardFit = max(1, min(boardIds.length, floor((winW - 368 - 24 + 12 - 52 * boardIds.length) / 128)))
   derive boardAutoShut = boardIds.slice(boardFit)
   // Icon names the views draw that the bundle lacks: fetched once each (the probe is the name being picked).
-  derive iconNames = lists.lists.map(l => l.icon).concat(sections.sections.map(s => s.icon)).concat([iconProbe, avatarIcon]).filter(n => n != "" && !isBundled(n))
+  derive iconNames = lists.lists.map(l => l.icon).concat(sections.sections.map(s => s.icon)).concat([iconProbe, avatarIcon]).filter(n => n != "" && !isBundled(n) && serviceOf(n) == "")
   derive styleSection = sectionOf(sections.sections, styleSectionId)
   derive foldersSame = taskFolders.owner == session.email && session.email != ""
   derive sharedListsSame = sharedLists.owner == session.email && session.email != ""
@@ -1549,6 +1588,7 @@ component App:
   mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then afterNewTaskAdd
   mutation taskReordered as shape ReorderReply refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow
   mutation taskAssigned as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow then saidTaskAssigned
+  mutation taskBlocked as shape Reply queue refreshes tasksNow, sectionsNow then saidTaskBlocked
   mutation notificationsRead as shape Reply refreshes notifications
   mutation taskToggled as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskToggled
   mutation taskPatched as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, viewNow, recentEventsNow then saidTaskPatched
@@ -1617,6 +1657,13 @@ component App:
         newCount = newCount
   action saidTaskMoved:
     match taskMoved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidTaskBlocked:
+    match taskBlocked:
       some(r):
         if !r.ok:
           refused(r.error)
@@ -2436,9 +2483,14 @@ component App:
       send subtaskAdded = createSubtask(listId, parentId, draft.trim())
       changes = changes.concat([change("sub", `new:${newCount}`) with { list: listId, before: parentId, title: draft.trim() }])
       newCount = newCount + 1
-  action assignTaskNow(id: string, assigneeId: string):
-    send taskAssigned = assignTask(id, assigneeId)
-    changes = changes.concat([change("task", id) with { who: assigneeId }])
+  // `who` is everyone the task is assigned to, "id,id".
+  action assignTaskNow(id: string, who: string):
+    send taskAssigned = assignTask(id, who)
+    changes = changes.concat([change("task", id) with { who: who }])
+  action blockTask(id: string, by: string):
+    send taskBlocked = addBlocker(id, by)
+  action unblockTask(id: string, repo: string, number: number):
+    send taskBlocked = removeBlocker(id, repo, number)
   action toggleSubtask(id: string, done: bool):
     if !isNew(id):
       send subtaskDone = setTaskDone(id, done)
@@ -2857,9 +2909,11 @@ component App:
   action ctxMoveList(listId: string):
     send taskMoved = moveTask(ctxTask, listId, "")
     changes = changes.concat([change("gone", ctxTask)])
-  action ctxAssign(assigneeId: string):
-    send taskAssigned = assignTask(ctxTask, assigneeId)
-    changes = changes.concat([change("task", ctxTask) with { who: assigneeId }])
+  // Puts a person on the task or takes them off; "" takes everyone off.
+  action ctxAssign(id: string):
+    let who = id == "" ? "" : withPerson(ctxRow.assigneeIds, id)
+    send taskAssigned = assignTask(ctxTask, who)
+    changes = changes.concat([change("task", ctxTask) with { who: who }])
   action openNoteMenu(id: string):
     ctxNote = id
     openGroups = ""
@@ -4068,11 +4122,7 @@ component App:
                               button press=openSideList(l.id) appearance="none" testId=`pane-list-${l.id}` flex="1 1 17rem" max-width="28rem" box-sizing="border-box" padding=16 border-radius=12 backgroundMaterial=(hasBackdrop ? "thin" : "none") background-color=(hasBackdrop ? "light-dark(rgba(255,255,255,0.62), rgba(80,80,90,0.35))" : "light-dark(#f2f2f7, #2c2c2e)") text-align="start" display="flex" flex-direction="column" gap=6 contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
                                 row gap=8 align-items="center":
                                   if l.icon != "":
-                                    LucideIcon(
-                                      paths=iconPathsOf(l.icon, fetchedIcons),
-                                      color=l.color,
-                                      size=20
-                                    )
+                                    ListIcon(icon=l.icon, color=l.color, size=20, fetched=fetchedIcons)
                                   else:
                                     view width="0.5rem"
                                       height="0.5rem"
@@ -4171,7 +4221,7 @@ component App:
                                 if l.icon == "":
                                   image "symbol:list" alt="" color=colorOr(l.color) object-fit="none" font-size=17 width=22
                                 else:
-                                  LucideIcon(paths=iconPathsOf(l.icon, fetchedIcons), color=l.color, size=22)
+                                  ListIcon(icon=l.icon, color=l.color, size=22, fetched=fetchedIcons)
                                 text l.name flex=1 min-width=0 line-clamp=1
                                 image "symbol:forward-chevron"
                         if sharedListsSame && sharedLists.lists.length > 0:
@@ -4238,11 +4288,7 @@ component App:
                               for l in lists.lists.filter(x => x.folderId == f.id) key=l.id:
                                 link href=path("taskList", l.id) testId=`list-${l.id}` contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
                                   if l.icon != "":
-                                    LucideIcon(
-                                      paths=iconPathsOf(l.icon, fetchedIcons),
-                                      color=l.color,
-                                      size=20
-                                    )
+                                    ListIcon(icon=l.icon, color=l.color, size=20, fetched=fetchedIcons)
                                   text l.name flex=1 min-width=0 color=colorOr(l.color)
                                   image "symbol:forward-chevron"
                         if sharedListsSame && sharedLists.lists.length > 0:
@@ -4427,11 +4473,7 @@ component App:
                       row gap=6 align-items="center" flex="1 1 8rem" min-width=0:
                         if !wide:
                           if listOf(allLists, e.params.id).icon != "":
-                            LucideIcon(
-                              paths=iconPathsOf(listOf(allLists, e.params.id).icon, fetchedIcons),
-                              color=listOf(allLists, e.params.id).color,
-                              size=22
-                            )
+                            ListIcon(icon=listOf(allLists, e.params.id).icon, color=listOf(allLists, e.params.id).color, size=22, fetched=fetchedIcons)
                           text listName(allLists, e.params.id) role="heading"
                             aria-level=2
                             color=colorOr(listOf(allLists, e.params.id).color)
@@ -4522,15 +4564,15 @@ component App:
                           button press=toggleGroup("assign") role="menuitem" aria-expanded=folded(openGroups, "assign") aria-label="Assign to" testId="grp-assign":
                             row gap=8 align-items="center" width="100%":
                               text "Assign to" flex=1 min-width=0 text-align="start"
-                              text (ctxRow.assigneeId == "" ? "Unassigned" : memberList.filter(m => m.id == ctxRow.assigneeId).map(m => m.name).join("")) color="-exact-secondary-label"
+                              text (ctxRow.assigneeIds.length == 0 ? "Unassigned" : memberList.filter(m => ctxRow.assigneeIds.includes(m.id)).map(m => m.name).join(", ")) color="-exact-secondary-label"
                                 font="-exact-footnote"
                                 line-clamp=1
                               image (folded(openGroups, "assign") ? "symbol:minus" : "symbol:add") alt=""
                           if folded(openGroups, "assign"):
-                            button press=ctxAssign("") aria-checked=(ctxRow.assigneeId == "") popovertarget="task-menu" popovertargetaction="hide" testId="ctx-assign-none":
+                            button press=ctxAssign("") aria-checked=(ctxRow.assigneeIds.length == 0) popovertarget="task-menu" popovertargetaction="hide" testId="ctx-assign-none":
                               text "Unassigned"
                             for m in memberList.slice(0, 8) key=m.id:
-                              button press=ctxAssign(m.id) aria-checked=(ctxRow.assigneeId == m.id) popovertarget="task-menu" popovertargetaction="hide" testId=`ctx-assign-${m.id}`:
+                              button press=ctxAssign(m.id) aria-checked=ctxRow.assigneeIds.includes(m.id) popovertarget="task-menu" popovertargetaction="hide" testId=`ctx-assign-${m.id}`:
                                 text (m.role == "bot" ? `Assign to ${m.name} (bot)` : `Assign to ${m.name}`)
                       hr
                       column role="group" aria-label="Move to section":
@@ -4868,6 +4910,9 @@ component App:
                             sections=sections.sections,
                             members=memberList,
                             assign=assignTaskNow,
+                            cards=tasks.tasks,
+                            block=blockTask,
+                            unblock=unblockTask,
                             saveClose=saveTaskClose,
                             wide=wide,
                             drawer=true,
@@ -4985,6 +5030,9 @@ component App:
                         sections=sections.sections,
                         members=memberList,
                         assign=assignTaskNow,
+                        cards=tasks.tasks,
+                        block=blockTask,
+                        unblock=unblockTask,
                         saveClose=saveTaskClose,
                         wide=wide,
                         drawer=false,
@@ -5681,6 +5729,9 @@ component App:
                     sections=sections.sections,
                     members=[],
                     assign=assignTaskNow,
+                    cards=tasks.tasks,
+                    block=blockTask,
+                    unblock=unblockTask,
                     saveClose=createNewTask,
                     wide=wide,
                     drawer=false,
@@ -5936,6 +5987,9 @@ component App:
                 sections=sections.sections,
                 members=[],
                 assign=assignTaskNow,
+                cards=tasks.tasks,
+                block=blockTask,
+                unblock=unblockTask,
                 saveClose=createNewTask,
                 wide=wide,
                 drawer=false,
@@ -6362,17 +6416,26 @@ component EditListSheet:
             testId="edit-list-grocery"
             outline="none"
       section:
-        IconColorPicker(
-          icon=icon,
-          color=color,
-          paths=iconPathsOf(icon, fetched),
-          query=query,
-          hits=hits,
-          queryEdit=queryEdit,
-          onIcon=pickIcon,
-          onColor=pickColor,
-          onNone=clearStyle
-        )
+        if serviceOf(list.icon) != "":
+          column gap=10 padding=8 box-sizing="border-box" testId="service-color":
+            row gap=10 align-items="center":
+              ServiceMark(id=serviceOf(list.icon), size=28, color=color)
+              text "A board linked to a repo uses its service’s icon." color="-exact-secondary-label" font="-exact-footnote" flex=1 min-width=0
+              button press=pickColor("") aria-label="No color" testId="pick-none":
+                text "None"
+            ColorSwatches(color=color, onColor=pickColor, prefix="pick-color-")
+        else:
+          IconColorPicker(
+            icon=icon,
+            color=color,
+            paths=iconPathsOf(icon, fetched),
+            query=query,
+            hits=hits,
+            queryEdit=queryEdit,
+            onIcon=pickIcon,
+            onColor=pickColor,
+            onNone=clearStyle
+          )
       if error != "" && !saving:
         section:
           row:
@@ -6518,7 +6581,8 @@ component ServiceMark:
     color: string
   view:
     column width=size height=size flex-shrink=0:
-      svg viewBox="0 0 24 24" width=size height=size fill=(color == "" ? serviceColor(id) : color):
+      // Through currentColor: iOS takes no computed fill.
+      svg viewBox="0 0 24 24" width=size height=size color=(color == "" ? serviceColor(id) : color) fill="currentColor":
         path d=servicePath(id)
 
 // Notient and the service, joined: apart while nothing is connected, dots running between them while the token is checked,
@@ -6737,6 +6801,7 @@ component ServiceHelpText:
           NeedRow(name=(github ? "Issues" : "issue"), level="Read and write", why="Shows issues as cards, and moves, edits, comments on and closes them.", optional=false)
           if github:
             NeedRow(name="Metadata", level="Read", why="GitHub adds this itself. It lists your repos.", optional=false)
+            NeedRow(name="Pull requests, Commit statuses", level="Read", why="Shows the pull requests that close an issue, and whether their checks pass.", optional=true)
             NeedRow(name="Webhooks", level="Read and write", why="Changes on GitHub show at once instead of within a minute.", optional=true)
           else:
             NeedRow(name="user", level="Read", why="Tells Notient which account is yours.", optional=false)
@@ -7008,6 +7073,18 @@ component Chevron:
       image (open ? "symbol:icon.chevron-down" : "symbol:icon.chevron-right") alt="" object-fit="none" font-size=10 font-weight=600 color="-exact-secondary-label"
 
 // A lucide icon: its paths (24x24, stroke 2, round caps and joins). An empty color draws in the current text color.
+component ListIcon:
+  props:
+    icon: string
+    color: string
+    size: number
+    fetched: IconPaths[]
+  view:
+    if serviceOf(icon) != "":
+      ServiceMark(id=serviceOf(icon), size=size, color=color)
+    else:
+      LucideIcon(paths=iconPathsOf(icon, fetched), color=color, size=size)
+
 component LucideIcon:
   props:
     paths: string[]
@@ -7143,13 +7220,10 @@ component TaskLabel:
   view:
     column gap=2 flex=1 min-width=0:
       row gap=4 align-items="center":
-        if tk.assigneeId != "" && memberOf(members, tk.assigneeId).id != "":
-          Assignee(
-            name=memberOf(members, tk.assigneeId).name,
-            color=memberOf(members, tk.assigneeId).color,
-            photo=memberOf(members, tk.assigneeId).photo,
-            size=18
-          )
+        for m in members.filter(x => tk.assigneeIds.includes(x.id)).slice(0, 3) key=m.id:
+          Assignee(name=m.name, color=m.color, photo=m.photo, size=18)
+        if members.filter(x => tk.assigneeIds.includes(x.id)).length > 3:
+          text `+${members.filter(x => tk.assigneeIds.includes(x.id)).length - 3}` color="-exact-secondary-label" font="-exact-footnote" flex-shrink=0
         text tk.title font-weight=600 flex=1 min-width=0 line-clamp=(onPhone() ? 3 : 1)
         if bangs(tk.priority) != "":
           text bangs(tk.priority) color="-exact-system-orange" font="-exact-headline" flex-shrink=0
@@ -7172,8 +7246,16 @@ component TaskLabel:
             line-clamp=1
             flex=1
             min-width=0
-      if tk.dueAt != 0 || tk.recurrence != "none" || tk.subtaskCount > 0 || tk.tags.length > 0:
+      if tk.dueAt != 0 || tk.recurrence != "none" || tk.subtaskCount > 0 || tk.tags.length > 0 || tk.pulls.length > 0 || isBlocked(tk):
         row gap=6 align-items="center" flex-wrap="wrap":
+          if isBlocked(tk):
+            row gap=3 align-items="center" flex-shrink=0 testId=`task-blocked-${tk.id}`:
+              LucideIcon(paths=blockedPaths(), color="#FF3B30", size=12)
+              text `Blocked by ${tk.blockedBy.filter(b => b.open).map(b => `#${b.number}`).join(", ")}` color="-exact-system-red" font="-exact-footnote"
+          for p in tk.pulls.slice(0, 3) key=p.number:
+            row gap=3 align-items="center" flex-shrink=0 aria-label=`Pull request ${p.number}: ${pullSays(p)}` testId=`task-pull-${tk.id}-${p.number}`:
+              LucideIcon(paths=pullPaths(), color=pullColor(p), size=12)
+              text `#${p.number}` color=pullColor(p) font="-exact-footnote"
           if tk.dueAt != 0:
             text dueText(tk, todayMs, offset)
               color=(isOverdue(tk, today, todayMs) ? "-exact-system-red" : "-exact-secondary-label")
@@ -7197,6 +7279,9 @@ component TaskEditor:
     subs: Task[]
     members: Member[]
     assign: action
+    cards: Task[]
+    block: action
+    unblock: action
     saveClose: action
     wide: bool
     drawer: bool
@@ -7255,6 +7340,17 @@ component TaskEditor:
   state sectionChosen = ""
   derive sectionSel = sectionPicked ? sectionChosen : task.sectionId
   state noteDraft = ""
+  // A choice is taken at once and the menu goes back to its prompt.
+  action addPerson(id: string):
+    if id != "":
+      assign(task.id, withPerson(task.assigneeIds, id))
+  action addBlock(id: string):
+    if id != "":
+      block(task.id, id)
+  derive onIt = members.filter(m => task.assigneeIds.includes(m.id))
+  derive offIt = members.filter(m => !task.assigneeIds.includes(m.id))
+  derive waitsFor = task.blockedBy.map(b => b.taskId)
+  derive canBlock = task.issueNumber == 0 ? [] : cards.filter(c => c.id != task.id && !c.isDone && c.issueNumber > 0 && !waitsFor.includes(c.id))
   action editNoteDraft(v: string):
     noteDraft = v
   // Taps on the row around the field (inside a list a field only takes focus from its own tap): focus it.
@@ -7675,12 +7771,19 @@ component TaskEditor:
           if col != "right":
             section:
               if !creating && members.length > 1:
-                row gap=8 align-items="center":
-                  text "Assigned to" flex=1 min-width=0
-                  select value=task.assigneeId change=assign(task.id) aria-label="Assigned to" testId="task-assignee" flex=1 min-width=0:
-                    option "Nobody" value=""
-                    for m in members key=m.id:
-                      option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
+                for m in onIt key=m.id:
+                  row gap=8 align-items="center" testId=`task-on-${m.id}`:
+                    Assignee(name=m.name, color=m.color, photo=m.photo, size=22)
+                    text (m.role == "bot" ? `${m.name} (bot)` : m.name) flex=1 min-width=0 line-clamp=1
+                    button press=assign(task.id, withPerson(task.assigneeIds, m.id)) appearance="none" aria-label=`Take ${m.name} off` testId=`task-off-${m.id}`:
+                      image "symbol:close"
+                if offIt.length > 0:
+                  row gap=8 align-items="center":
+                    text "Assign to" flex=1 min-width=0
+                    select value="" change=addPerson aria-label="Assign to" testId="task-assignee" flex=1 min-width=0:
+                      option "Choose…" value=""
+                      for m in offIt key=m.id:
+                        option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
               row gap=8 align-items="center":
                 text "List" flex=1 min-width=0
                 select value=listSel change=pickList aria-label="List" testId="task-list" flex=1 min-width=0:
@@ -7693,6 +7796,40 @@ component TaskEditor:
                     option "Uncategorized" value=""
                     for s in sections key=s.id:
                       option s.name value=s.id
+          if col != "left":
+            if task.pulls.length > 0:
+              section:
+                header:
+                  text "Pull Requests" testId="pulls-header"
+                for p in task.pulls key=p.number:
+                  link href=p.url testId=`pull-${p.number}` display="flex" align-items="center" gap=10 padding="8px 16px" min-height=44 box-sizing="border-box":
+                    LucideIcon(paths=pullPaths(), color=pullColor(p), size=18)
+                    column flex=1 min-width=0 gap=0:
+                      text p.title line-clamp=2 color="-exact-label"
+                      text `#${p.number} · ${pullSays(p)}` color="-exact-secondary-label" font="-exact-footnote"
+          if col != "left":
+            if !creating && task.issueNumber > 0 && (canBlock.length > 0 || task.blockedBy.length > 0 || task.blocks.length > 0):
+              section:
+                header:
+                  text "Blocked By" testId="blocked-header"
+                for b in task.blockedBy key=`${b.repo}#${b.number}`:
+                  row gap=10 align-items="center" testId=`blocker-${b.number}`:
+                    LucideIcon(paths=blockedPaths(), color=(b.open ? "#FF3B30" : "#34C759"), size=18)
+                    column flex=1 min-width=0 gap=0:
+                      text b.title line-clamp=2 color=(b.open ? "-exact-label" : "-exact-secondary-label")
+                      text ((b.taskId == "" ? `${b.repo}#${b.number}` : `#${b.number}`) + (b.open ? " · Open" : " · Done")) color="-exact-secondary-label" font="-exact-footnote"
+                    button press=unblock(task.id, b.repo, b.number) appearance="none" aria-label=`Not blocked by ${b.title}` testId=`unblock-${b.number}`:
+                      image "symbol:close"
+                if canBlock.length > 0:
+                  // Alone in its row: iOS makes a menu as wide as its longest choice, and issue titles are long.
+                  row align-items="center":
+                    select value="" change=addBlock aria-label="Blocked by" testId="task-block" flex=1 min-width=0:
+                      option "Choose a card it waits for…" value=""
+                      for c in canBlock key=c.id:
+                        option `#${c.issueNumber} ${c.title}` value=c.id
+                if task.blocks.filter(b => b.open).length > 0:
+                  row:
+                    text `Holds up ${task.blocks.filter(b => b.open).map(b => `#${b.number} ${b.title}`).join(", ")}` color="-exact-secondary-label" font="-exact-footnote" testId="task-blocks"
           if col != "left":
             if !simple:
               if !creating:
@@ -8844,7 +8981,7 @@ component DesktopSidebar:
                             view width=20 flex-shrink=0
                           button press=openList(l.id) testId=`side-list-${l.id}` appearance="none" flex=1 min-width=0 height=28 box-sizing="border-box" padding="0 8px" border-radius=6 display="flex" align-items="center" gap=6 contextPopover="list-ctx-menu" contextmenu=openListMenu(l.id):
                             if l.icon != "":
-                              LucideIcon(paths=iconPathsOf(l.icon, fetched), color=l.color, size=16)
+                              ListIcon(icon=l.icon, color=l.color, size=16, fetched=fetched)
                             else:
                               view width="0.5rem"
                                 height="0.5rem"

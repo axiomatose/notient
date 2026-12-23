@@ -41,6 +41,7 @@ const createSchema = z.object({
   recurrence: recurrenceSchema.nullable().optional(),
   url: urlSchema.nullable().optional(),
   assigneeId: z.string().trim().min(1).nullable().optional(),
+  assigneeIds: z.array(z.string().trim().min(1)).max(20).optional(),
   priority: z.number().finite().nullable().optional(),
   tags: z.array(z.string().trim()).optional(),
   sortOrder: z.number().finite().nullable().optional(),
@@ -61,6 +62,7 @@ const updateSchema = z
     recurrence: recurrenceSchema.nullable().optional(),
     url: urlSchema.nullable().optional(),
     assigneeId: z.string().trim().min(1).nullable().optional(),
+    assigneeIds: z.array(z.string().trim().min(1)).max(20).optional(),
     priority: z.number().finite().nullable().optional(),
     tags: z.array(z.string().trim()).optional(),
     sortOrder: z.number().finite().nullable().optional(),
@@ -80,15 +82,23 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
   const router = Router();
   const access = createListAccess(repos);
 
-  // Tell someone they were given a task: a notification row (the bell lists it) and a live nudge to refresh it.
-  function notifyAssignee(task, actorId) {
-    if (!task?.assigneeId || task.assigneeId === actorId || repos.forgejo.isStandIn(task.assigneeId)) return;
+  const given = (input) => [...(input.assigneeIds ?? []), ...(input.assigneeId ? [input.assigneeId] : [])];
+  function checkAssignees(listId, input) {
+    if (given(input).some((id) => !listId || !access.isMember(listId, id))) throw new HttpError(400, "Assignee is not on this list", "invalid_assignee");
+  }
+
+  // Tell people they were given a task: a notification row (the bell lists it) and a live nudge to refresh it.
+  function notifyAssignees(task, actorId, before = []) {
+    for (const id of task?.assigneeIds ?? []) if (!before.includes(id)) notifyAssignee(task, id, actorId);
+  }
+  function notifyAssignee(task, assigneeId, actorId) {
+    if (assigneeId === actorId || repos.forgejo.isStandIn(assigneeId)) return;
     const actor = repos.users.getProfile(actorId);
     const list = repos.taskLists.findByIdOnly(task.listId);
     const now = Date.now();
     repos.taskNotifications.create({
       taskId: task.id,
-      userId: task.assigneeId,
+      userId: assigneeId,
       type: "assigned",
       scheduledAt: now,
       sentAt: now,
@@ -100,10 +110,10 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         byName: actor?.display_name || actor?.email || "Someone",
       },
     });
-    liveHub?.send([task.assigneeId], { type: "notify", kind: "notifications" });
+    liveHub?.send([assigneeId], { type: "notify", kind: "notifications" });
     // Reaches a closed app too (web push); a failed push never fails the request.
     notificationService
-      ?.sendPushNotification(task.assigneeId, "Task assigned to you", {
+      ?.sendPushNotification(assigneeId, "Task assigned to you", {
         body: `${actor?.display_name || actor?.email || "Someone"} assigned you "${task.title}"`,
         data: { url: `/tasks?list=${task.listId}` },
       })
@@ -139,7 +149,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         parentId: query.parentId ?? null,
         includeDeleted: query.includeDeleted ?? false,
       });
-      res.json({ tasks, count: tasks.length });
+      res.json({ tasks: query.listId && forgejo ? forgejo.decorate(query.listId, tasks) : tasks, count: tasks.length });
     } catch (error) {
       if (error instanceof z.ZodError) {
         next(new HttpError(400, "Invalid query parameters", "invalid_query"));
@@ -166,7 +176,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         .flatMap((task) => repos.tasks.list({ userId, parentId: task.id }));
       res.json({
         sections: repos.taskSections.list({ userId, listId }),
-        tasks,
+        tasks: forgejo ? forgejo.decorate(listId, tasks) : tasks,
         subtasks,
         members: access.members(listId),
       });
@@ -184,9 +194,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       const { deviceId } = req.auth;
       const input = await createSchema.parseAsync(req.body ?? {});
       const userId = access.writeAs(access.forList(input.listId, req.auth.userId), req.auth.userId);
-      if (input.assigneeId && !access.isMember(input.listId, input.assigneeId)) {
-        throw new HttpError(400, "Assignee is not on this list", "invalid_assignee");
-      }
+      checkAssignees(input.listId, input);
 
       const timestamp = Date.now();
       // Notes given with a new task are its first note, by whoever made it.
@@ -202,7 +210,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       // On a board linked to a repo the card is an issue first (forgejoSync), and only then a task here.
       const linked = await forgejo?.create({ listId: input.listId, data, notes: firstNote, userId: req.auth.userId });
       if (linked) {
-        notifyAssignee(linked, req.auth.userId);
+        notifyAssignees(linked, req.auth.userId);
         res.status(201).json({ task: linked });
         return;
       }
@@ -213,7 +221,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         data,
       });
       if (firstNote?.trim()) repos.taskNotes.create({ taskId: task.id, userId: req.auth.userId, body: firstNote.trim() });
-      notifyAssignee(task, req.auth.userId);
+      notifyAssignees(task, req.auth.userId);
 
       res.status(201).json({ task });
     })().catch((error) => {
@@ -279,17 +287,27 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     }
   });
 
+  // "Blocked by" on a board linked to a repo: the issue waits for another card's issue.
+  const blockerRoute = (schema, on) => async (req, res, next) => {
+    try {
+      const blocker = schema.parse(on ? (req.body ?? {}) : (req.query ?? {}));
+      noteAccess(req.params.id, req.auth.userId, true);
+      if (!forgejo) throw new HttpError(404, "Not found", "not_found");
+      await forgejo.setBlocker(req.params.id, blocker, on, req.auth.userId);
+      res.json({ ok: true });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error);
+    }
+  };
+  router.post("/:id/blockers", blockerRoute(z.object({ taskId: z.string().trim().min(1) }), true));
+  router.delete("/:id/blockers", blockerRoute(z.object({ repo: z.string().trim().regex(/^[^/\s]+\/[^/\s]+$/), number: z.coerce.number().int().positive() }), false));
+
   router.patch("/:id", (req, res, next) => {
     (async () => {
       const { deviceId } = req.auth;
       const input = await updateSchema.parseAsync(req.body ?? {});
       const userId = access.writeAs(access.forTask(req.params.id, req.auth.userId), req.auth.userId);
-      if (input.assigneeId) {
-        const listId = input.listId ?? repos.tasks.findAnyById(req.params.id)?.listId;
-        if (!listId || !access.isMember(listId, input.assigneeId)) {
-          throw new HttpError(400, "Assignee is not on this list", "invalid_assignee");
-        }
-      }
+      if (given(input).length > 0) checkAssignees(input.listId ?? repos.tasks.findAnyById(req.params.id)?.listId, input);
 
       // Checking off a repeating task moves it to its next occurrence and
       // keeps it open (Reminders behaviour), so every client sees the advance.
@@ -315,7 +333,6 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       }
 
       const before = repos.tasks.findAnyById(req.params.id);
-      const previousAssignee = before?.assigneeId ?? null;
       // An issue's card changes in its repo first; a refusal there ends the request with nothing changed here.
       const settle = before && before.userId === userId ? await forgejo?.push(before, data, req.auth.userId) : null;
       let task = repos.tasks.update({
@@ -328,7 +345,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         await settle();
         task = repos.tasks.findById({ userId, id: task.id });
       }
-      if (task && task.assigneeId !== previousAssignee) notifyAssignee(task, req.auth.userId);
+      if (task) notifyAssignees(task, req.auth.userId, before?.assigneeIds);
 
       if (!task) {
         throw new HttpError(404, "Task not found", "task_not_found");

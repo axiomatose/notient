@@ -11,7 +11,7 @@ import { normalizeRecurrence } from "../lib/recurrence.js";
 const TASK_COLUMNS = `
   id, user_id, list_id, parent_id, section_id, title, notes, is_done,
   due_at, due_has_time, remind_at, priority, tags, sort_order,
-  flagged, recurrence, url, assignee_id, completed_at,
+  flagged, recurrence, url, assignee_id, assignee_ids, completed_at,
   created_at, updated_at, deleted_at, version, updated_by
 `;
 
@@ -48,6 +48,13 @@ const FIELD_MAP = new Map([
   ["updatedAt", "updated_at"],
 ]);
 
+/** The people a task has once `data` is applied. `assigneeId` alone (older apps) changes the first; the others stay. */
+export function assigneesAfter(current, data) {
+  if (data.assigneeIds !== undefined) return [...new Set((data.assigneeIds ?? []).filter(Boolean))];
+  if (data.assigneeId === undefined) return current;
+  return data.assigneeId ? [...new Set([data.assigneeId, ...current.slice(1)])] : [];
+}
+
 function mapRow(row) {
   if (!row) {
     return null;
@@ -68,6 +75,7 @@ function mapRow(row) {
     recurrence: normalizeRecurrence(row.recurrence) ?? "none",
     url: coerceNullableString(row.url),
     assigneeId: coerceNullableString(row.assignee_id),
+    assigneeIds: parseJsonArray(row.assignee_ids),
     completedAt: coerceNullableNumber(row.completed_at),
     priority: coerceNullableNumber(row.priority),
     tags: parseJsonArray(row.tags),
@@ -91,6 +99,7 @@ function normalizeIncoming(payload, { userId, deviceId }) {
   const updatedAt =
     typeof payload.updatedAt === "number" ? payload.updatedAt : createdAt;
 
+  const people = assigneesAfter([], payload);
   return {
     raw: {
       id: payload.id,
@@ -110,7 +119,8 @@ function normalizeIncoming(payload, { userId, deviceId }) {
       flagged: booleanToInteger(Boolean(payload.flagged)),
       recurrence: normalizeRecurrence(payload.recurrence),
       url: coerceNullableString(payload.url),
-      assignee_id: coerceNullableString(payload.assigneeId),
+      assignee_id: people[0] ?? null,
+      assignee_ids: stringifyJsonArray(people),
       completed_at: payload.isDone ? (typeof payload.completedAt === "number" ? payload.completedAt : updatedAt) : null,
       priority: coerceNullableNumber(payload.priority),
       tags: stringifyJsonArray(payload.tags ?? []),
@@ -214,11 +224,11 @@ export function createTasksRepository(db) {
   const insertStmt = db.prepare(`
     INSERT INTO tasks (
       id, user_id, list_id, parent_id, section_id, title, notes, is_done,
-      due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, completed_at, priority, tags, sort_order,
+      due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, assignee_ids, completed_at, priority, tags, sort_order,
       created_at, updated_at, deleted_at, version, updated_by
     ) VALUES (
       @id, @user_id, @list_id, @parent_id, @section_id, @title, @notes, @is_done,
-      @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @completed_at, @priority, @tags, @sort_order,
+      @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @assignee_ids, @completed_at, @priority, @tags, @sort_order,
       @created_at, @updated_at, @deleted_at, @version, @updated_by
     )
   `);
@@ -239,6 +249,7 @@ export function createTasksRepository(db) {
       recurrence = @recurrence,
       url = @url,
       assignee_id = @assignee_id,
+      assignee_ids = @assignee_ids,
       completed_at = @completed_at,
       priority = @priority,
       tags = @tags,
@@ -317,6 +328,7 @@ export function createTasksRepository(db) {
       }
 
       const updatedAt = data.updatedAt ?? Date.now();
+      const people = assigneesAfter(parseJsonArray(current.assignee_ids), data);
 
       const newRow = {
         ...current,
@@ -360,10 +372,8 @@ export function createTasksRepository(db) {
             : current.recurrence,
         url:
           data.url !== undefined ? coerceNullableString(data.url) : current.url,
-        assignee_id:
-          data.assigneeId !== undefined
-            ? coerceNullableString(data.assigneeId)
-            : current.assignee_id,
+        assignee_id: people[0] ?? null,
+        assignee_ids: stringifyJsonArray(people),
         // When a task was finished: set as it becomes done, cleared as it reopens (the Done column sorts by it).
         completed_at:
           data.isDone === undefined

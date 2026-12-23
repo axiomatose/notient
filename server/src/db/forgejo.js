@@ -24,6 +24,7 @@ export function createForgejoRepository(db) {
       provider: r.provider,
       hookId: r.hook_id,
       hookSeenAt: r.hook_seen_at,
+      hookVersion: r.hook_version,
       baseUrl: r.base_url,
       owner: r.owner,
       repo: r.repo,
@@ -36,7 +37,7 @@ export function createForgejoRepository(db) {
       failedAt: r.failed_at,
     };
   const issueOf = (r) =>
-    r && { linkId: r.link_id, taskId: r.task_id, number: r.number, url: r.html_url, updatedAt: r.remote_updated_at, due: r.due, commentsAt: r.comments_at };
+    r && { linkId: r.link_id, taskId: r.task_id, number: r.number, url: r.html_url, updatedAt: r.remote_updated_at, due: r.due, commentsAt: r.comments_at, blockedBy: json(r.blocked_by, []) };
   const personOf = (r) => r && { userId: r.user_id, baseUrl: r.base_url, remoteId: r.remote_id, login: r.login, isBot: r.is_bot === 1, avatarSource: r.avatar_source };
 
   return {
@@ -92,7 +93,8 @@ export function createForgejoRepository(db) {
         .prepare("UPDATE forgejo_links SET cursor = ?, comments_cursor = ?, synced_at = ?, full_at = CASE WHEN ? THEN ? ELSE full_at END, last_error = NULL, failed_at = NULL WHERE id = ?")
         .run(cursor, commentsCursor, Date.now(), full ? 1 : 0, Date.now(), id),
     failed: (id, message) => db.prepare("UPDATE forgejo_links SET last_error = ?, failed_at = ? WHERE id = ?").run(message, Date.now(), id),
-    setHook: (id, hookId) => db.prepare("UPDATE forgejo_links SET hook_id = ?, hook_seen_at = NULL WHERE id = ?").run(hookId, id),
+    setHook: (id, hookId, version = 1) => db.prepare("UPDATE forgejo_links SET hook_id = ?, hook_seen_at = NULL, hook_version = ? WHERE id = ?").run(hookId, version, id),
+    setHookVersion: (id, version) => db.prepare("UPDATE forgejo_links SET hook_version = ? WHERE id = ?").run(version, id),
     hookSeen: (id) => db.prepare("UPDATE forgejo_links SET hook_seen_at = ? WHERE id = ?").run(Date.now(), id),
     removeLink: (id) => db.prepare("DELETE FROM forgejo_links WHERE id = ?").run(id),
 
@@ -110,7 +112,21 @@ export function createForgejoRepository(db) {
     updateIssue: ({ linkId, number, updatedAt, due }) =>
       db.prepare("UPDATE forgejo_issues SET remote_updated_at = ?, due = ? WHERE link_id = ? AND number = ?").run(updatedAt, due, linkId, number),
     commentsRead: (linkId, number, at) => db.prepare("UPDATE forgejo_issues SET comments_at = ? WHERE link_id = ? AND number = ?").run(at, linkId, number),
+    setBlockedBy: (linkId, number, blockers) =>
+      db.prepare("UPDATE forgejo_issues SET blocked_by = @is WHERE link_id = @linkId AND number = @number AND blocked_by != @is").run({ is: JSON.stringify(blockers), linkId, number }).changes > 0,
     removeIssue: (linkId, number) => db.prepare("DELETE FROM forgejo_issues WHERE link_id = ? AND number = ?").run(linkId, number),
+
+    // --- pull requests that close issues of the board
+    pulls: (linkId) =>
+      db
+        .prepare("SELECT * FROM forgejo_pulls WHERE link_id = ? ORDER BY number DESC")
+        .all(linkId)
+        .map((r) => ({ number: r.number, title: r.title, url: r.url, state: r.state, checks: r.checks, review: r.review, issues: json(r.issues, []) })),
+    savePull: (linkId, p) =>
+      db
+        .prepare("INSERT OR REPLACE INTO forgejo_pulls (link_id, number, title, url, state, checks, review, issues) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(linkId, p.number, p.title, p.url, p.state, p.checks, p.review, JSON.stringify(p.issues)),
+    removePull: (linkId, number) => db.prepare("DELETE FROM forgejo_pulls WHERE link_id = ? AND number = ?").run(linkId, number),
 
     // --- people: every Forgejo user Notient has met is a user row here, their own once they connect, else a stand-in
     person: (baseUrl, remoteId) => personOf(db.prepare("SELECT * FROM forgejo_users WHERE base_url = ? AND remote_id = ?").get(baseUrl, remoteId)),
@@ -147,6 +163,8 @@ export function createForgejoRepository(db) {
         const old = person.userId;
         db.prepare("UPDATE forgejo_users SET user_id = ?, is_bot = 0 WHERE base_url = ? AND remote_id = ?").run(userId, person.baseUrl, person.remoteId);
         db.prepare("UPDATE tasks SET assignee_id = ? WHERE assignee_id = ?").run(userId, old);
+        // Ids are quoted in the list, so one is never a part of another.
+        db.prepare("UPDATE tasks SET assignee_ids = replace(assignee_ids, @old, @now) WHERE instr(assignee_ids, @old) > 0").run({ old: `"${old}"`, now: `"${userId}"` });
         db.prepare("UPDATE task_notes SET user_id = ? WHERE user_id = ?").run(userId, old);
         db.prepare("UPDATE OR IGNORE forgejo_people SET user_id = ? WHERE user_id = ?").run(userId, old);
         db.prepare("DELETE FROM users WHERE id = ? AND kind = 'forgejo'").run(old);

@@ -263,6 +263,11 @@ describe("assigning people to tasks", () => {
     expect(bad.status).toBe(400);
     const cleared = await agent.patch(`/tasks/${task.id}`).set(owner.auth).send({ assigneeId: null });
     expect(cleared.body.task.assigneeId).toBeNull();
+    const both = await agent.patch(`/tasks/${task.id}`).set(owner.auth).send({ assigneeIds: [owner.id, friend.id] });
+    expect(both.body.task).toMatchObject({ assigneeId: owner.id, assigneeIds: [owner.id, friend.id] });
+    expect((await agent.patch(`/tasks/${task.id}`).set(owner.auth).send({ assigneeIds: [owner.id, stranger.id] })).status).toBe(400);
+    // An older app knows one person: it changes the first.
+    expect((await agent.patch(`/tasks/${task.id}`).set(owner.auth).send({ assigneeId: friend.id })).body.task.assigneeIds).toEqual([friend.id]);
   });
 });
 

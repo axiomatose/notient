@@ -4,7 +4,7 @@
  */
 import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, upload } from './platform';
 import type { Store } from './platform';
-import type { Result, Sources } from './types';
+import type { Blocker, Pull, Result, Sources } from './types';
 
 // Servers typed before (the build's own is not listed): kept as a JSON array beside the current one.
 const savedOf = (store: Store): string[] => {
@@ -167,10 +167,14 @@ const isNoteBody = (v: unknown): v is NoteBody =>
 const tagsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []);
 
 type ListBody = { id: string; name: string; icon?: string | null; color?: string | null };
+// A linked list shows its service's mark (serviceOf in app.contract).
+const iconOf = (l: { icon?: unknown; provider?: unknown }): string => (typeof l.provider === 'string' ? `service:${l.provider}` : String(l.icon ?? ''));
 const isListBody = (v: unknown): v is ListBody =>
   typeof v === 'object' && v !== null && typeof (v as ListBody).id === 'string' && typeof (v as ListBody).name === 'string';
 
-type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null };
+type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null; assigneeIds?: string[]; issueNumber?: number; pulls?: Pull[]; blockedBy?: Partial<Blocker>[]; blocks?: Partial<Blocker>[] };
+// A server from before them sends none.
+const blockerOf = (b: Partial<Blocker>): Blocker => ({ repo: b.repo ?? '', number: b.number ?? 0, title: b.title ?? '', url: b.url ?? '', open: b.open === true, taskId: b.taskId ?? '' });
 const isTaskBody = (v: unknown): v is TaskBody =>
   typeof v === 'object' && v !== null && typeof (v as TaskBody).id === 'string'
   && typeof (v as TaskBody).title === 'string' && typeof (v as TaskBody).isDone === 'boolean';
@@ -180,7 +184,7 @@ const clockOf = (ms: number): string => labelClock(new Date(ms));
 const taskRecord = (t: TaskBody) => {
   const due = typeof t.dueAt === 'number' ? t.dueAt : 0;
   const timed = t.dueHasTime !== false;
-  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: t.latestNote?.body ?? '', latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0 };
+  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: t.latestNote?.body ?? '', latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
 };
 
 // A task's due date, time, reminder and repeat as the API takes them (create and update share it).
@@ -689,7 +693,7 @@ export const loadListsSource: Sources['loadLists'] = async (_args, store): Promi
   if (!r.ok) throw new Error(r.error);
   const body = r.body as { lists?: unknown };
   if (!Array.isArray(body.lists) || !body.lists.every(isListBody)) throw new Error('The server returned an invalid list.');
-  return { owner, lists: body.lists.map((l) => ({ id: l.id, name: l.name, folderId: (l as { folderId?: string | null }).folderId ?? '', icon: l.icon ?? '', color: l.color ?? '', uncategorizedName: (l as { uncategorizedName?: string | null }).uncategorizedName ?? '', grocery: (l as { groceryMode?: boolean }).groceryMode === true, viewMode: (l as { viewMode?: string | null }).viewMode ?? '' })) };
+  return { owner, lists: body.lists.map((l) => ({ id: l.id, name: l.name, folderId: (l as { folderId?: string | null }).folderId ?? '', icon: iconOf(l), color: l.color ?? '', uncategorizedName: (l as { uncategorizedName?: string | null }).uncategorizedName ?? '', grocery: (l as { groceryMode?: boolean }).groceryMode === true, viewMode: (l as { viewMode?: string | null }).viewMode ?? '' })) };
 };
 // New list: the name, its folder ("" or "-" for none), icon and color.
 export const highlightCodeSource: Sources['highlightCode'] = async ([body]): Promise<Result<'highlightCode'>> => ({ blocks: highlightBlocks(body) });
@@ -894,8 +898,15 @@ export const loadMembersSource: Sources['loadMembers'] = async ([listId], store)
   const rows = (r.body as { members?: Record<string, unknown>[] }).members ?? [];
   return { owner, listId, members: rows.map((m) => ({ id: String(m.id ?? ''), role: String(m.role ?? ''), name: String(m.displayName || m.email || ''), email: String(m.email ?? ''), icon: String(m.avatarIcon ?? ''), color: String(m.avatarColor ?? ''), photo: m.avatarUrl ? `${m.avatarUrl}?v=${m.avatarUpdatedAt ?? 0}` : '' })) };
 };
-export const assignTaskSource: Sources['assignTask'] = async ([id, assigneeId], store) =>
-  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ assigneeId: assigneeId === '' ? null : assigneeId }) }));
+export const assignTaskSource: Sources['assignTask'] = async ([id, people], store) => {
+  const assigneeIds = people.split(',').filter((x) => x !== '');
+  // Both: a server from before several people reads the first.
+  return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ assigneeId: assigneeIds[0] ?? null, assigneeIds }) }));
+};
+export const addBlockerSource: Sources['addBlocker'] = async ([id, taskId], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}/blockers`, { method: 'POST', body: JSON.stringify({ taskId }) }));
+export const removeBlockerSource: Sources['removeBlocker'] = async ([id, repo, number], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}/blockers?repo=${encodeURIComponent(repo)}&number=${number}`, { method: 'DELETE' }));
 export const loadNotificationsSource: Sources['loadNotifications'] = async (_args, store): Promise<Result<'loadNotifications'>> => {
   const owner = who(store);
   if (owner === '') return { owner, items: [] };
@@ -997,7 +1008,8 @@ export const loadTaskFoldersSource: Sources['loadTaskFolders'] = async (_args, s
 export const createFolderSource: Sources['createFolder'] = async ([name], store) =>
   reply(await callWith(store, '/tasklist-folders', { method: 'POST', body: JSON.stringify({ name }) }));
 export const updateListSource: Sources['updateList'] = async ([id, name, folderId, icon, color, grocery], store) => {
-  const body: Record<string, unknown> = { name, icon, color, groceryMode: String(grocery) === 'true' };
+  const body: Record<string, unknown> = { name, color, groceryMode: String(grocery) === 'true' };
+  if (!icon.startsWith('service:')) body.icon = icon;
   if (folderId === '-') body.folderId = null;
   else if (folderId !== '') body.folderId = folderId;
   return reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
@@ -1022,7 +1034,7 @@ export const loadSharedListsSource: Sources['loadSharedLists'] = async (_args, s
   const r = await callWith(store, '/task-list-shares/shared-with-me');
   if (!r.ok) throw new Error(r.error);
   const lists = (r.body as { lists?: Record<string, unknown>[] }).lists ?? [];
-  return { owner, lists: lists.map((l) => ({ id: String(l.id ?? ''), name: String(l.name ?? ''), sharedBy: String(l.sharedByDisplayName || l.sharedByEmail || ''), permission: String(l.permission ?? 'view'), icon: String(l.icon ?? ''), color: String(l.color ?? ''), uncategorizedName: String(l.uncategorized_name ?? ''), grocery: l.grocery_mode === 1, viewMode: String(l.view_mode ?? '') })) };
+  return { owner, lists: lists.map((l) => ({ id: String(l.id ?? ''), name: String(l.name ?? ''), sharedBy: String(l.sharedByDisplayName || l.sharedByEmail || ''), permission: String(l.permission ?? 'view'), icon: iconOf(l), color: String(l.color ?? ''), uncategorizedName: String(l.uncategorized_name ?? ''), grocery: l.grocery_mode === 1, viewMode: String(l.view_mode ?? '') })) };
 };
 // The list a task is in ("" when it is not found), for a task opened by its address with no list open.
 export const loadTaskHomeSource: Sources['loadTaskHome'] = async ([taskId], store): Promise<string> => {

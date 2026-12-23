@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
+import { assigneesAfter } from "../db/tasks.js";
 import { ForgejoError, fetchAvatar } from "./forgejo.js";
 import { providerOf } from "./integrations.js";
 
@@ -15,6 +16,7 @@ const DAY = 86_400_000;
 const CLOSED_DAYS = 30; // how far back finished issues are brought in when a board is linked
 const FULL_EVERY = DAY; // a full pass finds issues that were deleted or moved to another repo
 const RETRY_AFTER = 2 * 60_000;
+const HOOK_EVENTS = 2; // raise it when a client's addHook asks for more events: older webhooks are then replaced
 const BOT_NAME = /(^|[-_.])bot$|\[bot\]$|^(renovate|dependabot)/i;
 
 export const guessBot = (login) => BOT_NAME.test(login);
@@ -127,14 +129,16 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return own && !(board.doneIsFree && task.sectionId === board.done.id) ? task.sectionId : null;
   }
 
-  async function assigneeFor(link, issue, task) {
-    const all = issue.assignees ?? [];
-    if (all.length === 0) return null;
-    const people = [];
-    for (const a of all) people.push(await personFor(link.baseUrl, a));
-    const person = people.find((p) => p.userId === task?.assigneeId) ?? people[0];
-    store.addToBoard(link.id, person.userId);
-    return person.userId;
+  /** Everyone on the issue; those the card has already keep their order. */
+  async function assigneesFor(link, issue, task) {
+    const ids = [];
+    for (const a of issue.assignees ?? []) {
+      const person = await personFor(link.baseUrl, a);
+      store.addToBoard(link.id, person.userId);
+      ids.push(person.userId);
+    }
+    const kept = (task?.assigneeIds ?? []).filter((id) => ids.includes(id));
+    return [...kept, ...ids.filter((id) => !kept.includes(id))];
   }
 
   /** Makes the task what the issue says. True when that changed anything. */
@@ -143,7 +147,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const known = store.issue(link.id, issue.number);
     const updatedAt = time(issue.updated_at);
     if (known && !force && updatedAt < known.updatedAt) return false; // read before a change that is already here
-    const assigneeId = await assigneeFor(link, issue, known ? repos.tasks.findAnyById(known.taskId) : null);
+    const assigneeIds = await assigneesFor(link, issue, known ? repos.tasks.findAnyById(known.taskId) : null);
     const author = await personFor(link.baseUrl, issue.user);
 
     const changed = store.transaction(() => {
@@ -167,7 +171,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
         title: issue.title,
         isDone: issue.state === "closed",
         sectionId: sectionFor(board, issue, task),
-        assigneeId,
+        assigneeIds,
         tags: labels.filter((l) => !l.status && !columnIds.has(l.id) && priorityOf(l.name) === null).map((l) => l.name),
         priority: priorities.length > 0 ? Math.max(...priorities) : null,
       };
@@ -271,6 +275,70 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return changed;
   }
 
+  /** What the cards wait for. `rows` is Map(issue number → blockers); an issue that is not in it is left alone. */
+  function applyBlockers(link, rows) {
+    return store.transaction(() => [...rows].reduce((changed, [n, blockers]) => store.setBlockedBy(link.id, n, blockers) || changed, false));
+  }
+
+  function applyPulls(link, pulls) {
+    return store.transaction(() => {
+      let changed = false;
+      const old = new Map(store.pulls(link.id).map((p) => [p.number, p]));
+      const seen = new Set();
+      for (const p of pulls.filter((x) => x.issues.length > 0)) {
+        seen.add(p.number);
+        if (same(old.get(p.number), p)) continue;
+        store.savePull(link.id, p);
+        changed = true;
+      }
+      // One that was open is always in the answer; a long finished one may have dropped out of it.
+      const asked = new Set(pulls.map((p) => p.number));
+      for (const p of old.values()) {
+        if (seen.has(p.number) || (!asked.has(p.number) && ["merged", "closed"].includes(p.state))) continue;
+        store.removePull(link.id, p.number);
+        changed = true;
+      }
+      return changed;
+    });
+  }
+
+  /** Pull requests and blocks are extras: a token that may not read them, or an older server, still gets its board. */
+  async function applyExtras(link, repo, numbers) {
+    let changed = false;
+    for (const read of [async () => applyBlockers(link, await repo.blockers(numbers)), async () => applyPulls(link, await repo.pulls())]) {
+      try {
+        changed = (await read()) || changed;
+      } catch (error) {
+        if (!(error instanceof ForgejoError) || error.remoteStatus === 0) throw error;
+        logger?.warn?.({ err: error }, "Pull requests or blocks not read");
+      }
+    }
+    return changed;
+  }
+
+  /** Puts each card's issue, pull requests and blocks on it, for the app. */
+  function decorate(listId, tasks) {
+    const link = store.linkFor(listId);
+    if (!link) return tasks;
+    const here = `${link.owner}/${link.repo}`.toLowerCase();
+    const rows = new Map(store.issues(link.id).map((r) => [r.taskId, r]));
+    const cards = new Map(tasks.filter((t) => rows.has(t.id)).map((t) => [rows.get(t.id).number, t]));
+    const pulls = store.pulls(link.id);
+    const shown = tasks.map((t) => {
+      const row = rows.get(t.id);
+      if (!row) return t;
+      // A blocker on this board is as its card is now.
+      const blockedBy = row.blockedBy.map((b) => {
+        const card = b.repo.toLowerCase() === here ? cards.get(b.number) : null;
+        return card ? { ...b, title: card.title, open: !card.isDone, taskId: card.id } : { ...b, taskId: null };
+      });
+      return { ...t, issueNumber: row.number, blockedBy, blocks: [], pulls: pulls.filter((p) => p.issues.includes(row.number)).map(({ issues: _, ...p }) => p) };
+    });
+    const byId = new Map(shown.map((t) => [t.id, t]));
+    for (const t of shown) for (const b of t.blockedBy ?? []) if (b.taskId) byId.get(b.taskId)?.blocks.push({ taskId: t.id, number: t.issueNumber, title: t.title, open: !t.isDone });
+    return shown;
+  }
+
   async function run(linkId, { full, numbers }) {
     let link = store.link(linkId);
     if (!link) return;
@@ -279,6 +347,11 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     if (!account) throw new HttpError(409, `The board’s owner has no ${nameOf(link)} account connected.`, "forgejo_account_needed");
     const repo = (await clientFor(account)).repo(link.owner, link.repo);
     const whole = full || !link.cursor || Date.now() - (link.fullAt ?? 0) > FULL_EVERY;
+
+    if (link.hookId && link.hookVersion < HOOK_EVENTS) {
+      store.setHookVersion(link.id, HOOK_EVENTS); // tried once: a token may not be allowed to
+      await watch(link, account).catch((error) => logger?.warn?.({ err: error }, "Webhook not renewed"));
+    }
 
     link = { ...link, hasPriorities: (await repo.labels()).some((l) => priorityOf(l.name) !== null) };
     // Asked for by number (a webhook): first, and told at once. A list can be a few seconds behind the webhook, too.
@@ -321,6 +394,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
         }
       }
     }
+    changed = (await applyExtras(link, repo, [...new Set([...numbers, ...issues.filter((i) => !i.pull_request && i.state === "open").map((i) => i.number)])])) || changed;
     // Forgejo's own clock, and what is of that very second again next time.
     const newest = (rows, last) => rows.reduce((at, x) => (time(x.updated_at) > time(at) ? x.updated_at : at), last ?? new Date(Date.now() - DAY).toISOString());
     const edits = link.commentsCursor ? await repo.commentsSince(link.commentsCursor) : [];
@@ -445,16 +519,17 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     }
     const moved = {};
     for (const key of ["sectionId", "priority", "tags"]) if (!gone && data[key] !== undefined && !same(data[key], task[key])) moved[key] = data[key];
-    const assigned = data.assigneeId !== undefined && !same(data.assigneeId, task.assigneeId);
+    const people = assigneesAfter(task.assigneeIds, data);
+    const assigned = !gone && !same([...people].sort(), [...task.assigneeIds].sort());
     if (Object.keys(edit).length === 0 && Object.keys(moved).length === 0 && !assigned) return null;
 
     const repo = await repoAs(link, userId);
-    const login = assigned && data.assigneeId ? loginOf(link, data.assigneeId) : null;
+    const joining = assigned ? people.filter((id) => !task.assigneeIds.includes(id)).map((id) => loginOf(link, id)) : [];
     const now = Object.keys(moved).length > 0 || assigned ? await repo.issue(row.number) : null;
     if (assigned) {
-      // Notient shows one person; the others on the issue stay.
-      const was = task.assigneeId ? store.personOfUser(link.baseUrl, task.assigneeId)?.login : null;
-      edit.assignees = [...new Set([...(login ? [login] : []), ...(now.assignees ?? []).map((a) => a.login).filter((l) => l !== was)])];
+      // Only what changed here: someone added there a moment ago stays.
+      const leaving = task.assigneeIds.filter((id) => !people.includes(id)).map((id) => store.personOfUser(link.baseUrl, id)?.login);
+      edit.assignees = [...new Set([...(now.assignees ?? []).map((a) => a.login).filter((l) => !leaving.includes(l)), ...joining])];
     }
     const labels = now && Object.keys(moved).length > 0 ? await labelsAfter(link, repo, board, now.labels ?? [], moved, task.tags) : null;
     try {
@@ -483,11 +558,12 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const repo = await repoAs(link, userId);
     const labels = await labelsAfter(link, repo, board, [], { sectionId: data.sectionId ?? null, priority: data.priority ?? null, tags: data.tags ?? [] }, []);
     const due = data.dueAt ? dayOfDue(data.dueAt, data.dueHasTime !== false) : null;
+    const people = assigneesAfter([], data);
     let issue = await repo.createIssue({
       title: data.title,
       body: notes?.trim() ?? "",
       labels,
-      ...(data.assigneeId ? { assignees: [loginOf(link, data.assigneeId)] } : {}),
+      ...(people.length > 0 ? { assignees: people.map((id) => loginOf(link, id)) } : {}),
       ...(due ? { due_date: `${due}T12:00:00Z` } : {}),
     });
     if (data.isDone) issue = await repo.editIssue(issue.number, { state: "closed" });
@@ -517,6 +593,31 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     } catch (error) {
       if (error.remoteStatus !== 404) throw error; // gone there already
     }
+  }
+
+  /** `blocker` ({ taskId } to add, { repo, number } to remove) holds the card `taskId` up, or no longer does. */
+  async function setBlocker(taskId, blocker, on, userId) {
+    const found = linkOfTask(taskId);
+    if (!found) throw new HttpError(409, "Only cards of a board linked to a repo can block each other.", "forgejo_not_linked");
+    const { row, link } = found;
+    const repo = await repoAs(link, userId);
+    const here = `${link.owner}/${link.repo}`;
+    let left = row.blockedBy;
+    if (on) {
+      const other = store.issueOfTask(blocker.taskId);
+      if (!other || other.linkId !== link.id || other.number === row.number) throw new HttpError(400, "Choose another card of this board.", "invalid_blocker");
+      const card = repos.tasks.findAnyById(other.taskId);
+      if (left.some((b) => b.number === other.number && b.repo.toLowerCase() === here.toLowerCase())) return;
+      await repo.addBlocker(row.number, other.number);
+      left = [...left, { repo: here, number: other.number, title: card.title, url: other.url, open: !card.isDone }];
+    } else {
+      const is = (b) => b.number === blocker.number && b.repo.toLowerCase() === blocker.repo.toLowerCase();
+      if (!left.some(is)) return;
+      await repo.removeBlocker(row.number, blocker.repo, blocker.number);
+      left = left.filter((b) => !is(b));
+    }
+    store.setBlockedBy(link.id, row.number, left);
+    liveHub?.listChanged(link.listId, null);
   }
 
   // --- setup
@@ -582,7 +683,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
       const id = await repo.addHook(url, await store.secret(link, account.userId));
       // Not over one that has arrived meanwhile: the service's greeting can be here before this answer.
       const seen = store.link(link.id)?.hookSeenAt;
-      store.setHook(link.id, id);
+      store.setHook(link.id, id, HOOK_EVENTS);
       if (seen) store.hookSeen(link.id);
     } catch (error) {
       if (error.remoteStatus === 422) throw new HttpError(409, `${nameOf(link)} won’t send to this server’s address (${new URL(url).host}). It has to be a public one.`, "forgejo_hook_refused");
@@ -612,5 +713,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

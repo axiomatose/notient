@@ -1,6 +1,6 @@
 /**
  * Boards linked to a Forgejo repo. Runs against a stand-in for its API, or a real server:
- * FORGEJO_TEST_URL, with tokens FORGEJO_TEST_MIKE, FORGEJO_TEST_DANA and FORGEJO_TEST_ADMIN (mike's, all scopes),
+ * FORGEJO_TEST_URL, with tokens FORGEJO_TEST_MIKE, FORGEJO_TEST_DANA (all scopes) and FORGEJO_TEST_ADMIN (mike's, all scopes),
  * and users mike, dana and helper-bot.
  */
 import { createHmac } from "node:crypto";
@@ -301,4 +301,64 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect(sections).toHaveLength(3);
     expect((await agent.get(`/tasks/${(await card("One")).id}/notes`).set(me.auth)).body.notes).toHaveLength(2);
   });
+
+  it("keeps everyone an issue is assigned to", async () => {
+    const one = await card("One");
+    const { members } = await board();
+    const [dana, bot] = ["dana", "helper-bot"].map((l) => members.find((m) => m.login === l).id);
+    const people = async (n) => ((await issue(n)).assignees ?? []).map((a) => a.login).sort();
+    expect((await patch(one.id, { assigneeIds: [dana, bot] })).body.task).toMatchObject({ assigneeId: dana, assigneeIds: [dana, bot] });
+    expect(await people(1)).toEqual(["dana", "helper-bot"]);
+    // Someone added there meanwhile stays when another is taken off here.
+    await api("PATCH", `${repo}/issues/1`, { assignees: ["dana", "helper-bot", "mike"] });
+    expect((await patch(one.id, { assigneeIds: [bot] })).status).toBe(200);
+    expect(await people(1)).toEqual(["helper-bot", "mike"]);
+    expect((await card("One")).assigneeIds).toEqual([bot, me.id]);
+    await api("PATCH", `${repo}/issues/1`, { assignees: [] });
+    await sync();
+    expect(await card("One")).toMatchObject({ assigneeId: null, assigneeIds: [] });
+    const made = (await agent.post("/tasks").set(me.auth).send({ listId, title: "Both", assigneeIds: [dana, bot] })).body.task;
+    expect(made.assigneeIds).toEqual([dana, bot]);
+    expect(await people((await card("Both")).issueNumber)).toEqual(["dana", "helper-bot"]);
+  });
+
+  it("carries what blocks an issue both ways", async () => {
+    const [one, two] = [await card("One"), await card("Two")];
+    const add = (id, taskId) => agent.post(`/tasks/${id}/blockers`).set(me.auth).send({ taskId });
+    expect((await add(one.id, two.id)).status).toBe(200);
+    expect((await api("GET", `${repo}/issues/1/dependencies`)).map((i) => i.number)).toEqual([2]);
+    expect((await card("One")).blockedBy).toMatchObject([{ number: 2, title: "Two", open: true, taskId: two.id }]);
+    expect((await card("Two")).blocks).toMatchObject([{ number: 1, title: "One" }]);
+    const back = await add(two.id, one.id);
+    expect([back.status, back.body.message]).toEqual([409, "Those two issues would block each other."]);
+    const early = await patch(one.id, { isDone: true });
+    expect(early.status).toBe(409);
+    expect(early.body.message).toContain("blocked by another one");
+    expect((await card("One")).isDone).toBe(false);
+    expect((await patch(two.id, { isDone: true })).status).toBe(200);
+    expect((await card("One")).blockedBy[0].open).toBe(false);
+    expect((await patch(one.id, { isDone: true })).status).toBe(200);
+    await patch(one.id, { isDone: false });
+    const name = repo.slice("/repos/".length);
+    await api("DELETE", `${repo}/issues/1/dependencies`, { owner: "mike", repo: name.split("/")[1], index: 2 });
+    await sync();
+    expect((await card("One")).blockedBy).toEqual([]);
+  });
+
+  it("shows the pull requests that close an issue", async () => {
+    await api("POST", `${repo}/contents/a.txt`, { message: "a", content: "YQ==", branch: "main" });
+    await api("POST", `${repo}/contents/b.txt`, { message: "b", content: "YQ==", branch: "main", new_branch: "fix" });
+    const pull = await api("POST", `${repo}/pulls`, { title: "Fix them", head: "fix", base: "main", body: "Closes #1, #2. See #3" });
+    await sync();
+    expect((await card("One")).pulls).toEqual([{ number: pull.number, title: "Fix them", url: pull.html_url, state: "open", checks: "", review: "" }]);
+    expect((await card("Two")).pulls.length).toBe(1);
+    expect((await card("Three")).pulls).toEqual([]);
+    await api("POST", `${repo}/statuses/${pull.head.sha}`, { state: "failure", context: "ci" });
+    await api("POST", `${repo}/pulls/${pull.number}/reviews`, { event: "APPROVED", body: "ok" }, forge.token("dana"));
+    await sync();
+    expect((await card("One")).pulls).toMatchObject([{ checks: "failed", review: "approved" }]);
+    await api("POST", `${repo}/pulls/${pull.number}/merge`, { Do: "merge" });
+    await sync();
+    expect((await card("Two")).pulls).toMatchObject([{ state: "merged" }]);
+  }, 20_000);
 });

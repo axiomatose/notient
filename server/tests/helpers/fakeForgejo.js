@@ -37,7 +37,7 @@ export async function startFakeForgejo() {
     if (path === "/user/repos" && req.method === "GET") return page([...repos.values()].map((r) => ({ ...r.info, open_issues_count: r.issues.filter((i) => i.state === "open").length })));
     if (path === "/user/repos") {
       const info = { name: body.name, full_name: `${me.login}/${body.name}`, owner: shownUser(me), has_issues: true, archived: false, permissions: { push: true } };
-      repos.set(info.full_name, { info, labels: [], people: [me], issues: [], comments: [] });
+      repos.set(info.full_name, { info, labels: [], people: [me], issues: [], comments: [], pulls: [] });
       return answer(201, info);
     }
     const m = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(path);
@@ -95,6 +95,34 @@ export async function startFakeForgejo() {
       else Object.assign(c, { body: body.body, updated_at: now() });
       return answer(req.method === "DELETE" ? 204 : 200, req.method === "DELETE" ? undefined : c);
     }
+    // Enough of pull requests to read: what they close, their checks and reviews.
+    if (rest.startsWith("/contents/")) return answer(201, {});
+    if (rest === "/pulls" && req.method === "GET") return page(repo.pulls.filter((p) => p.state === url.searchParams.get("state")));
+    if (rest === "/pulls") {
+      const number = 50 + repo.pulls.length;
+      const pull = { number, title: body.title, body: body.body, state: "open", draft: /^WIP:/.test(body.title), merged: false, html_url: `${base}/${m[1]}/pulls/${number}`, head: { sha: `sha${number}` }, checks: "", reviews: [] };
+      repo.pulls.push(pull);
+      return answer(201, pull);
+    }
+    const pm = /^\/(?:pulls\/(\d+)|commits\/sha(\d+)|statuses\/sha(\d+))(\/reviews|\/status|\/merge)?$/.exec(rest);
+    if (pm) {
+      const pull = repo.pulls.find((p) => p.number === Number(pm[1] ?? pm[2] ?? pm[3]));
+      if (pm[3]) return (pull.checks = body.state), answer(201, {});
+      if (pm[4] === "/status") return answer(200, { state: pull.checks });
+      if (pm[4] === "/merge") return Object.assign(pull, { state: "closed", merged: true }), answer(200);
+      if (pm[4] === "/reviews" && req.method === "GET") return answer(200, pull.reviews);
+      if (pm[4] === "/reviews") return pull.reviews.push({ user: me, state: body.event === "APPROVED" ? "APPROVED" : "REQUEST_CHANGES" }), answer(200, {});
+    }
+    const dm = /^\/issues\/(\d+)\/dependencies$/.exec(rest);
+    if (dm) {
+      const of = repo.issues.find((i) => i.number === Number(dm[1]));
+      of.waits ??= [];
+      if (req.method === "GET") return answer(200, of.waits.map((n) => ({ ...shown(repo.issues.find((i) => i.number === n)), repository: { full_name: m[1] } })));
+      if (repo.issues.find((i) => i.number === body.index).waits?.includes(of.number)) return answer(500, { message: "circular dependencies exist" });
+      of.waits = req.method === "POST" ? [...of.waits, body.index] : of.waits.filter((n) => n !== body.index);
+      of.updated_at = now();
+      return answer(201, shown(of));
+    }
     const im = /^\/issues\/(\d+)(\/labels|\/comments)?$/.exec(rest);
     const issue = im && repo.issues.find((i) => i.number === Number(im[1]));
     if (!issue) return answer(404, { message: "not found" });
@@ -115,6 +143,9 @@ export async function startFakeForgejo() {
     }
     if (req.method === "PATCH") {
       for (const key of ["title", "body", "assignees"]) if (body[key] !== undefined) issue[key] = body[key];
+      if (body.state === "closed" && issue.waits?.some((n) => repo.issues.find((i) => i.number === n).state === "open")) {
+        return answer(412, { message: "cannot close this issue because it still has open dependencies" });
+      }
       if (body.state) Object.assign(issue, { state: body.state, closed_at: body.state === "closed" ? now() : null });
       if (body.due_date) issue.due_date = due(body);
       if (body.unset_due_date) issue.due_date = null;

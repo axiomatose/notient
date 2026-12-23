@@ -6,15 +6,16 @@ const CLOSING = ["Done", "Not planned", "Duplicate"];
 export async function startFakeGithub() {
   const users = [{ id: 1, login: "mona", type: "User" }, { id: 2, login: "robo", type: "Bot" }, { id: 3, login: "guest", type: "User" }];
   const priority = { fullDatabaseId: "501", name: "Priority", options: ["Urgent", "High", "Medium", "Low"].map((name) => ({ name })) };
-  const repo = { labels: [{ id: 11, name: "bug", color: "d73a4a" }, { id: 12, name: "later", color: "cccccc" }], issues: [], comments: [], hooks: [], fields: [priority, { fullDatabaseId: "502", name: "Target date" }] };
+  const repo = { labels: [{ id: 11, name: "bug", color: "d73a4a" }, { id: 12, name: "later", color: "cccccc" }], issues: [], comments: [], hooks: [], pulls: [], fields: [priority, { fullDatabaseId: "502", name: "Target date" }] };
   let ids = 1000;
   let clock = Date.now() - 3_600_000;
   const now = () => new Date((clock += 1000)).toISOString().replace(/\.\d+Z/, "Z");
   const calls = [];
   const label = (name) => repo.labels.find((l) => l.name === name) ?? (repo.labels.push({ id: ++ids, name, color: "ededed" }), repo.labels.at(-1));
   const user = (login) => ({ ...users.find((u) => u.login === login), avatar_url: "https://example.invalid/a.png" });
-  const shown = (i) => ({
+  const shown = ({ waits: _, ...i }) => ({
     ...i,
+    id: i.number * 10,
     labels: i.labels.map(label),
     status: { name: i.status },
     user: user(i.user),
@@ -44,6 +45,20 @@ export async function startFakeGithub() {
       if (body.query.includes("viewer")) {
         const node = { name: "app", nameWithOwner: "mona/app", isArchived: false, hasIssuesEnabled: true, viewerPermission: push ? "ADMIN" : "READ", owner: { login: "mona" }, issues: { totalCount: repo.issues.filter((i) => i.state === "open" && !i.pull_request).length } };
         return answer(200, { data: { viewer: { repositories: { pageInfo: { hasNextPage: false }, nodes: [node] } } } });
+      }
+      const node = (n) => repo.issues.find((i) => i.number === n);
+      const inRepo = { nameWithOwner: "mona/app" };
+      if (body.query.includes("blockedBy")) {
+        const nodes = repo.issues.filter((i) => i.state === "open" && !i.pull_request).map((i) => ({
+          number: i.number,
+          blockedBy: { nodes: (i.waits ?? []).map((n) => ({ number: n, title: node(n).title, url: shown(node(n)).html_url, state: node(n).state.toUpperCase(), repository: inRepo })) },
+        }));
+        return answer(200, { data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes } } } });
+      }
+      if (body.query.includes("pullRequests")) {
+        if (repo.noPulls) return answer(200, { data: { repository: null }, errors: [{ message: "Resource not accessible by personal access token" }] });
+        const of = (open) => ({ nodes: repo.pulls.filter((p) => (p.state === "OPEN") === open).map((p) => ({ ...p, closingIssuesReferences: { nodes: p.closes.map((number) => ({ number, repository: inRepo })) } })) });
+        return answer(200, { data: { repository: { open: of(true), closed: of(false) } } });
       }
       return answer(200, { data: { repository: { issueFields: { nodes: repo.fields } } } });
     }
@@ -85,8 +100,16 @@ export async function startFakeGithub() {
       return answer(201, shown(i));
     }
     const comment = (c) => ({ ...c, user: user(c.user), issue_url: `http://x/repos/mona/app/issues/${c.issue}` });
+    let m = /^\/issues\/(\d+)\/dependencies\/blocked_by(?:\/(\d+))?$/.exec(rest);
+    if (m) {
+      const of = repo.issues.find((i) => i.number === Number(m[1])); // its updated_at stays: GitHub does the same
+      if (req.method === "GET") return page((of.waits ?? []).map((n) => ({ id: n * 10, number: n, repository_url: "http://x/repos/mona/app" })));
+      if (!push) return answer(403, { message: "Must have push access" });
+      of.waits = req.method === "POST" ? [...(of.waits ?? []), body.issue_id / 10] : of.waits.filter((n) => n !== Number(m[2]) / 10);
+      return answer(201, shown(of));
+    }
     if (rest === "/issues/comments") return page(repo.comments.filter((c) => Date.parse(c.updated_at) >= since).map(comment));
-    let m = /^\/issues\/comments\/(\d+)$/.exec(rest);
+    m = /^\/issues\/comments\/(\d+)$/.exec(rest);
     if (m) return (repo.comments = repo.comments.filter((c) => c.id !== Number(m[1]))), answer(204);
     m = /^\/issues\/(\d+)(\/comments|\/issue-field-values\/(\d+))?$/.exec(rest);
     const i = m && repo.issues.find((x) => x.number === Number(m[1]));

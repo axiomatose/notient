@@ -53,6 +53,9 @@ export function createTaskListsRouter({ repos, requireAuth }) {
 
   router.use(requireAuth);
 
+  // `provider`: the service whose repo the list is, for its mark.
+  const withProvider = (list) => ({ ...list, provider: repos.forgejo.linkFor(list.id)?.provider ?? null });
+
   router.get("/", (req, res, next) => {
     try {
       const query = querySchema.parse(req.query ?? {});
@@ -63,7 +66,7 @@ export function createTaskListsRouter({ repos, requireAuth }) {
           userId,
           since: query.since,
         });
-        res.json({ lists, since: query.since, count: lists.length });
+        res.json({ lists: lists.map(withProvider), since: query.since, count: lists.length });
         return;
       }
 
@@ -71,7 +74,7 @@ export function createTaskListsRouter({ repos, requireAuth }) {
         userId,
         includeDeleted: query.includeDeleted ?? false,
       });
-      res.json({ lists, count: lists.length });
+      res.json({ lists: lists.map(withProvider), count: lists.length });
     } catch (error) {
       if (error instanceof z.ZodError) {
         next(new HttpError(400, "Invalid query parameters", "invalid_query"));
@@ -127,7 +130,7 @@ export function createTaskListsRouter({ repos, requireAuth }) {
         throw new HttpError(404, "Task list not found", "task_list_not_found");
       }
 
-      res.json({ list });
+      res.json({ list: withProvider(list) });
     })().catch((error) => {
       if (error instanceof HttpError) {
         next(error);

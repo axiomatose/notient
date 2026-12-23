@@ -58,6 +58,8 @@ import {
   loadSubtasksSource,
   loadMembersSource,
   assignTaskSource,
+  addBlockerSource,
+  removeBlockerSource,
   loadNotificationsSource,
   markNotificationsReadSource,
   loadBoardSubtasksSource,
@@ -287,8 +289,14 @@ export function loadSubtasks(parentId: string): Promise<Result<'loadSubtasks'>> 
 export function loadMembers(listId: string): Promise<Result<'loadMembers'>> {
   return run(loadMembersSource, [listId]);
 }
-export function assignTask(id: string, assigneeId: string): Promise<Result<'assignTask'>> {
-  return run(assignTaskSource, [id, assigneeId]);
+export function assignTask(id: string, people: string): Promise<Result<'assignTask'>> {
+  return run(assignTaskSource, [id, people]);
+}
+export function addBlocker(id: string, taskId: string): Promise<Result<'addBlocker'>> {
+  return run(addBlockerSource, [id, taskId]);
+}
+export function removeBlocker(id: string, repo: string, number: number): Promise<Result<'removeBlocker'>> {
+  return run(removeBlockerSource, [id, repo, number]);
 }
 export function loadNotifications(): Promise<Result<'loadNotifications'>> {
   return run(loadNotificationsSource, []);
