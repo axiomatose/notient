@@ -9,7 +9,8 @@ MCP server over the REST API. Acts as the Claude account (`NOTIENT_URL`, `NOTIEN
 - **Run:** `node mcp/index.js` (stdio). Client config: `{"command":"node","args":["/abs/path/mcp/index.js"]}`
 - **Login:** `POST /auth/login` with device `Claude MCP`; re-login on 401
 - **Notes tools:** list_notes, get_note, create_note, update_note, append_to_note, trash_note, restore_note, search
-- **Task tools:** list_task_lists, get_board, list_tasks, create_task, update_task, get_task_comments, add_task_comment
+- **Task tools:** my_work (`GET /tasks/mine`: open tasks assigned to the account, any visible board), get_task (task, comments, columns, people, issue history), move_task (column by name; Done also finishes), due_tasks, archive_task, list_task_lists (own and shared), get_board, list_tasks (`listId`), create_task, update_task, get_task_comments, add_task_comment
+- **Use it:** share a board with the account (edit), assign it a task, then ask it to do its Notient tasks
 - **api:** raw REST for `/task-lists /task-sections /tasks /task-notifications /task-shares /task-list-shares /task-attachments /tasklist-folders /calendars /notifications /note-folders /profile`. Notes, sync, export, shares and links are blocked (vault text would bypass the gate)
 - **Vault gate:** note tagged `vault`. Body hidden (`bodyHidden`) until the person approves via MCP elicitation: `this note` / `all vault notes this session` / `deny`. Read and edit are asked separately (edit includes read). Removing the tag or trashing counts as edit. Grants live in memory for the session. A client without elicitation support gets a refusal.
 - **HTTP (`mcp/http.js`, Docker: `mcp/Dockerfile`):** Streamable HTTP at `POST /mcp`, stateless, port 8799. OAuth 2.1 (authorization code + PKCE, dynamic client registration, refresh rotation) via the SDK router; metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.

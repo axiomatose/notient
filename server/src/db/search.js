@@ -2,7 +2,7 @@
  * Component: Search repository
  * Documentation: documentation/backend/database.md
  *
- * One query over a person's own notes, tasks and events. Notes come from the notes repository (their text is in
+ * One query over a person's own notes and events, and the tasks and lists they can see. Notes come from the notes repository (their text is in
  * files); tasks and events are matched in SQL. A vault note matches on its title and tags only, never its body.
  */
 const escapeLike = (q) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -12,7 +12,8 @@ export function createSearchRepository(db, { notes }) {
     SELECT t.id, t.title, t.list_id AS listId, t.parent_id AS parentId, t.is_done AS isDone, l.name AS listName
     FROM tasks t
     JOIN task_lists l ON l.id = t.list_id
-    WHERE t.user_id = @userId AND (t.deleted_at IS NULL OR t.deleted_at = 0)
+    WHERE (l.user_id = @userId OR EXISTS (SELECT 1 FROM task_list_shares s WHERE s.list_id = l.id AND s.shared_with_user_id = @userId))
+      AND (t.deleted_at IS NULL OR t.deleted_at = 0)
       AND (l.deleted_at IS NULL OR l.deleted_at = 0)
       AND t.archived_at IS NULL AND l.archived_at IS NULL
       AND (t.title LIKE @like ESCAPE '\\' OR t.tags LIKE @like ESCAPE '\\'
@@ -33,7 +34,8 @@ export function createSearchRepository(db, { notes }) {
   const folderStmt = db.prepare("SELECT path FROM note_folders WHERE user_id = ?");
   const listStmt = db.prepare(`
     SELECT id, name FROM task_lists
-    WHERE user_id = @userId AND (deleted_at IS NULL OR deleted_at = 0) AND archived_at IS NULL AND name LIKE @like ESCAPE '\\'
+    WHERE (user_id = @userId OR EXISTS (SELECT 1 FROM task_list_shares s WHERE s.list_id = task_lists.id AND s.shared_with_user_id = @userId))
+      AND (deleted_at IS NULL OR deleted_at = 0) AND archived_at IS NULL AND name LIKE @like ESCAPE '\\'
     ORDER BY name COLLATE NOCASE LIMIT @limit
   `);
 

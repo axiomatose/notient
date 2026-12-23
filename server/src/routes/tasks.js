@@ -171,6 +171,19 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     }
   });
 
+  // What is assigned to the person, in any list: an agent's "what should I do".
+  router.get("/mine", (req, res, next) => {
+    try {
+      const { userId } = req.auth;
+      const tasks = repos.tasks.mine(userId);
+      const shown = forgejo ? [...new Set(tasks.map((t) => t.listId))].flatMap((id) => forgejo.decorate(id, tasks.filter((t) => t.listId === id), userId)) : tasks;
+      const byId = new Map(shown.map((t) => [t.id, t]));
+      res.json({ tasks: tasks.map((t) => byId.get(t.id)) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // What was put away: the person's lists, and single tasks of the lists they can still see.
   router.get("/archived", (req, res, next) => {
     try {
