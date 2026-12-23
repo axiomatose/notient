@@ -20,11 +20,21 @@ const LINK = /(\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(
 const unEntity = (t: string): string =>
   t.replace(/&nbsp;|&#160;/g, ' ').replace(/&#8203;|\u200b/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
 
-/** An address in the text, whole: "pulls/12" and "../pull/12" are the repo's. */
+/**
+ * An address in the text, whole: "pulls/12" and "../pull/12" are the repo's. Anyone may have written it, so only web and
+ * mail addresses come through; anything else ("javascript:…") is "" and its words stay plain text.
+ */
 const whole = (url: string, repoUrl: string): string => {
-  if (repoUrl === '' || /^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('#')) return url;
-  if (url.startsWith('/')) return `${/^https?:\/\/[^/]+/.exec(repoUrl)?.at(0) ?? ''}${url}`;
+  if (/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(url)) return url;
+  if (repoUrl === '' || url === '' || !/^[\w./#?~%-]/.test(url) || /^[^/?#]*:/.test(url)) return '';
+  if (url.startsWith('#')) return '';
+  if (url.startsWith('/')) return `${/^https?:\/\/[^/]+/.exec(repoUrl)?.at(0) ?? ''}/${url.replace(/^\/+/, '')}`;
   return `${repoUrl}/${url.replace(/^(?:\.{1,2}\/)+/, '')}`;
+};
+const linked = (name: string, url: string, repoUrl: string): string => {
+  const to = whole(url, repoUrl);
+  const words = name.replace(/\]\([^)]*\)/g, ']'); // no link inside a link's words
+  return to === '' ? words : `[${words}](${to})`;
 };
 const attr = (tag: string, name: string): string => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find((x) => x !== undefined) ?? '';
 
@@ -42,6 +52,9 @@ const unHtml = (t: string): string =>
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<\/?(?:p|div|span|sub|sup|blockquote|h[1-6]|ul|ol|li|center|picture|source|details|summary|u|ins|small|font|hr|table|thead|tbody|tr|td|th)\b[^>]*>/gi, ''));
 
+// Markdown's other ways to write a link, <scheme:…> and "[name]: address", would go around `whole`.
+const unReference = (t: string): string => t.replace(/<([a-z][a-z0-9+.-]*:[^>]*)>/gi, '$1').replace(/^(\s*)\[([^\]]+)\]:/, '$1$2:');
+
 /** One piece of text with its HTML turned into Markdown and its links made whole; code in it is left alone. */
 const inline = (t: string, repoUrl: string): string =>
   t
@@ -52,12 +65,13 @@ const inline = (t: string, repoUrl: string): string =>
         : unHtml(part)
             .split(LINK)
             .map((p, j) => {
-              if (j % 2 === 0) return repoUrl === '' ? p : p.replace(/(^|[\s(,:])#(\d+)\b/g, (_, before: string, n: string) => `${before}[#${n}](${repoUrl}/issues/${n})`);
+              if (j % 2 === 0) return repoUrl === '' ? unReference(p) : unReference(p).replace(/(^|[\s(,:])#(\d+)\b/g, (_, before: string, n: string) => `${before}[#${n}](${repoUrl}/issues/${n})`);
               if (p.startsWith('http')) return p;
               // A picture among words is its name, linked: Exact draws none there.
               const badge = /^\[!\[([^\]]*)\]\([^)]*\)\]\(([^)\s]*)[^)]*\)$/.exec(p) ?? /^!\[([^\]]*)\]\(([^)\s]*)[^)]*\)$/.exec(p);
-              if (badge) return `[${badge.at(1) || 'image'}](${whole(badge.at(2) ?? '', repoUrl)})`;
-              return p.replace(/\]\(\s*([^)\s]*)[^)]*\)$/, (_, u: string) => `](${whole(u, repoUrl)})`);
+              if (badge) return linked(badge.at(1) || 'image', badge.at(2) ?? '', repoUrl);
+              const link = /^\[([\s\S]*)\]\(\s*([^)\s]*)[^)]*\)$/.exec(p);
+              return link ? linked(link.at(1) ?? '', link.at(2) ?? '', repoUrl) : p;
             })
             .join(''),
     )
@@ -186,9 +200,11 @@ export const textBlocks = (body: string, repoUrl: string): TextBlock[] => {
       return add('head', head.at(2) ?? '', i, { depth: (head.at(1) ?? '').length });
     }
     const image = IMAGE.exec(unHtml(l));
-    if (image) {
+    const picture = image ? whole(image.at(2) ?? image.at(4) ?? '', repoUrl) : '';
+    if (image && picture.startsWith('http')) {
       flush();
-      return add('image', image.at(1) ?? image.at(3) ?? '', i, { url: whole(image.at(2) ?? image.at(4) ?? '', repoUrl), links: image.at(5) ? [{ name: image.at(3) ?? '', url: whole(image.at(5) ?? '', repoUrl) }] : [] });
+      const to = whole(image.at(5) ?? '', repoUrl);
+      return add('image', image.at(1) ?? image.at(3) ?? '', i, { url: picture, links: to === '' ? [] : [{ name: image.at(3) || to, url: to }] });
     }
     // A table: a line of cells with a line of dashes under it, and every line of cells after.
     if (/\|/.test(l) && ((run !== null && run.kind === 'table') || /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(shown.at(i + 1) ?? '') && (shown.at(i + 1) ?? '').includes('|'))) return more('table', text, i);
