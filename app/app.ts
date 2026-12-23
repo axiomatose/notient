@@ -100,6 +100,11 @@ import {
   loadCalendarViewSource,
   liveTicketSource,
   loadRecentTasksSource,
+  loadDueSource,
+  loadArchivedSource,
+  archiveTaskSource,
+  archiveListSource,
+  archiveDoneSource,
   loadRecentEventsSource,
   loadCalendarsSource,
   subscribeCalendarSource,
@@ -417,6 +422,21 @@ export function loadCalendarView(today: string, anchor: string, mode: string, of
 }
 export function liveTicket(attempt: number): Promise<Result<'liveTicket'>> {
   return run(liveTicketSource, [attempt]);
+}
+export function loadDue(today: string): Promise<Result<'loadDue'>> {
+  return run(loadDueSource, [today]);
+}
+export function loadArchived(open: boolean): Promise<Result<'loadArchived'>> {
+  return run(loadArchivedSource, [open]);
+}
+export function archiveTask(id: string, archived: boolean): Promise<Result<'archiveTask'>> {
+  return run(archiveTaskSource, [id, archived]);
+}
+export function archiveList(id: string, archived: boolean): Promise<Result<'archiveList'>> {
+  return run(archiveListSource, [id, archived]);
+}
+export function archiveDone(id: string): Promise<Result<'archiveDone'>> {
+  return run(archiveDoneSource, [id]);
 }
 export function loadRecentTasks(): Promise<Result<'loadRecentTasks'>> {
   return run(loadRecentTasksSource, []);

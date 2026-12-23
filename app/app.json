@@ -6,6 +6,7 @@
   "packages": ["local/notient"],
   "grants": ["clipboard.write"],
   "web_live_markdown": true,
+  "web_shortcuts": { "in_editors": ["Meta+K", "Control+K"] },
   "web_styled_markdown": true,
   "web_mounted_references": true,
   "name": "Notient",

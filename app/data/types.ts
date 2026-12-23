@@ -117,6 +117,11 @@ export type SourceMap = {
   setListView: { args: [string, string]; result: { ok: boolean; error: string } };
   loadCalendarView: { args: [string, string, string, number]; result: { owner: string; periodLabel: string; cells: { day: string; label: string; heading: string; inPeriod: boolean; isToday: boolean; events: { id: string; title: string; time: string; location: string; description: string; calendarId: string; allDay: boolean; startTime: number; endTime: number; recurrence: string; attendees: string[]; startMin: number; endMin: number; lane: number; lanes: number; startDay: string; startClock: string; endDay: string; endClock: string; url: string; alertMinutes: number; dayShort: string }[] }[] } };
   liveTicket: { args: [number]; result: number };
+  loadDue: { args: [string]; result: { owner: string; days: { key: string; label: string; tasks: { id: string; title: string; listId: string; listName: string; listColor: string; day: string; time: string; priority: number; flagged: boolean; parentId: string; parentTitle: string; repeats: boolean; doneSection: string }[] }[] } };
+  loadArchived: { args: [boolean]; result: { owner: string; lists: { id: string; title: string; sub: string }[]; tasks: { id: string; title: string; sub: string }[] } };
+  archiveTask: { args: [string, boolean]; result: { ok: boolean; error: string } };
+  archiveList: { args: [string, boolean]; result: { ok: boolean; error: string } };
+  archiveDone: { args: [string]; result: { ok: boolean; error: string } };
   loadRecentTasks: { args: []; result: { owner: string; tasks: { id: string; title: string; listId: string }[] } };
   loadRecentEvents: { args: [string, string[]]; result: { owner: string; events: { id: string; title: string; time: string; location: string; description: string; calendarId: string; allDay: boolean; startTime: number; endTime: number; recurrence: string; attendees: string[]; startMin: number; endMin: number; lane: number; lanes: number; startDay: string; startClock: string; endDay: string; endClock: string; url: string; alertMinutes: number; dayShort: string }[] } };
   loadCalendars: { args: []; result: { owner: string; calendars: { id: string; name: string; color: string; isActive: boolean; type: string; syncKind: string; syncError: string }[] } };

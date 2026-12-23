@@ -18,7 +18,7 @@ const savedOf = (store: Store): string[] => {
 };
 
 const OFFLINE = 'Can’t reach the server. Check your connection and try again.';
-type Answered = { ok: true; body: unknown } | { ok: false; error: string };
+type Answered = { ok: true; body: unknown } | { ok: false; error: string; status?: number };
 
 // One request, as the person's login. Reads for one address at the same moment share it (Notient.swift).
 async function call(store: Store, path: string, init: { method?: string; body?: string } = {}): Promise<Answered> {
@@ -44,8 +44,8 @@ async function call(store: Store, path: string, init: { method?: string; body?: 
     }
     return { ok: false, error: 'Sign in again.' };
   }
-  if (typeof said.message === 'string' && said.message !== '') return { ok: false, error: said.message };
-  return { ok: false, error: friendly(code) };
+  if (typeof said.message === 'string' && said.message !== '') return { ok: false, error: said.message, status: got.status };
+  return { ok: false, error: friendly(code), status: got.status };
 }
 
 // One request answers a board: its sections, tasks, every task's subtasks and the people on the list.
@@ -1246,6 +1246,55 @@ export const loadRecentTasksSource: Sources['loadRecentTasks'] = async (_args, s
   });
   return { owner, tasks: recent.map((t) => ({ id: t.id, title: t.title, listId: t.listId })) };
 };
+type DueBody = TaskBody & { listId: string; listName?: string | null; listColor?: string | null; parentId?: string | null; parentTitle?: string | null; doneSectionId?: string | null };
+// Today and Upcoming: open tasks of every list, overdue ones first, then a group for each day of the next 30.
+export const loadDueSource: Sources['loadDue'] = async ([today], store): Promise<Result<'loadDue'>> => {
+  const owner = who(store);
+  if (owner === '' || today === '') return { owner, days: [] };
+  const end = new Date(`${today}T00:00:00`);
+  end.setDate(end.getDate() + 31);
+  const r = await callWith(store, `/tasks/due?before=${end.getTime()}`);
+  if (!r.ok && r.status === 404) return { owner, days: [] }; // a server from before this
+  if (!r.ok) throw new Error(r.error);
+  const rows = (r.body as { tasks?: unknown }).tasks;
+  if (!Array.isArray(rows) || !rows.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  const next = new Date(`${today}T00:00:00`);
+  next.setDate(next.getDate() + 1);
+  const tomorrow = labelDay(next);
+  const days: Result<'loadDue'>['days'] = [];
+  for (const t of rows as DueBody[]) {
+    const task = taskRecord(t);
+    const key = task.dueDay < today ? 'overdue' : task.dueDay;
+    const label = key === 'overdue' ? 'Overdue' : key === today ? 'Today' : key === tomorrow ? 'Tomorrow' : labelLong(new Date(`${key}T00:00:00`));
+    if (days.at(-1)?.key !== key) days.push({ key, label, tasks: [] });
+    days.at(-1)?.tasks.push({
+      id: t.id, title: t.title, listId: t.listId, listName: t.listName ?? '', listColor: t.listColor ?? '', day: labelLong(new Date(task.dueAt)).split(', ').at(-1) ?? '', time: task.dueTime, priority: task.priority, flagged: task.flagged,
+      parentId: t.parentId ?? '', parentTitle: t.parentTitle ?? '', repeats: task.recurrence !== 'none', doneSection: t.parentId ? '' : (t.doneSectionId ?? ''),
+    });
+  }
+  return { owner, days };
+};
+// What was put away, while its page is open.
+export const loadArchivedSource: Sources['loadArchived'] = async ([open], store): Promise<Result<'loadArchived'>> => {
+  const owner = who(store);
+  if (owner === '' || !open) return { owner, lists: [], tasks: [] };
+  const r = await callWith(store, '/tasks/archived');
+  if (!r.ok && r.status === 404) return { owner, lists: [], tasks: [] };
+  if (!r.ok) throw new Error(r.error);
+  const body = r.body as { lists?: { id: string; name: string; archivedAt?: number }[]; tasks?: { id: string; title: string; listName?: string; archivedAt?: number }[] };
+  const when = (ms?: number) => (ms ? `Archived ${labelLong(new Date(ms))}` : 'Archived');
+  return {
+    owner,
+    lists: (body.lists ?? []).map((l) => ({ id: l.id, title: l.name, sub: when(l.archivedAt) })),
+    tasks: (body.tasks ?? []).map((t) => ({ id: t.id, title: t.title, sub: `${t.listName ?? ''} · ${when(t.archivedAt)}` })),
+  };
+};
+export const archiveTaskSource: Sources['archiveTask'] = async ([id, archived], store) =>
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ archived }) }));
+export const archiveListSource: Sources['archiveList'] = async ([id, archived], store) =>
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ archived }) }));
+export const archiveDoneSource: Sources['archiveDone'] = async ([id], store) =>
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}/archive-done`, { method: 'POST' }));
 // The sidebar's ten events: upcoming from the start of today (soonest first), then the latest past ones from the last 90 days. Hidden calendars are left out.
 export const loadRecentEventsSource: Sources['loadRecentEvents'] = async ([today, hidden], store): Promise<Result<'loadRecentEvents'>> => {
   const owner = who(store);

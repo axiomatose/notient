@@ -35,6 +35,11 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - The task and event forms close as they send. `sent` (oldest first) matches answers to forms; a refused one moves to `again`, which refills the form when it is next opened (`taskAgain`, `eventAgain`, `detailShown`, `unsaved`).
 - A new write: `queue`, add its mutation to `writing`, `refreshes` the `…Now` resources, and end in a `then` that calls `refused`.
 
+## Search box and commands (`app.contract`, App)
+- One box: `hits` = `commands()` that `answers()` what is typed, list and folder names (both matched in the app), then the server's notes, tasks and events once `found.q` is what is typed. Empty and focused: every command.
+- `hitAt` is the marked line: `keydown` (arrows, Escape), `submit` (Return) → `openHit` → `runCommand(id)`. Nothing that deletes is a command.
+- Shortcut: button `search-shortcut` with `aria-keyshortcuts="Meta+K Control+K"`; the web also needs `web_shortcuts.in_editors` in `app.json`. New command: a line in `commands()` and an arm in `runCommand`.
+
 ## Settings ▸ Integrations (`ServiceCard`, `LinkStage`, `ServiceHelp`)
 - Services come from `GET /forgejo/integrations`; marks are `servicePath` (simple-icons, CC0; Forgejo's logo is CC BY-SA 4.0, by the Forgejo contributors)
 - `tokenPage(id, address)` opens the service's token form filled in: GitHub `issues=write&repository_hooks=write`, Forgejo 17+ `scope=write:issue&scope=write:repository&scope=read:user&resource=all` ("Specific repositories" there blocks `read:user`)

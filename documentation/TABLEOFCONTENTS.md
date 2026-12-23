@@ -41,6 +41,8 @@
 - **Tasks UX: header actions, quick add FAB, kanban board, drag & drop** → [frontend/pages/tasks/tasks-board.md](frontend/pages/tasks/tasks-board.md)
 - **Task CRUD, priorities, due dates** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Repeating tasks, recurrence advance on check-off, task detail fields** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
+- **Today and Upcoming, archive (tasks and lists)** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
+- **Command palette in the search box** → [frontend/exact3-data.md](frontend/exact3-data.md)
 - **Task attachments (images, files, locations)** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Task folders** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Task sharing** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)

@@ -138,6 +138,16 @@ Response: { success }
 - `GET /api/lucide-search?q=` (auth) → `{ names: string[] }`, up to 24 icon names (prefix matches first, then substring; cached dir listing from `lucide-static`).
 - Code: `server/src/lib/lucide.js`, `server/src/routes/lucide.js`.
 
+### Today and Upcoming (`/due`)
+- `GET /api/tasks/due?before=<ms>` → `{ tasks }`: open tasks and subtasks due before then, from own and shared lists, soonest first, with `listName`, `listColor`, `parentTitle`, `doneSectionId`. Left out: done, deleted, archived, and what is assigned to somebody else only. The app sends local midnight 31 days ahead.
+- App: `loadDue(today)` → groups `overdue`, then one per day; `dueDays`, `dueCount` (overdue + today: sidebar "Today", list overview). A check-off sends `setTaskDoneIn` with the list's Done section; a repeating task moves on.
+
+### Archive (`/archive`)
+- `tasks.archived_at`, `task_lists.archived_at` (migration 43). Written only by the calls below: older apps' saves and syncs leave it alone.
+- `POST /api/tasks/:id/archive {archived}` (writers of the list) · `POST /api/task-lists/:id/archive {archived}` (owner) · `POST /api/task-lists/:id/archive-done` → `{archived: n}` · `GET /api/tasks/archived` → `{lists, tasks}`.
+- Archived tasks and lists are hidden from lists, boards, shared lists, search, due, calendar, reminders. `repos.tasks.list` returns them unless `hideArchived`: a repo's sync has to find its cards.
+- Linked boards: archiving a card leaves its issue alone; the board keeps syncing without notices; a finished card whose issue is opened again comes back.
+
 ### Task Features
 
 - Subtasks (parent-child relationships)
