@@ -41,7 +41,7 @@ export function createListAccess(repos) {
         : null;
     };
     const shares = repos.taskListShares.findByListId(listId) ?? [];
-    const people = [person(list.userId, "owner"), ...shares.map((s) => person(s.sharedWithUserId, s.permission))].filter(Boolean);
+    const people = [person(list.userId, "owner"), ...shares.map((s) => person(s.sharedWithUserId, repos.agents.isAgent(s.sharedWithUserId) ? "bot" : s.permission))].filter(Boolean);
     // A board linked to a repo also has its collaborators, for assigning: most are stand-ins who never sign in here.
     const link = repos.forgejo.linkFor(listId);
     for (const p of link ? repos.forgejo.people(link.id) : []) {

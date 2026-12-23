@@ -40,9 +40,8 @@ test("lists shared with the account are listed too", async () => {
   const { call } = await connect({
     "GET /task-lists": { lists: [{ id: "a", name: "Mine" }] },
     "GET /task-list-shares/shared-with-me": { lists: [{ id: "b", name: "Shared", view_mode: "board", permission: "edit", sharedByEmail: "x@example.com" }] },
-    "GET /tasklist-folders": { folders: [] },
   });
-  const { lists } = JSON.parse((await call("list_task_lists")).text);
+  const lists = JSON.parse((await call("list_task_lists")).text);
   assert.deepEqual(lists.map((l) => [l.name, l.access, l.view]), [["Mine", "owner", undefined], ["Shared", "edit", "board"]]);
 });
 
