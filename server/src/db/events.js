@@ -173,7 +173,7 @@ export function createEventRepository(db) {
               OR tl.user_id = ? 
               OR tls.shared_with_user_id = ?
             )
-            AND t.deleted_at IS NULL
+            AND t.deleted_at IS NULL AND t.archived_at IS NULL AND tl.archived_at IS NULL
           `;
           const taskParams = [userId, userId, userId];
         

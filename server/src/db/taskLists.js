@@ -4,7 +4,7 @@ import {
 } from "./utils.js";
 
 const LIST_COLUMNS =
-  "id, user_id, name, icon, color, folder_id, uncategorized_name, grocery_mode, view_mode, sort_order, created_at, updated_at, deleted_at, version, updated_by";
+  "id, user_id, name, icon, color, folder_id, uncategorized_name, grocery_mode, view_mode, sort_order, created_at, updated_at, deleted_at, archived_at, version, updated_by";
 
 const FIELD_MAP = new Map([
   ["name", "name"],
@@ -42,6 +42,7 @@ function mapRow(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: coerceNullableNumber(row.deleted_at),
+    archivedAt: coerceNullableNumber(row.archived_at ?? null),
     version: row.version,
     updatedBy: row.updated_by || null,
   };
@@ -115,6 +116,7 @@ export function createTaskListsRepository(db) {
     FROM task_lists
     WHERE user_id = @userId
       AND (@includeDeleted = 1 OR deleted_at IS NULL)
+      AND (@archived IS NULL OR (archived_at IS NOT NULL) = @archived)
     ORDER BY COALESCE(sort_order, 0) ASC, updated_at DESC
   `);
 
@@ -167,11 +169,19 @@ export function createTaskListsRepository(db) {
     ORDER BY tl.updated_at ASC
   `);
 
+  const archiveStmt = db.prepare("UPDATE task_lists SET archived_at = @at, updated_at = @now, version = version + 1 WHERE id = @id AND user_id = @userId");
+
   return {
-    list({ userId, includeDeleted = false }) {
+    setArchived({ userId, id, archived, now = Date.now() }) {
+      archiveStmt.run({ id, userId, at: archived ? now : null, now });
+      return this.findById({ userId, id });
+    },
+    /** `archived`: true for the archived ones, false for the others, null for all. */
+    list({ userId, includeDeleted = false, archived = null }) {
       const rows = listStmt.all({
         userId,
         includeDeleted: includeDeleted ? 1 : 0,
+        archived: archived === null ? null : archived ? 1 : 0,
       });
       return rows.map(mapRow);
     },

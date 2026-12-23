@@ -2,8 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
+import { createListAccess } from "../lib/listAccess.js";
 
 const querySchema = z.object({
+  archived: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   includeDeleted: z
     .string()
     .transform((value) => value.toLowerCase() === "true")
@@ -50,6 +52,7 @@ const updateSchema = z
 
 export function createTaskListsRouter({ repos, requireAuth }) {
   const router = Router();
+  const access = createListAccess(repos);
 
   router.use(requireAuth);
 
@@ -73,6 +76,7 @@ export function createTaskListsRouter({ repos, requireAuth }) {
       const lists = repos.taskLists.list({
         userId,
         includeDeleted: query.includeDeleted ?? false,
+        archived: query.archived ?? false,
       });
       res.json({ lists: lists.map(withProvider), count: lists.length });
     } catch (error) {
@@ -142,6 +146,30 @@ export function createTaskListsRouter({ repos, requireAuth }) {
       }
       next(error);
     });
+  });
+
+  // Put away or bring back a whole list: its owner's to decide, for everyone it is shared with.
+  router.post("/:id/archive", (req, res, next) => {
+    try {
+      const { archived } = z.object({ archived: z.boolean() }).parse(req.body ?? {});
+      const list = repos.taskLists.setArchived({ userId: req.auth.userId, id: req.params.id, archived });
+      if (!list) throw new HttpError(404, "Task list not found", "task_list_not_found");
+      res.json({ list: withProvider(list) });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error);
+    }
+  });
+
+  // Put away every finished task of a list.
+  router.post("/:id/archive-done", (req, res, next) => {
+    try {
+      const shared = access.forList(req.params.id, req.auth.userId);
+      if (!shared) throw new HttpError(404, "Task list not found", "task_list_not_found");
+      access.writeAs(shared, req.auth.userId);
+      res.json({ archived: repos.tasks.archiveDone(req.params.id) });
+    } catch (error) {
+      next(error);
+    }
   });
 
   return router;

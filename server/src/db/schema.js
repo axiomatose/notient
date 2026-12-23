@@ -794,4 +794,15 @@ export const MIGRATIONS = [
       CREATE INDEX idx_task_notifications_task ON task_notifications(task_id);
     `,
   },
+  {
+    id: 43,
+    name: "add_archive",
+    up: `
+      -- Put away, not deleted: kept out of boards, lists, search and the calendar until it is restored. Only the archive calls
+      -- write it (setArchived), so a sync from an app that does not know it leaves it as it is.
+      ALTER TABLE tasks ADD COLUMN archived_at INTEGER;
+      ALTER TABLE task_lists ADD COLUMN archived_at INTEGER;
+      CREATE INDEX idx_tasks_due ON tasks(due_at) WHERE due_at IS NOT NULL AND is_done = 0;
+    `,
+  },
 ];

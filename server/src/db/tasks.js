@@ -12,7 +12,7 @@ const TASK_COLUMNS = `
   id, user_id, list_id, parent_id, section_id, title, notes, is_done,
   due_at, due_has_time, remind_at, priority, tags, sort_order,
   flagged, recurrence, url, assignee_id, assignee_ids, completed_at,
-  created_at, updated_at, deleted_at, version, updated_by
+  created_at, updated_at, deleted_at, archived_at, version, updated_by
 `;
 
 const FIELD_MAP = new Map([
@@ -88,6 +88,7 @@ function mapRow(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: coerceNullableNumber(row.deleted_at),
+    archivedAt: coerceNullableNumber(row.archived_at ?? null),
     version: row.version,
     updatedBy: row.updated_by || null,
   };
@@ -181,6 +182,8 @@ export function createTasksRepository(db) {
       AND (@includeDeleted = 1 OR deleted_at IS NULL)
       AND (@listId IS NULL OR list_id = @listId)
       AND ((@parentId IS NULL AND parent_id IS NULL) OR parent_id = @parentId)
+      AND (@hideArchived = 0 OR (archived_at IS NULL
+        AND (@listId IS NOT NULL OR NOT EXISTS (SELECT 1 FROM task_lists l WHERE l.id = tasks.list_id AND l.archived_at IS NOT NULL))))
     ORDER BY COALESCE(sort_order, 0) ASC, updated_at DESC
   `);
 
@@ -261,6 +264,32 @@ export function createTasksRepository(db) {
     WHERE id = @id AND user_id = @user_id
   `);
 
+  const archiveStmt = db.prepare("UPDATE tasks SET archived_at = @at, updated_at = @now, version = version + 1 WHERE id = @id AND (archived_at IS NULL) != (@at IS NULL)");
+  const archiveDoneStmt = db.prepare(`
+    UPDATE tasks SET archived_at = @now, updated_at = @now, version = version + 1
+    WHERE list_id = @listId AND parent_id IS NULL AND is_done = 1 AND deleted_at IS NULL AND archived_at IS NULL
+  `);
+  const columns = TASK_COLUMNS.split(",").map((c) => `t.${c.trim()}`).join(", ");
+  const MINE = `(l.user_id = @userId OR EXISTS (SELECT 1 FROM task_list_shares s WHERE s.list_id = l.id AND s.shared_with_user_id = @userId))`;
+  const archivedStmt = db.prepare(`
+    SELECT ${columns}, l.name AS list_name
+    FROM tasks t JOIN task_lists l ON l.id = t.list_id
+    WHERE t.archived_at IS NOT NULL AND t.deleted_at IS NULL AND t.parent_id IS NULL
+      AND l.deleted_at IS NULL AND l.archived_at IS NULL AND ${MINE}
+    ORDER BY t.archived_at DESC LIMIT @limit
+  `);
+  const dueStmt = db.prepare(`
+    SELECT ${columns}, l.name AS list_name, l.color AS list_color, p.title AS parent_title,
+      (SELECT s.id FROM task_sections s WHERE s.list_id = l.id AND s.deleted_at IS NULL AND lower(trim(s.name)) = 'done' LIMIT 1) AS done_section
+    FROM tasks t JOIN task_lists l ON l.id = t.list_id LEFT JOIN tasks p ON p.id = t.parent_id
+    WHERE t.due_at IS NOT NULL AND t.due_at < @before AND t.is_done = 0 AND t.deleted_at IS NULL AND t.archived_at IS NULL
+      AND l.deleted_at IS NULL AND l.archived_at IS NULL
+      AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.archived_at IS NULL AND p.is_done = 0))
+      AND (t.assignee_ids = '[]' OR EXISTS (SELECT 1 FROM json_each(t.assignee_ids) a WHERE a.value = @userId))
+      AND ${MINE}
+    ORDER BY t.due_at ASC, COALESCE(t.priority, 0) DESC, t.created_at ASC LIMIT @limit
+  `);
+
   const listSinceStmt = db.prepare(`
     SELECT ${TASK_COLUMNS}
     FROM tasks
@@ -269,13 +298,15 @@ export function createTasksRepository(db) {
   `);
 
   return {
-    list({ userId, listId = null, parentId = null, includeDeleted = false }) {
+    /** Archived tasks are among them unless `hideArchived`: a repo's sync has to find its cards wherever they are. */
+    list({ userId, listId = null, parentId = null, includeDeleted = false, hideArchived = false }) {
       // Get tasks user owns or has access to via shared lists
       const rows = listStmt.all({
         userId,
         listId,
         parentId,
         includeDeleted: includeDeleted ? 1 : 0,
+        hideArchived: hideArchived ? 1 : 0,
       });
       return rows.map(mapRow);
     },
@@ -405,7 +436,27 @@ export function createTasksRepository(db) {
       };
 
       updateStmt.run(newRow);
+      // A finished task that is opened again comes back from the archive.
+      if (current.archived_at && current.is_done && !newRow.is_done) archiveStmt.run({ id, at: null, now: updatedAt });
       return mapRow(findByIdStmt.get(id, userId));
+    },
+    /** Puts tasks away (`archived`) or brings them back, with who did it left to the caller's access check. */
+    setArchived(ids, archived, now = Date.now()) {
+      return db.transaction(() => ids.reduce((n, id) => n + archiveStmt.run({ id, at: archived ? now : null, now }).changes, 0))();
+    },
+    /** Puts away every finished task of a list. */
+    archiveDone(listId, now = Date.now()) {
+      return archiveDoneStmt.run({ listId, now }).changes;
+    },
+    archived({ userId, limit = 200 }) {
+      return archivedStmt.all({ userId, limit }).map((row) => ({ ...mapRow(row), listName: row.list_name }));
+    },
+    /**
+     * Open tasks and subtasks due before `before`, from the person's own lists and those shared with them, soonest first.
+     * What is assigned to somebody else only is theirs, not this person's.
+     */
+    due({ userId, before, limit = 500 }) {
+      return dueStmt.all({ userId, before, limit }).map((row) => ({ ...mapRow(row), listName: row.list_name, listColor: row.list_color, parentTitle: row.parent_title, doneSectionId: row.done_section }));
     },
     applySync({ userId, record, deviceId }) {
       if (!record?.id) {
@@ -537,7 +588,7 @@ export function createTasksRepository(db) {
         WHERE user_id = ?
           AND is_done = 0
           AND due_at < ?
-          AND deleted_at IS NULL
+          AND deleted_at IS NULL AND archived_at IS NULL
       `);
       const result = stmt.get(userId, Date.now());
       return result ? result.count : 0;
@@ -550,7 +601,8 @@ export function createTasksRepository(db) {
         LEFT JOIN task_notifications tn ON t.id = tn.task_id AND tn.type IN ('due', 'due_date')
         WHERE t.due_at <= ? 
           AND t.is_done = 0 
-          AND t.deleted_at IS NULL
+          AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM task_lists l WHERE l.id = t.list_id AND l.archived_at IS NOT NULL)
           AND tn.id IS NULL
       `);
       const rows = stmt.all(cutoffTime);
@@ -564,7 +616,8 @@ export function createTasksRepository(db) {
         LEFT JOIN task_notifications tn ON t.id = tn.task_id AND tn.type = 'reminder'
         WHERE t.remind_at <= ? 
           AND t.is_done = 0 
-          AND t.deleted_at IS NULL
+          AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM task_lists l WHERE l.id = t.list_id AND l.archived_at IS NOT NULL)
           AND tn.id IS NULL
       `);
       const rows = stmt.all(cutoffTime);
@@ -579,7 +632,8 @@ export function createTasksRepository(db) {
         LEFT JOIN task_notifications tn ON t.id = tn.task_id AND tn.type = 'overdue'
         WHERE t.due_at < ? 
           AND t.is_done = 0 
-          AND t.deleted_at IS NULL
+          AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM task_lists l WHERE l.id = t.list_id AND l.archived_at IS NOT NULL)
           AND tn.id IS NULL
       `);
       const rows = stmt.all(now);
