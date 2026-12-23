@@ -1,14 +1,15 @@
 /**
- * Component: Forgejo boards (a repo's issues as a task list, both ways)
+ * Component: Repo boards (a Forgejo or GitHub repo's issues as a task list, both ways)
  * Documentation: documentation/backend/services/forgejo.md
  *
- * Forgejo is the source of truth. A change made here goes to Forgejo first, as the person who made it, and is kept only
+ * Written for Forgejo; another service's client gives the same shapes (lib/github.js). The service is the source of truth. A change made here goes to Forgejo first, as the person who made it, and is kept only
  * when Forgejo took it; what changes there is read once a minute, or at once when a webhook says so.
  */
 import { randomBytes } from "node:crypto";
 import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
-import { ForgejoError, createForgejoClient, fetchAvatar } from "./forgejo.js";
+import { ForgejoError, fetchAvatar } from "./forgejo.js";
+import { providerOf } from "./integrations.js";
 
 const DAY = 86_400_000;
 const CLOSED_DAYS = 30; // how far back finished issues are brought in when a board is linked
@@ -30,8 +31,8 @@ const dayOfDue = (dueAt, hasTime) => {
 };
 // priority/1 is the most urgent in a repo; Notient's 3 is.
 export const priorityOf = (name) => {
-  const m = /^priority\/(1|2|3|high|medium|low)$/i.exec(name);
-  return m ? { 1: 3, 2: 2, 3: 1, high: 3, medium: 2, low: 1 }[m[1].toLowerCase()] : null;
+  const m = /^priority\/(1|2|3|urgent|high|medium|low)$/i.exec(name);
+  return m ? { 1: 3, 2: 2, 3: 1, urgent: 3, high: 3, medium: 2, low: 1 }[m[1].toLowerCase()] : null;
 };
 /** "status/in-progress" as "In Progress". */
 export const columnName = (label) =>
@@ -43,12 +44,14 @@ export const columnName = (label) =>
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(" ") || label;
 
-export function createForgejoSync({ repos, storage, liveHub, logger }) {
+const nameOf = (x) => providerOf(x.provider)?.name ?? "the repo’s server";
+
+export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }) {
   const store = repos.forgejo;
   const running = new Map(); // link id -> the sync on its way
 
   async function clientFor(account) {
-    return createForgejoClient(account.baseUrl, await store.token(account));
+    return providerOf(account.provider).client(account.baseUrl, await store.token(account));
   }
   const ownerOf = (link) => repos.taskLists.findByIdOnly(link.listId)?.userId ?? null;
 
@@ -56,7 +59,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
   async function repoAs(link, userId) {
     const account = store.accountFor(userId, link.baseUrl);
     if (!account) {
-      throw new HttpError(409, `This board is ${link.owner}/${link.repo} in Forgejo. To change it, connect your own Forgejo account in Settings.`, "forgejo_account_needed");
+      throw new HttpError(409, `This board is ${link.owner}/${link.repo} in ${nameOf(link)}. To change it, connect your own ${nameOf(link)} account in Settings.`, "forgejo_account_needed");
     }
     return (await clientFor(account)).repo(link.owner, link.repo);
   }
@@ -67,7 +70,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
   async function personFor(baseUrl, remote) {
     const name = remote.full_name?.trim() || remote.login;
     let person = store.person(baseUrl, remote.id);
-    if (!person) person = store.addPerson({ baseUrl, remoteId: remote.id, login: remote.login, name, isBot: guessBot(remote.login) });
+    if (!person) person = store.addPerson({ baseUrl, remoteId: remote.id, login: remote.login, name, isBot: remote.is_bot === true || guessBot(remote.login) });
     else if (store.isStandIn(person.userId) && (person.login !== remote.login || repos.users.findById(person.userId)?.display_name !== name)) {
       store.renamePerson(person, { login: remote.login, name });
     }
@@ -83,18 +86,19 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
   }
 
   /** A person connects their own Forgejo account. A stand-in that was them until now hands over what it had. */
-  async function connect({ userId, baseUrl, token }) {
-    const me = await createForgejoClient(baseUrl, token)
+  async function connect({ userId, provider, baseUrl, token }) {
+    const { client, name } = providerOf(provider);
+    const me = await client(baseUrl, token)
       .me()
       .catch((error) => {
-        throw error.remoteStatus === 401 ? new ForgejoError(401, "Forgejo didn’t accept that token. Check that it was copied whole.") : error;
+        throw error.remoteStatus === 401 ? new ForgejoError(401, `${name} didn’t accept that token. Check that it was copied whole.`) : error;
       });
-    if (!me?.login) throw new ForgejoError(0, "There is no Forgejo at that address.");
+    if (!me?.login) throw new ForgejoError(0, `There is no ${name} at that address.`);
     const known = store.person(baseUrl, me.id);
     if (known && known.userId !== userId && !store.isStandIn(known.userId)) {
       throw new HttpError(409, `${me.login} is already connected to another Notient account.`, "forgejo_account_taken");
     }
-    const account = await store.saveAccount({ userId, baseUrl, remoteId: me.id, login: me.login, token });
+    const account = await store.saveAccount({ userId, provider, baseUrl, remoteId: me.id, login: me.login, token, avatarUrl: me.avatar_url ?? "" });
     if (!known) store.addPerson({ baseUrl, remoteId: me.id, login: me.login, isBot: false, userId });
     else if (known.userId !== userId) store.claimPerson(known, userId);
     return account;
@@ -157,13 +161,14 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
       const labels = issue.labels ?? [];
       const columnIds = new Set(link.columns.map((c) => c.labelId));
       const priorities = labels.map((l) => priorityOf(l.name)).filter((p) => p !== null);
-      const day = dueDay(issue);
+      // A repo that has no due dates leaves them to Notient.
+      const day = issue.due_known === false ? (row?.due ?? null) : dueDay(issue);
       const want = {
         title: issue.title,
         isDone: issue.state === "closed",
         sectionId: sectionFor(board, issue, task),
         assigneeId,
-        tags: labels.filter((l) => !columnIds.has(l.id) && priorityOf(l.name) === null).map((l) => l.name),
+        tags: labels.filter((l) => !l.status && !columnIds.has(l.id) && priorityOf(l.name) === null).map((l) => l.name),
         priority: priorities.length > 0 ? Math.max(...priorities) : null,
       };
       if (!task) {
@@ -243,6 +248,16 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     });
   }
 
+  /** The issue was deleted or moved to another repo. */
+  function dropIssue(link, number) {
+    const row = store.issue(link.id, number);
+    const task = row && repos.tasks.findAnyById(row.taskId);
+    if (!row) return false;
+    if (task) repos.tasks.update({ userId: task.userId, id: task.id, data: { deletedAt: Date.now() } });
+    store.removeIssue(link.id, number);
+    return true;
+  }
+
   /** Editing a comment does not count as a change to its issue in Forgejo, so those are asked for by themselves. */
   function applyEdits(link, comments) {
     let changed = false;
@@ -261,11 +276,26 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     if (!link) return;
     const ownerId = ownerOf(link);
     const account = store.accountFor(ownerId, link.baseUrl);
-    if (!account) throw new HttpError(409, "The board’s owner has no Forgejo account connected.", "forgejo_account_needed");
+    if (!account) throw new HttpError(409, `The board’s owner has no ${nameOf(link)} account connected.`, "forgejo_account_needed");
     const repo = (await clientFor(account)).repo(link.owner, link.repo);
     const whole = full || !link.cursor || Date.now() - (link.fullAt ?? 0) > FULL_EVERY;
 
     link = { ...link, hasPriorities: (await repo.labels()).some((l) => priorityOf(l.name) !== null) };
+    // Asked for by number (a webhook): first, and told at once. A list can be a few seconds behind the webhook, too.
+    let changed = false;
+    for (const n of numbers) {
+      try {
+        const issue = await repo.issue(n);
+        changed = (await applyIssue(link, issue)) || changed;
+        if (!issue.pull_request) changed = (await applyComments(link, repo, issue, { force: true })) || changed;
+      } catch (error) {
+        if (error.remoteStatus !== 404) throw error;
+        changed = dropIssue(link, n) || changed;
+      }
+    }
+    if (changed) liveHub?.listChanged(link.listId, null);
+    changed = false;
+
     const issues = whole
       ? [
           ...(await repo.issues({ state: "open" })),
@@ -273,7 +303,6 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
         ]
       : await repo.issues({ state: "all", since: link.cursor });
 
-    let changed = false;
     for (const issue of issues) {
       if (!store.link(linkId)) return; // unlinked meanwhile
       changed = (await applyIssue(link, issue)) || changed;
@@ -288,15 +317,9 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
           changed = (await applyIssue(link, await repo.issue(row.number))) || changed;
         } catch (error) {
           if (error.remoteStatus !== 404) throw error;
-          repos.tasks.update({ userId: task.userId, id: task.id, data: { deletedAt: Date.now() } });
-          store.removeIssue(linkId, row.number);
-          changed = true;
+          changed = dropIssue(link, row.number) || changed;
         }
       }
-    }
-    for (const n of numbers) {
-      const issue = store.issue(linkId, n) ? await repo.issue(n) : null;
-      if (issue) changed = (await applyComments(link, repo, issue, { force: true })) || changed;
     }
     // Forgejo's own clock, and what is of that very second again next time.
     const newest = (rows, last) => rows.reduce((at, x) => (time(x.updated_at) > time(at) ? x.updated_at : at), last ?? new Date(Date.now() - DAY).toISOString());
@@ -322,7 +345,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     entry.promise = run(linkId, { full, numbers: new Set(numbers) })
       .catch((error) => {
         if (!(error instanceof HttpError)) logger?.error?.({ err: error }, "Forgejo sync failed");
-        store.failed(linkId, error instanceof HttpError ? error.message : "Something went wrong while reading from Forgejo.");
+        store.failed(linkId, error instanceof HttpError ? error.message : "Something went wrong while reading the repo.");
         throw error;
       })
       .finally(() => running.delete(linkId));
@@ -350,7 +373,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     const person = store.personOfUser(link.baseUrl, userId);
     if (!person) {
       const u = repos.users.getProfile(userId);
-      throw new HttpError(409, `${u?.display_name || u?.email || "That person"} hasn’t connected a Forgejo account, so the issue can’t be assigned to them.`, "forgejo_account_needed");
+      throw new HttpError(409, `${u?.display_name || u?.email || "That person"} hasn’t connected a ${nameOf(link)} account, so the issue can’t be assigned to them.`, "forgejo_account_needed");
     }
     return person.login;
   }
@@ -371,7 +394,8 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     }
     if (data.priority !== undefined && labels.some((l) => priorityOf(l.name) !== null)) {
       ids = ids.filter((id) => priorityOf(byId.get(id).name) === null);
-      const wanted = data.priority ? labels.find((l) => priorityOf(l.name) === data.priority) : null;
+      const fits = data.priority ? labels.filter((l) => priorityOf(l.name) === data.priority) : [];
+      const wanted = fits.find((l) => !/urgent/i.test(l.name)) ?? fits[0];
       if (wanted) ids.push(wanted.id);
     }
     if (data.tags !== undefined) {
@@ -391,11 +415,16 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
    * Sends a task's changes to its issue. Returns what to call once they are kept here too, or null when the task is no
    * issue or nothing Forgejo knows of changed. Throws (and nothing is kept) when Forgejo refuses.
    */
+  async function repoHasDue(link, userId) {
+    if (link.provider === "forgejo") return true;
+    return (await repoAs(link, userId)).hasDue();
+  }
+
   async function push(task, data, userId) {
     const found = linkOfTask(task.id);
     if (!found) {
       if (data.listId && data.listId !== task.listId && !task.parentId && store.linkFor(data.listId)) {
-        throw new HttpError(409, "That board is a Forgejo repo. Add a new card there instead.", "forgejo_linked");
+        throw new HttpError(409, "That board is a repo. Add a new card there instead.", "forgejo_linked");
       }
       return null;
     }
@@ -412,7 +441,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     let due = row.due;
     if (data.dueAt !== undefined) {
       due = data.dueAt === null ? null : dayOfDue(data.dueAt, data.dueHasTime ?? task.dueHasTime);
-      if (due !== row.due) Object.assign(edit, due === null ? { unset_due_date: true } : { due_date: `${due}T12:00:00Z` });
+      if (due !== row.due && (await repoHasDue(link, userId))) Object.assign(edit, due === null ? { unset_due_date: true } : { due_date: `${due}T12:00:00Z` });
     }
     const moved = {};
     for (const key of ["sectionId", "priority", "tags"]) if (!gone && data[key] !== undefined && !same(data[key], task[key])) moved[key] = data[key];
@@ -429,7 +458,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     }
     const labels = now && Object.keys(moved).length > 0 ? await labelsAfter(link, repo, board, now.labels ?? [], moved, task.tags) : null;
     try {
-      if (labels && !same([...labels].sort(), (now.labels ?? []).map((l) => l.id).sort())) await repo.setLabels(row.number, labels);
+      if (labels && !same([...labels].sort(), (now.labels ?? []).map((l) => l.id).sort())) await repo.setLabels(row.number, labels, now.labels ?? []);
       if (Object.keys(edit).length > 0) await repo.editIssue(row.number, edit);
     } catch (error) {
       sync(link.id).catch(() => {}); // half of it may have been taken
@@ -482,7 +511,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
   async function removeComment(taskId, note, userId) {
     const found = linkOfTask(taskId);
     if (!found || !note.externalId) return;
-    if (note.externalId === "body") throw new HttpError(409, "That is the issue’s own description. Edit it in Forgejo.", "forgejo_linked");
+    if (note.externalId === "body") throw new HttpError(409, "That is the issue’s own description. Edit it there.", "forgejo_linked");
     try {
       await (await repoAs(found.link, userId)).deleteComment(note.externalId);
     } catch (error) {
@@ -529,6 +558,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     sectionNamed("Done", "#34C759");
     const made = await store.createLink({
       listId: list.id,
+      provider: account.provider,
       baseUrl: account.baseUrl,
       owner: seen.info.owner.login,
       repo: seen.info.name,
@@ -538,8 +568,34 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     });
     repos.taskLists.update({ userId: list.userId, id: list.id, data: { viewMode: "board" } });
     await setPeople(made, seen.people, people);
+    await watch(made, account).catch(() => {}); // the minute's check does without
     sync(made.id, { full: true }).catch(() => {});
-    return made;
+    return store.link(made.id);
+  }
+
+  /** Puts Notient's webhook in the repo, so a change there shows at once. The token needs to be allowed to. */
+  async function watch(link, account) {
+    if (link.hookId) await unwatch(link, account);
+    const url = `${publicUrl.replace(/\/$/, "")}/forgejo/webhook/${link.id}`;
+    const repo = (await clientFor(account)).repo(link.owner, link.repo);
+    try {
+      const id = await repo.addHook(url, await store.secret(link, account.userId));
+      // Not over one that has arrived meanwhile: the service's greeting can be here before this answer.
+      const seen = store.link(link.id)?.hookSeenAt;
+      store.setHook(link.id, id);
+      if (seen) store.hookSeen(link.id);
+    } catch (error) {
+      if (error.remoteStatus === 422) throw new HttpError(409, `${nameOf(link)} won’t send to this server’s address (${new URL(url).host}). It has to be a public one.`, "forgejo_hook_refused");
+      if (![403, 404].includes(error.remoteStatus)) throw error;
+      const needs = link.provider === "github" ? "read and write for Webhooks" : "write for repository";
+      throw new HttpError(409, `Your ${nameOf(link)} token isn’t allowed to add a webhook. Connect with one that has ${needs}, or add it by hand.`, "forgejo_hook_refused");
+    }
+  }
+
+  async function unwatch(link, account) {
+    if (!link.hookId) return;
+    await (await clientFor(account)).repo(link.owner, link.repo).removeHook(link.hookId).catch(() => {}); // removed there already, or not ours to
+    store.setHook(link.id, null);
   }
 
   /** Who can be assigned on the board: `chosen` is [{ login, isBot }]. */
@@ -556,5 +612,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger }) {
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { connect, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

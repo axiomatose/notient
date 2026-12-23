@@ -168,9 +168,9 @@ export async function buildApp({ config, db }) {
 
   const storage = createFileStorage(config);
   const liveHub = createLiveHub({ repos, logger: app.locals.logger });
-  const forgejo = createForgejoSync({ repos, storage, liveHub, logger: app.locals.logger });
+  const forgejo = createForgejoSync({ repos, storage, liveHub, logger: app.locals.logger, publicUrl: config.publicUrl });
   app.locals.forgejo = forgejo;
-  app.use("/forgejo/webhook", apiLimiter(config), createForgejoWebhookRouter({ repos, forgejo }));
+  app.use("/forgejo/webhook", apiLimiter(config), createForgejoWebhookRouter({ repos, forgejo, liveHub }));
 
   app.use(express.json({ limit: "3mb" }));
   app.use(express.urlencoded({ extended: false }));

@@ -61,6 +61,7 @@ export async function startFakeForgejo() {
       repo.labels.push(label);
       return answer(201, label);
     }
+    if (rest === "/hooks" || rest.startsWith("/hooks/")) return answer(req.method === "DELETE" ? 204 : 201, req.method === "DELETE" ? undefined : { id: 900 });
     if (rest === "/assignees") return answer(200, repo.people.map(shownUser));
     if (rest.startsWith("/collaborators/")) {
       repo.people.push(users.find((u) => u.login === rest.split("/")[2]));

@@ -238,8 +238,8 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
 
   it("lists services and accounts, and makes a board from a repo", async () => {
     const { providers, accounts } = (await agent.get("/forgejo/integrations").set(me.auth)).body;
-    expect(providers.filter((p) => p.available).map((p) => p.id)).toEqual(["forgejo"]);
-    expect(accounts).toEqual([{ id: account.id, provider: "forgejo", baseUrl: forge.url, login: "mike" }]);
+    expect(providers.filter((p) => p.available).map((p) => p.id)).toEqual(["forgejo", "github"]);
+    expect(accounts).toEqual([{ id: account.id, provider: "forgejo", baseUrl: forge.url, login: "mike", avatarUrl: expect.stringContaining("/avatars/"), boards: 1 }]);
     const name = repo.split("/").at(-1);
     const seen = (await agent.get(`/forgejo/accounts/${account.id}/repos`).set(me.auth)).body.repos.find((r) => r.name === name);
     expect(seen.openIssues).toBe(2);
@@ -256,6 +256,8 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     const path = new URL(webhook.url).pathname;
     const text = JSON.stringify({ action: "opened" });
     const signed = (secret) => createHmac("sha256", secret).update(text).digest("hex");
+    // Linking put the webhook in the repo already.
+    expect(context.db.prepare("SELECT hook_id FROM forgejo_links").get().hook_id).toBe(real ? null : 900);
     const send = (signature) => agent.post(path).set("content-type", "application/json").set("x-forgejo-signature", signature).send(text);
     expect((await send(signed("wrong"))).status).toBe(404);
     expect((await agent.post(path).send({})).status).toBe(404);
@@ -263,6 +265,7 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     await api("PATCH", `${repo}/issues/2`, { title: "Renamed" });
     expect((await send(signed(webhook.secret))).status).toBe(202);
     await expect.poll(() => card("Renamed"), { timeout: 4000 }).toBeTruthy();
+    expect((await agent.get(`/forgejo/links/${listId}`).set(me.auth)).body.link.live).toBe(true);
 
     // A deleted comment leaves no trace on the issue: the webhook's number is what finds it.
     const one = await card("One");

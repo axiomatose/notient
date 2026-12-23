@@ -104,6 +104,13 @@ export function createForgejoClient(baseUrl, token) {
       commentsSince: (since) => all(`${at}/issues/comments?since=${encodeURIComponent(since)}`),
       comment: (n, body) => request("POST", `${at}/issues/${n}/comments`, { body }),
       deleteComment: (id) => request("DELETE", `${at}/issues/comments/${id}`),
+      async addHook(url, secret) {
+        const events = ["issues", "issue_assign", "issue_label", "issue_comment"];
+        const { id } = await request("POST", `${at}/hooks`, { type: "forgejo", active: true, events, config: { url, secret, content_type: "json" } });
+        await request("POST", `${at}/hooks/${id}/tests`).catch(() => {}); // unlike GitHub it says nothing by itself
+        return id;
+      },
+      removeHook: (id) => request("DELETE", `${at}/hooks/${id}`),
     };
   };
 
@@ -118,14 +125,19 @@ export async function fetchAvatar(baseUrl, avatarUrl) {
   let path;
   try {
     const url = new URL(avatarUrl, baseUrl);
+    if (url.origin === "https://avatars.githubusercontent.com") return await picture(`${url.origin}${url.pathname}?s=128&v=4`);
     const at = url.pathname.indexOf("/avatars/");
     if (at < 0) return null;
     path = url.pathname.slice(at);
   } catch {
     return null;
   }
+  return picture(`${baseUrl}${path}`);
+}
+
+async function picture(address) {
   try {
-    const res = await fetch(`${baseUrl}${path}`, { headers: { "User-Agent": "Notient" }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(address, { headers: { "User-Agent": "Notient" }, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok || Number(res.headers.get("content-length") ?? 0) > 2 * 1024 * 1024) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
     return bytes.length > 0 && bytes.length <= 2 * 1024 * 1024 ? bytes : null;

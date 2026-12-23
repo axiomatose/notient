@@ -16,11 +16,14 @@ const json = (text, fallback) => {
 export function createForgejoRepository(db) {
   const tokens = new Map(); // account id -> token: deriving the key takes a tenth of a second and 64 MB each time
 
-  const accountOf = (r) => r && { id: r.id, userId: r.user_id, provider: r.provider, baseUrl: r.base_url, remoteId: r.remote_id, login: r.login, createdAt: r.created_at };
+  const accountOf = (r) => r && { id: r.id, userId: r.user_id, provider: r.provider, baseUrl: r.base_url, remoteId: r.remote_id, login: r.login, avatarUrl: r.avatar_url ?? "", createdAt: r.created_at };
   const linkOf = (r) =>
     r && {
       id: r.id,
       listId: r.list_id,
+      provider: r.provider,
+      hookId: r.hook_id,
+      hookSeenAt: r.hook_seen_at,
       baseUrl: r.base_url,
       owner: r.owner,
       repo: r.repo,
@@ -41,12 +44,12 @@ export function createForgejoRepository(db) {
     accounts: (userId) => db.prepare("SELECT * FROM forgejo_accounts WHERE user_id = ? ORDER BY created_at").all(userId).map(accountOf),
     account: (id) => accountOf(db.prepare("SELECT * FROM forgejo_accounts WHERE id = ?").get(id)),
     accountFor: (userId, baseUrl) => accountOf(db.prepare("SELECT * FROM forgejo_accounts WHERE user_id = ? AND base_url = ?").get(userId, baseUrl)),
-    async saveAccount({ userId, baseUrl, remoteId, login, token }) {
+    async saveAccount({ userId, provider, baseUrl, remoteId, login, token, avatarUrl = "" }) {
       const sealed = await encrypt(token, userId);
       db.prepare(
-        `INSERT INTO forgejo_accounts (id, user_id, base_url, remote_id, login, token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (user_id, base_url) DO UPDATE SET remote_id = excluded.remote_id, login = excluded.login, token = excluded.token`,
-      ).run(nanoid(), userId, baseUrl, remoteId, login, sealed, Date.now());
+        `INSERT INTO forgejo_accounts (id, user_id, provider, base_url, remote_id, login, token, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, base_url) DO UPDATE SET provider = excluded.provider, remote_id = excluded.remote_id, login = excluded.login, token = excluded.token, avatar_url = excluded.avatar_url`,
+      ).run(nanoid(), userId, provider, baseUrl, remoteId, login, sealed, avatarUrl, Date.now());
       // They may have been someone else there before: that one is a stand-in again when next met.
       db.prepare("DELETE FROM forgejo_users WHERE base_url = ? AND user_id = ? AND remote_id != ?").run(baseUrl, userId, remoteId);
       const account = this.accountFor(userId, baseUrl);
@@ -67,14 +70,17 @@ export function createForgejoRepository(db) {
 
     // --- links: one repo per list
     links: () => db.prepare("SELECT f.* FROM forgejo_links f JOIN task_lists l ON l.id = f.list_id WHERE l.deleted_at IS NULL").all().map(linkOf),
+    /** How many boards of this person stand on the account. */
+    boardsOf: (account) =>
+      db.prepare("SELECT COUNT(*) AS n FROM forgejo_links f JOIN task_lists l ON l.id = f.list_id WHERE l.deleted_at IS NULL AND l.user_id = ? AND f.base_url = ?").get(account.userId, account.baseUrl).n,
     link: (id) => linkOf(db.prepare("SELECT * FROM forgejo_links WHERE id = ?").get(id)),
     linkFor: (listId) => linkOf(db.prepare("SELECT * FROM forgejo_links WHERE list_id = ?").get(listId)),
-    async createLink({ listId, baseUrl, owner, repo, columns, secret, ownerId }) {
+    async createLink({ listId, provider, baseUrl, owner, repo, columns, secret, ownerId }) {
       const id = nanoid();
       const sealed = await encrypt(secret, ownerId);
       db.prepare(
-        "INSERT INTO forgejo_links (id, list_id, base_url, owner, repo, columns, webhook_secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(id, listId, baseUrl, owner, repo, JSON.stringify(columns), sealed, Date.now());
+        "INSERT INTO forgejo_links (id, list_id, provider, base_url, owner, repo, columns, webhook_secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(id, listId, provider, baseUrl, owner, repo, JSON.stringify(columns), sealed, Date.now());
       return this.link(id);
     },
     async secret(link, ownerId) {
@@ -86,6 +92,8 @@ export function createForgejoRepository(db) {
         .prepare("UPDATE forgejo_links SET cursor = ?, comments_cursor = ?, synced_at = ?, full_at = CASE WHEN ? THEN ? ELSE full_at END, last_error = NULL, failed_at = NULL WHERE id = ?")
         .run(cursor, commentsCursor, Date.now(), full ? 1 : 0, Date.now(), id),
     failed: (id, message) => db.prepare("UPDATE forgejo_links SET last_error = ?, failed_at = ? WHERE id = ?").run(message, Date.now(), id),
+    setHook: (id, hookId) => db.prepare("UPDATE forgejo_links SET hook_id = ?, hook_seen_at = NULL WHERE id = ?").run(hookId, id),
+    hookSeen: (id) => db.prepare("UPDATE forgejo_links SET hook_seen_at = ? WHERE id = ?").run(Date.now(), id),
     removeLink: (id) => db.prepare("DELETE FROM forgejo_links WHERE id = ?").run(id),
 
     // --- issues: which task is which issue
