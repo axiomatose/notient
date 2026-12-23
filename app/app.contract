@@ -2073,6 +2073,11 @@ component App:
     codeCopied = key
   action clearCopied:
     codeCopied = ""
+  // The form is taller than what replaces it: without this a phone is left below the steps.
+  task agentSteps when agentShown != "" key=agentShown:
+    after(60, showAgentSteps)
+  action showAgentSteps:
+    scrollIntoView("agent-steps", block="start")
   task copiedFlash when codeCopied != "" key=codeCopied:
     after(1100, clearCopied)
   task tick mount:
@@ -7538,7 +7543,7 @@ component AgentsCard:
                       text (a.connected ? "New Key" : "Connect")
       if setUp:
         column gap=14 width="100%" padding="6px 12px 14px" box-sizing="border-box" animation="Settle 260ms ease-out" testId="agent-setup":
-          text `Connect ${fresh.name}` font="-exact-headline" role="heading"
+          text `Connect ${fresh.name}` id="agent-steps" font="-exact-headline" role="heading"
           column gap=6 width="100%":
             for s, k in made.steps key=`${k}`:
               text `${k + 1}. ${s}` font="-exact-subheadline"
