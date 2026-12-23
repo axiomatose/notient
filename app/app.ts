@@ -123,6 +123,11 @@ import {
   loadForgejoSource,
   loadForgejoLinkSource,
   loadAccountReposSource,
+  loadAgentsSource,
+  createAgentSource,
+  newAgentKeySource,
+  saveAgentBoardsSource,
+  removeAgentSource,
   loadForgejoReposSource,
   loadForgejoRepoSource,
   loadForgejoPeopleSource,
@@ -485,6 +490,22 @@ export function sortTasks(listId: string, spec: string): Promise<Result<'sortTas
 }
 export function placeSection(listId: string, id: string, before: string): Promise<Result<'placeSection'>> {
   return run(placeSectionSource, [listId, id, before]);
+}
+// AI agents (documentation/backend/services/agents.md).
+export function loadAgents(): Promise<Result<'loadAgents'>> {
+  return run(loadAgentsSource, []);
+}
+export function createAgent(name: string, app: string, listIds: string[]): Promise<Result<'createAgent'>> {
+  return run(createAgentSource, [name, app, listIds]);
+}
+export function newAgentKey(id: string): Promise<Result<'newAgentKey'>> {
+  return run(newAgentKeySource, [id]);
+}
+export function saveAgentBoards(id: string, listIds: string[]): Promise<Result<'saveAgentBoards'>> {
+  return run(saveAgentBoardsSource, [id, listIds]);
+}
+export function removeAgent(id: string): Promise<Result<'removeAgent'>> {
+  return run(removeAgentSource, [id]);
 }
 // Boards linked to a Forgejo repo (documentation/backend/services/forgejo.md).
 export function loadForgejo(): Promise<Result<'loadForgejo'>> {

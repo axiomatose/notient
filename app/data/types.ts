@@ -11,8 +11,16 @@ import type { TextBlock } from './taskText';
 export type EventLabel = { scope: string; name: string; color: string; dark: boolean };
 export type Pull = { number: number; title: string; url: string; state: string; checks: string; review: string };
 export type Blocker = { repo: string; number: number; title: string; url: string; open: boolean; taskId: string };
+export type Agent = { id: string; name: string; app: string; color: string; listIds: string[]; connected: boolean; seen: string };
+// `block` holds the key, which the server tells once.
+export type AgentMade = { ok: boolean; error: string; id: string; steps: string[]; block: string; ask: string; again: string };
 export type SourceMap = {
   loadForgejo: { args: []; result: { owner: string; supported: boolean; providers: { id: string; name: string; available: boolean; home: string }[]; accounts: { id: string; provider: string; baseUrl: string; login: string; photo: string; boards: number }[] } };
+  loadAgents: { args: []; result: { owner: string; supported: boolean; agents: Agent[] } };
+  createAgent: { args: [string, string, string[]]; result: AgentMade };
+  newAgentKey: { args: [string]; result: AgentMade };
+  saveAgentBoards: { args: [string, string[]]; result: { ok: boolean; error: string } };
+  removeAgent: { args: [string]; result: { ok: boolean; error: string } };
   loadForgejoLink: { args: [string]; result: { listId: string; linked: boolean; provider: string; live: boolean; baseUrl: string; name: string; url: string; synced: number; error: string; canEdit: boolean; isOwner: boolean; hookUrl: string; hookSecret: string } };
   loadAccountRepos: { args: [string]; result: { rows: { accountId: string; repos: { name: string; open: number }[]; open: number; error: string }[] } };
   loadForgejoRepos: { args: [string]; result: { accountId: string; repos: { name: string; open: number }[]; open: number; error: string } };

@@ -50,6 +50,24 @@ describe("AI agents", () => {
     expect((await send(me, "get", `/task-list-shares/list/${board}`)).body.shares).toEqual([]);
   });
 
+  it("comes with what to paste into the app it is for", async () => {
+    const setups = {};
+    for (const app of ["claude", "claude-code", "codex", "zcode", "other"]) {
+      const { setup, key, url } = (await send(me, "post", "/agents", { name: app, app, listIds: [] })).body;
+      expect(setup.steps.length).toBeGreaterThan(1);
+      expect(setup.block).toContain(`Bearer ${key}`);
+      expect(setup.block).toContain(url);
+      setups[app] = setup.block;
+    }
+    expect(JSON.parse(setups.claude).mcpServers.notient.args).toContain("--allow-http"); // the tests' address is plain http
+    expect(JSON.parse(setups.zcode).mcpServers.notient).toMatchObject({ type: "http" });
+    expect(setups.codex).toMatch(/^\[mcp_servers\.notient\]\nurl = "/);
+    const { agent: robo, key } = await make();
+    const again = (await send(me, "post", `/agents/${robo.id}/key`)).body;
+    expect(again.setup.block).toContain(again.key);
+    expect(again.setup.block).not.toContain(key);
+  });
+
   it("does its work over MCP under its own name", async () => {
     const { agent: robo, key } = await make();
     const task = (await send(me, "post", "/tasks", { listId: board, title: "Fix the gate", notes: "It squeaks", assigneeIds: [robo.id] })).body.task;

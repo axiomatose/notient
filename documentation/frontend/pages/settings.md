@@ -21,6 +21,8 @@ User menu (`persona-menu`) → Settings modal route `settings` ("/settings", `na
 - Appearance: `radiogroup` `appearance-auto|light|dark` → `pickAppearance` (see below).
 - Password: `pw-current`, `pw-new`, `pw-confirm`; `pw-save` disabled unless current≠"", new≥8 chars, new==confirm; → `changePasswordNow` → `changePassword` (POST `/auth/change-password`). Errors `pw-error`: `Wrong current password.` (401 invalid_credentials), `Use at least 8 characters.` (400 invalid_body), else server text. Success `pw-done` "Password changed". Fields are not cleared after success.
 
+- Integrations, first card: `AgentsCard` (AI agents: `agent-add`, `agent-form`, `agent-setup`, `agent-edit-<id>`), see [agents.md](../../backend/services/agents.md)
+
 ## Menu (`persona-menu`)
 - Header: avatar 40px + `persona-name` + `persona-email`; items `menu-settings` (`openSettings`), `sign-out`.
 - Surface: `light-dark(#ffffff, #2c2c2e)`, radius 14, shadow `0 8px 28px #00000040`, min-width 15rem. Same surface on every `role="menu"` popover: `tag-menu`, `folder-menu`, `sort-menu`, `list-menu-pop`, `cal-mode`, `cal-menu-pop` (they were transparent on mobile).

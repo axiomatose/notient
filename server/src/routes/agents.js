@@ -2,12 +2,13 @@
  * Component: AI agents routes
  * Documentation: documentation/backend/services/agents.md
  *
- * GET /agents; POST /agents {name, app, listIds} -> {agent, key}; PATCH /agents/:id {name?, listIds?}; POST /agents/:id/key ->
- * {agent, key}; DELETE /agents/:id. A person's own agents, on boards they own.
+ * GET /agents; POST /agents {name, app, listIds} -> {agent, key, setup}; PATCH /agents/:id {name?, listIds?}; POST /agents/:id/key
+ * -> {agent, key, setup}; DELETE /agents/:id. A person's own agents, on boards they own.
  */
 import { Router } from "express";
 import { z } from "zod";
 import { HttpError } from "../errors.js";
+import { setupFor } from "../agents/setup.js";
 
 const APPS = ["claude", "claude-code", "codex", "zcode", "other"];
 const COLORS = ["#AF52DE", "#5856D6", "#FF9500", "#34C759", "#FF2D55", "#00C7BE"];
@@ -64,7 +65,7 @@ export function createAgentsRouter({ repos, requireAuth, liveHub = null, config 
       repos.agents.remove(made.agent.id);
       throw error;
     }
-    res.status(201).json({ url, agent: repos.agents.find(made.agent.id), key: made.key });
+    res.status(201).json({ url, agent: repos.agents.find(made.agent.id), key: made.key, setup: setupFor({ app: input.app, url, key: made.key }) });
   }));
 
   router.patch("/:id", handle((req, res) => {
@@ -76,8 +77,9 @@ export function createAgentsRouter({ repos, requireAuth, liveHub = null, config 
   }));
 
   router.post("/:id/key", handle((req, res) => {
-    const key = repos.agents.rekey(own(req).id);
-    res.json({ url, agent: repos.agents.find(req.params.id), key });
+    const { id, app } = own(req);
+    const key = repos.agents.rekey(id);
+    res.json({ url, agent: repos.agents.find(id), key, setup: setupFor({ app, url, key }) });
   }));
 
   router.delete("/:id", handle((req, res) => {

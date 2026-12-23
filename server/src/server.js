@@ -197,7 +197,7 @@ export async function buildApp({ config, db }) {
 
   // Apply rate limiters before routes
   app.use('/sync', syncLimiter);
-  const agentMcp = createAgentMcp({ repos, config });
+  const agentMcp = createAgentMcp({ repos, config, liveHub });
   app.use('/', apiLimiter(config, agentMcp.isInner));
 
   // Where AI agents connect, with their own key.

@@ -19,5 +19,6 @@ MCP server over the REST API. Acts as the Claude account (`NOTIENT_URL`, `NOTIEN
 - **Vaults over HTTP:** no prompts possible. Vault notes stay hidden unless pre-approved: `NOTIENT_VAULT_ALLOW="noteId:read,noteId:edit"` (also honored by stdio)
 - **Image:** `.github/workflows/docker.yml` job `mcp-image` publishes `ghcr.io/axiomatose/notient-mcp` (run the "Docker image" workflow); compose uses it. CI job `mcp` runs `npm test`
 - **Tests:** `npm test`; HTTP flow covered in `http.test.js`. stdio end-to-end needs a scratch server
+- **Task tools** live in `mcp/taskTools.js`, a copy of `server/src/agents/taskTools.js`
 
-## Related: [auth.md](auth.md), [../../frontend/pages/notes/rich-text.md](../../frontend/pages/notes/rich-text.md)
+## Related: [agents.md](agents.md) (agents with their own key, no container), [auth.md](auth.md), [../../frontend/pages/notes/rich-text.md](../../frontend/pages/notes/rich-text.md)

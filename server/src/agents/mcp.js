@@ -34,7 +34,7 @@ const listed = taskTools.map((t) => ({
   },
 }));
 
-export function createAgentMcp({ repos, config }) {
+export function createAgentMcp({ repos, config, liveHub = null }) {
   // Requests from here to here count as the agent's, not as this machine's: see `skip` of the API's rate limit.
   const inner = randomBytes(24).toString("hex");
 
@@ -84,6 +84,8 @@ export function createAgentMcp({ repos, config }) {
     const { id, method, params } = message;
     const client = method === "initialize" && typeof params?.clientInfo?.name === "string" ? params.clientInfo.name.slice(0, 60) : null;
     repos.agents.seen(agent.id, client);
+    // Its owner may be looking at "Waiting for it to connect".
+    if (!agent.seenAt) liveHub?.send([agent.ownerId], { type: "changed", kind: "agents", by: agent.id });
     if (id === undefined) return res.status(202).end(); // a notification
     const answer = (result) => res.json({ jsonrpc: "2.0", id, result });
     if (method === "initialize") {

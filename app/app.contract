@@ -369,6 +369,31 @@ type ListMade = {
   id: string,
 }
 
+// An AI agent of mine, and what comes back when one is made or gets a new key: `block`, to paste into its app, holds the key.
+type Agent = {
+  id: string,
+  name: string,
+  app: string,
+  color: string,
+  listIds: string[],
+  connected: bool,
+  seen: string,
+}
+type Agents = {
+  owner: string,
+  supported: bool,
+  agents: Agent[],
+}
+type AgentMade = {
+  ok: bool,
+  error: string,
+  id: string,
+  steps: string[],
+  block: string,
+  ask: string,
+  again: string,
+}
+
 // Boards linked to a repo on Forgejo or GitHub (documentation/backend/services/forgejo.md); `forgejo` in names means either.
 type ForgejoAccount = {
   id: string,
@@ -1023,11 +1048,16 @@ fn commands(repos: bool, wide: bool) -> Hit[] = [
   command("settings", "Settings", "settings", "preferences profile account sign out name photo"),
   command("appearance", "Appearance", "palette", "theme dark light background"),
   command("integrations", "Integrations", "plug", "github forgejo connect"),
+  command("agents", "AI Agents", "bot", "claude codex zcode robot assistant assign mcp key connect"),
   command("export", "Export Notes", "download", "backup markdown zip"),
 ]).concat(wide ? [command("sidebar", "Show or Hide the Sidebar", "columns-3", "toggle panel")] : [])
 // Every word that was typed is in the title or the other names.
 fn answers(h: Hit, q: string) -> bool = q.trim().toLowerCase().split(" ").filter(w => w != "" && !`${h.title} ${h.words}`.toLowerCase().includes(w)).length == 0
 fn kindName(kind: string) -> string = kind == "command" ? "Actions" : kind == "list" ? "Lists" : kind == "folder" ? "Folders" : kind == "note" ? "Notes" : kind == "task" ? "Tasks" : "Events"
+
+fn agentApp(app: string) -> string = app == "claude" ? "Claude" : app == "claude-code" ? "Claude Code" : app == "codex" ? "Codex" : app == "zcode" ? "ZCode" : "Agent"
+fn blankAgent() -> Agent = Agent(id="", name="It", app="", color="", listIds=[], connected=false, seen="")
+fn noAgentMade() -> AgentMade = AgentMade(ok=false, error="", id="", steps=[], block="", ask="", again="")
 
 // Several people travel as one text, "id,id".
 fn idsOf(text: string) -> string[] = text.split(",").filter(x => x != "")
@@ -1070,6 +1100,7 @@ fn glyphs() -> BundledIcon[] = [
   BundledIcon(name="git-pull-request-closed", paths=["m15.5 3.5 5 5", "m15.5 8.5 5-5", "M18 11.62V15", "M6 9v12", "M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6"]),
   BundledIcon(name="git-pull-request-draft", paths=["M18 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6", "M18 6V5", "M18 11v-1", "M6 9L6 21"]),
   BundledIcon(name="ban", paths=["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20", "M4.929 4.929 19.07 19.071"]),
+  BundledIcon(name="bot", paths=["M12 8V4H8", "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2", "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"]),
   BundledIcon(name="user-plus", paths=["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0 -8", "M19 8L19 14", "M22 11L16 11"]),
   BundledIcon(name="list-todo", paths=["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "M4 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1"]),
   BundledIcon(name="columns-3", paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M9 3v18", "M15 3v18"]),
@@ -1665,6 +1696,20 @@ component App:
   resource forgejoRepos = loadForgejoRepos(forgejoOpen && !boardLinked ? forgejoAccount.id : "") as shape ForgejoRepos else empty()
   resource forgejoRepo = loadForgejoRepo(forgejoOpen && !boardLinked ? forgejoAccount.id : "", forgejoPick) as shape ForgejoRepo else empty()
   resource forgejoPeople = loadForgejoPeople(forgejoOpen && boardLinked && forgejoLink.isOwner && forgejoLink.canEdit ? openList : "") as shape ForgejoPeople else empty()
+  resource agentsNow = loadAgents() as shape Agents else empty()
+  derive agentsOn = agentsNow.supported && agentsNow.owner == session.email
+  derive myAgents = agentsOn ? agentsNow.agents : []
+  // A task on its way to an agent (it is assigned once the agent is on its board), and whose setup is on screen.
+  state agentAdding = false
+  state agentShown = ""
+  state handTask = ""
+  state handTitle = ""
+  state handBoard = ""
+  state handWho = ""
+  state handTo = ""
+  derive canHand = agentsOn && lists.lists.filter(l => l.id == openList).length > 0
+  derive agentAnswer = match agentMade { case some(r) => r.ok && r.id != agentShown ? noAgentMade() : r, case none => noAgentMade() }
+  derive agentSaveError = [agentSaved, agentRemoved].map(m => match m { case some(r) => r.error, case none => "" }).filter(e => e != "").at(0) ?? ""
   state forgejoPick = ""
   derive forgejoOpen = sheet == "forgejo"
   derive onRepo = forgejoLink.linked && forgejoLink.listId == openList
@@ -1747,7 +1792,7 @@ component App:
   action forgetChanges:
     if !writing && !rereading:
       changes = []
-  mutation authReply as shape Reply refreshes session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
+  mutation authReply as shape Reply refreshes session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
   mutation profileNamed as shape Reply queue refreshes session, profile
   mutation profileStyled as shape Reply queue refreshes profile
   mutation avatarUploaded as shape Reply queue refreshes profile
@@ -1755,7 +1800,7 @@ component App:
   mutation passwordChanged as shape Reply
   mutation appearanceSaved as shape Reply
   mutation backdropSaved as shape Reply
-  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
+  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
   mutation calendarSubscribed as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
   mutation caldavFound as shape Discovery
   mutation caldavConnected as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
@@ -1796,6 +1841,9 @@ component App:
   mutation listSharedR as shape Reply refreshes listShares
   mutation listUnsharedR as shape Reply refreshes listShares
   mutation forgejoConnected as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
+  mutation agentMade as shape AgentMade refreshes agentsNow, members, tasksNow then afterAgentMade
+  mutation agentSaved as shape Reply queue refreshes agentsNow, members, tasksNow then afterAgentSaved
+  mutation agentRemoved as shape Reply queue refreshes agentsNow, members, tasksNow
   mutation forgejoLeft as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
   mutation forgejoLinked as shape ListMade refreshes forgejoLink, listsNow, sectionsNow, tasksNow, members then afterForgejoLinked
   mutation forgejoWatched as shape Reply refreshes forgejoLink
@@ -2049,7 +2097,7 @@ component App:
     after(1, livePullNow)
   // What changed arrives as the message's `kind` (tasks, notes, calendar, notifications); each pulls only its own data. A note being typed
   // is not refreshed under the person's hands.
-  derive liveKind = live.text.includes("\"kind\":\"notes\"") ? "notes" : live.text.includes("\"kind\":\"calendar\"") ? "calendar" : live.text.includes("\"kind\":\"notifications\"") ? "notifications" : "tasks"
+  derive liveKind = live.text.includes("\"kind\":\"notes\"") ? "notes" : live.text.includes("\"kind\":\"calendar\"") ? "calendar" : live.text.includes("\"kind\":\"notifications\"") ? "notifications" : live.text.includes("\"kind\":\"agents\"") ? "agents" : "tasks"
   action livePullNow:
     if liveKind == "notes":
       if editorMode != "edit":
@@ -2060,6 +2108,8 @@ component App:
       refresh recentEventsNow
     elif liveKind == "notifications":
       refresh notifications
+    elif liveKind == "agents":
+      refresh agentsNow
     elif liveKind == "tasks":
       refresh taskHistory
       refresh recentTasksNow
@@ -2212,6 +2262,8 @@ component App:
     openSettingsAt("general")
   action openSettingsAt(page: string):
     settingsTab = page
+    forgetHand()
+    refresh agentsNow
     iconQuery = ""
     if wide:
       openSheet("settings", "")
@@ -2430,7 +2482,7 @@ component App:
     elif id == "notes" || id == "tasks" || id == "calendar":
       nav = select(nav, id)
     else:
-      openSettingsAt(id == "settings" ? "general" : id)
+      openSettingsAt(id == "settings" ? "general" : id == "agents" ? "integrations" : id)
   action openFoundNote(id: string):
     searchQ = ""
     openSideNote(id)
@@ -2714,6 +2766,70 @@ component App:
     forgejoPick = ""
   action pickRepo(name: string):
     forgejoPick = name
+  // "Hand to an AI agent…" in an assign menu: Settings opens where agents are, for this task.
+  action handToAgent(id: string, title: string, who: string):
+    let board = openList
+    openSettingsAt("integrations")
+    handTask = id
+    handTitle = title
+    handBoard = board
+    handWho = who
+    handTo = ""
+    agentShown = ""
+    agentAdding = true
+  action handCtxTask:
+    handToAgent(ctxTask, ctxRow.title, ctxRow.assigneeIds.join(","))
+  action addAgent:
+    forgetHand()
+    agentAdding = true
+  action forgetHand:
+    agentAdding = false
+    agentShown = ""
+    handTask = ""
+    handTitle = ""
+    handBoard = ""
+    handWho = ""
+    handTo = ""
+  action makeAgent(name: string, app: string, boards: string[]):
+    if !pending(agentMade):
+      send agentMade = createAgent(name, app, boards)
+  action rekeyAgent(id: string):
+    if !pending(agentMade):
+      forgetHand()
+      send agentMade = newAgentKey(id)
+  action afterAgentMade:
+    match agentMade:
+      some(r):
+        if r.ok:
+          agentShown = r.id
+          agentAdding = false
+          if handTask != "":
+            assignTaskNow(handTask, withPerson(idsOf(handWho).filter(x => x != r.id), r.id))
+            handTask = ""
+      none:
+        newCount = newCount
+  action saveAgentBoardsNow(id: string, who: string):
+    send agentSaved = saveAgentBoards(id, idsOf(who))
+  // To an agent there is already: on the board first if it is not.
+  action handToThis(id: string):
+    if handTask != "":
+      if myAgents.filter(a => a.id == id && a.listIds.includes(handBoard)).length > 0:
+        assignTaskNow(handTask, withPerson(idsOf(handWho).filter(x => x != id), id))
+        forgetHand()
+      else:
+        handTo = id
+        send agentSaved = saveAgentBoards(id, myAgents.filter(a => a.id == id).map(a => a.listIds).flat().concat([handBoard]))
+  action afterAgentSaved:
+    match agentSaved:
+      some(r):
+        if r.ok && handTo != "" && handTask != "":
+          assignTaskNow(handTask, withPerson(idsOf(handWho).filter(x => x != handTo), handTo))
+          forgetHand()
+        handTo = ""
+      none:
+        newCount = newCount
+  action removeAgentNow(id: string):
+    send agentRemoved = removeAgent(id)
   action connectForgejoNow(provider: string, address: string, token: string):
     if token.trim() != "" && !pending(forgejoConnected):
       send forgejoConnected = connectForgejo(provider, address, token)
@@ -5049,7 +5165,7 @@ component App:
                           button press=ctxPriority(3) aria-checked=(ctxRow.priority == 3) popovertarget="task-menu" popovertargetaction="hide" testId="ctx-priority-3":
                             text "High"
                       hr
-                      if memberList.length > 0:
+                      if memberList.length > 0 || canHand:
                         column role="group" aria-label="Assign to":
                           button press=toggleGroup("assign") role="menuitem" aria-expanded=folded(openGroups, "assign") aria-label="Assign to" testId="grp-assign":
                             row gap=8 align-items="center" width="100%":
@@ -5064,6 +5180,9 @@ component App:
                             for m in memberList.slice(0, 8) key=m.id:
                               button press=ctxAssign(m.id) aria-checked=ctxRow.assigneeIds.includes(m.id) popovertarget="task-menu" popovertargetaction="hide" testId=`ctx-assign-${m.id}`:
                                 text (m.role == "bot" ? `Assign to ${m.name} (bot)` : `Assign to ${m.name}`)
+                            if canHand:
+                              button press=handCtxTask popovertarget="task-menu" popovertargetaction="hide" testId="ctx-assign-agent":
+                                text "Hand to an AI agent…"
                       hr
                       column role="group" aria-label="Move to section":
                         button press=toggleGroup("section") role="menuitem" aria-expanded=folded(openGroups, "section") aria-label="Move to section" testId="grp-section":
@@ -5400,6 +5519,8 @@ component App:
                             sections=sections.sections,
                             members=memberList,
                             assign=assignTaskNow,
+                            canHand=canHand,
+                            hand=handToAgent,
                             cards=tasks.tasks,
                             block=blockTask,
                             unblock=unblockTask,
@@ -5524,6 +5645,8 @@ component App:
                         sections=sections.sections,
                         members=memberList,
                         assign=assignTaskNow,
+                        canHand=canHand,
+                        hand=handToAgent,
                         cards=tasks.tasks,
                         block=blockTask,
                         unblock=unblockTask,
@@ -6098,6 +6221,24 @@ component App:
                     returning=(sheetBack == "forgejo"),
                     makeBoard=boardFromAccount,
                     linkError=accountError,
+                    agentsOn=agentsOn,
+                    agents=myAgents,
+                    boards=lists.lists,
+                    handTitle=handTitle,
+                    handBoard=handBoard,
+                    agentAdding=agentAdding,
+                    addAgent=addAgent,
+                    stopAgent=forgetHand,
+                    makeAgent=makeAgent,
+                    agentMade=agentAnswer,
+                    agentMaking=pending(agentMade),
+                    handTo=handToThis,
+                    saveAgentBoards=saveAgentBoardsNow,
+                    newAgentKey=rekeyAgent,
+                    removeAgent=removeAgentNow,
+                    agentSaving=pending(agentSaved),
+                    agentError=agentSaveError,
+                    copy=copyUrl,
                     changePasswordNow=changePasswordNow,
                     nameError=nameError,
                     nameSaving=(pending(profileNamed)),
@@ -6216,6 +6357,8 @@ component App:
                     sections=sections.sections,
                     members=[],
                     assign=assignTaskNow,
+                    canHand=canHand,
+                    hand=handToAgent,
                     cards=tasks.tasks,
                     block=blockTask,
                     unblock=unblockTask,
@@ -6303,6 +6446,24 @@ component App:
                 returning=(sheetBack == "forgejo"),
                 makeBoard=boardFromAccount,
                 linkError=accountError,
+                agentsOn=agentsOn,
+                agents=myAgents,
+                boards=lists.lists,
+                handTitle=handTitle,
+                handBoard=handBoard,
+                agentAdding=agentAdding,
+                addAgent=addAgent,
+                stopAgent=forgetHand,
+                makeAgent=makeAgent,
+                agentMade=agentAnswer,
+                agentMaking=pending(agentMade),
+                handTo=handToThis,
+                saveAgentBoards=saveAgentBoardsNow,
+                newAgentKey=rekeyAgent,
+                removeAgent=removeAgentNow,
+                agentSaving=pending(agentSaved),
+                agentError=agentSaveError,
+                copy=copyUrl,
                 changePasswordNow=changePasswordNow,
                 nameError=nameError,
                 nameSaving=(pending(profileNamed)),
@@ -6483,6 +6644,8 @@ component App:
                 sections=sections.sections,
                 members=[],
                 assign=assignTaskNow,
+                canHand=canHand,
+                hand=handToAgent,
                 cards=tasks.tasks,
                 block=blockTask,
                 unblock=unblockTask,
@@ -7250,6 +7413,183 @@ component ServiceCard:
               button press=go disabled=!ready buttonStyle="bordered-prominent" testId="forgejo-connect":
                 text (busy ? "Checking…" : refused ? "Try Again" : "Connect")
 
+// Settings, Integrations: the AI agents that work on tasks (documentation/backend/services/agents.md). Making one, what to
+// paste into its app, whether it has called, and the boards it is on.
+component AgentsCard:
+  props:
+    agents: Agent[]
+    boards: TaskList[]
+    // Set when it was opened from a task: its title and its board.
+    handTitle: string
+    handBoard: string
+    adding: bool
+    begin: action
+    stop: action
+    make: action
+    made: AgentMade
+    making: bool
+    hand: action
+    saveBoards: action
+    newKey: action
+    remove: action
+    saving: bool
+    error: string
+    copy: action
+  state app = "claude"
+  state nameTyped = false
+  state nameText = ""
+  state boardsTyped = false
+  state boardsText = ""
+  state editId = ""
+  state removeId = ""
+  state copied = false
+  state sent = false
+  derive name = nameTyped ? nameText : agentApp(app)
+  derive picked = boardsTyped ? idsOf(boardsText) : handBoard == "" ? [] : [handBoard]
+  derive ready = name.trim() != "" && picked.length > 0 && !making
+  derive setUp = made.ok && made.id != ""
+  derive fresh = match agents.filter(a => a.id == made.id).at(0) { case some(a) => a, case none => blankAgent() }
+  action editName(v: string):
+    nameTyped = true
+    nameText = v
+  action pickApp(v: string):
+    app = v
+  action tick(id: string, on: bool):
+    boardsText = withPerson(picked, id)
+    boardsTyped = true
+  action onBoard(id: string, ids: string, on: bool):
+    saveBoards(id, ids)
+  action start:
+    nameTyped = false
+    boardsTyped = false
+    editId = ""
+    copied = false
+    sent = false
+    begin()
+  action go:
+    if ready:
+      copied = false
+      sent = true
+      make(name.trim(), app, picked)
+  action finish:
+    nameTyped = false
+    boardsTyped = false
+    copied = false
+    sent = false
+    stop()
+  action edit(id: string):
+    editId = editId == id ? "" : id
+    removeId = ""
+  action rekey(id: string):
+    editId = ""
+    copied = false
+    newKey(id)
+  action askRemove(id: string):
+    removeId = id
+  action removeNow:
+    remove(removeId)
+    removeId = ""
+    editId = ""
+  action copyBlock:
+    copied = true
+    copy(made.block)
+  view:
+    section:
+      row gap=12 align-items="center" min-height=44:
+        LucideIcon(paths=glyph("bot"), color="-exact-label", size=26)
+        column flex=1 min-width=0:
+          text "AI agents" font="-exact-headline"
+          text "Assign tasks to Claude, Codex, ZCode and others" color="-exact-secondary-label" font="-exact-footnote"
+        if !adding && !setUp:
+          button press=start buttonStyle=(agents.length == 0 ? "bordered-prominent" : "bordered") testId="agent-add":
+            text "Add Agent"
+      if !setUp:
+        for a in (adding && handBoard == "" ? [] : agents) key=a.id:
+          column width="100%" testId=`agent-${a.id}`:
+            row gap=12 align-items="center" min-height=44 width="100%":
+              Avatar(size=26, name=a.name, icon="", color=a.color, photoUrl="", fetched=[], testId=`agent-photo-${a.id}`, show=true)
+              column flex=1 min-width=0:
+                text a.name line-clamp=1
+                text `${a.connected ? `Last seen ${a.seen}` : "Not connected yet"} · ${plural(a.listIds.length, "board", "boards")}` color="-exact-secondary-label" font="-exact-footnote" line-clamp=2
+              if adding:
+                button press=hand(a.id) disabled=(saving || making) buttonStyle="bordered-prominent" testId=`agent-hand-${a.id}`:
+                  text "Assign"
+              elif !adding:
+                button press=edit(a.id) buttonStyle="bordered" aria-expanded=(editId == a.id) testId=`agent-edit-${a.id}`:
+                  text (editId == a.id ? "Close" : "Edit")
+            if editId == a.id && !adding:
+              column gap=4 width="100%" padding="6px 0 10px" box-sizing="border-box" animation="Settle 260ms ease-out":
+                for b in boards key=b.id:
+                  row gap=8 align-items="center" min-height=36 width="100%":
+                    text b.name flex=1 min-width=0 line-clamp=1
+                    input type="checkbox" checked=a.listIds.includes(b.id) disabled=saving change=onBoard(a.id, withPerson(a.listIds, b.id)) aria-label=`${a.name} on ${b.name}` testId=`agent-on-${b.id}` outline="none"
+                if removeId == a.id:
+                  text "It loses its key and leaves its tasks. Its comments stay." color="-exact-secondary-label" font="-exact-footnote"
+                row gap=8 justify-content="flex-end" width="100%" padding-top=6:
+                  if removeId == a.id:
+                    button press=askRemove("") buttonStyle="bordered" testId="agent-keep":
+                      text "Keep"
+                    button press=removeNow buttonStyle="bordered" color="-exact-system-red" testId="agent-remove-confirm":
+                      text "Remove"
+                  else:
+                    button press=askRemove(a.id) buttonStyle="bordered" color="-exact-label" testId="agent-remove":
+                      text "Remove"
+                    button press=rekey(a.id) disabled=making buttonStyle="bordered" color="-exact-label" testId="agent-rekey":
+                      text (a.connected ? "New Key" : "Connect")
+      if setUp:
+        column gap=14 width="100%" padding="6px 12px 14px" box-sizing="border-box" animation="Settle 260ms ease-out" testId="agent-setup":
+          text `Connect ${fresh.name}` font="-exact-headline" role="heading"
+          column gap=6 width="100%":
+            for s, k in made.steps key=`${k}`:
+              text `${k + 1}. ${s}` font="-exact-subheadline"
+          column gap=8 width="100%" padding=12 box-sizing="border-box" border-radius=10 background-color="light-dark(#0000000a, #ffffff12)":
+            text made.block font-family="monospace" font-size=12 line-height="18px" white-space="pre-wrap" overflow-wrap="anywhere" width="100%" testId="agent-block"
+            row width="100%" justify-content="flex-end":
+              button press=copyBlock buttonStyle="bordered-prominent" testId="agent-copy":
+                text (copied ? "Copied" : "Copy")
+          text "The key in it is only shown now. It opens the boards you ticked and nothing else." color="-exact-secondary-label" font="-exact-footnote"
+          row gap=10 align-items="center" width="100%" testId=(fresh.connected ? "agent-connected" : "agent-waiting"):
+            if fresh.connected:
+              image "symbol:select-fill" font-size=16 color="-exact-system-green" alt=""
+            else:
+              view width=8 height=8 margin="0 4px" border-radius=4 background-color="AccentColor" animation="LinkDot 900ms ease-in-out infinite" aria-hidden=true
+            text (fresh.connected ? `${fresh.name} is connected` : `Waiting for ${fresh.name} to connect…`) flex=1 min-width=0 font-weight=600
+          column gap=4 width="100%":
+            text (handTitle == "" ? `Assign it a task, then tell it: “${made.ask}”` : `“${handTitle}” is assigned to it. Tell it: “${made.ask}”`) font="-exact-subheadline"
+            if made.again != "":
+              text made.again color="-exact-secondary-label" font="-exact-footnote"
+          row justify-content="flex-end" width="100%":
+            button press=finish buttonStyle="bordered" testId="agent-done":
+              text "Done"
+      elif adding:
+        column gap=16 width="100%" padding="6px 12px 14px" box-sizing="border-box" animation="Settle 260ms ease-out" testId="agent-form":
+          if handTitle != "":
+            text (agents.length == 0 ? `For “${handTitle}”` : `Or a new one for “${handTitle}”`) color="-exact-secondary-label" font="-exact-subheadline" line-clamp=2
+          column gap=8 width="100%":
+            text "Which app is it?" font="-exact-subheadline" font-weight=600
+            row role="radiogroup" aria-label="App" flex-wrap="wrap" gap=8 width="100%":
+              for x in ["claude", "claude-code", "codex", "zcode", "other"] key=x:
+                button role="radio" press=pickApp(x) appearance="none" aria-checked=(app == x) testId=`agent-app-${x}` height=36 padding="0 14px" border-radius=18 box-sizing="border-box" display="flex" align-items="center" background-color=(app == x ? "AccentColor" : "light-dark(#0000000f, #ffffff1a)"):
+                  text (x == "other" ? "Another app" : agentApp(x)) font="-exact-subheadline" color=(app == x ? "AccentColorText" : "-exact-label")
+          column gap=6 width="100%":
+            text "Name" font="-exact-subheadline" font-weight=600
+            input value=name input=editName placeholder="Name" aria-label="Agent name" testId="agent-name" width="100%" height=40 box-sizing="border-box" padding="0 12px" appearance="none" border-radius=8 background-color="light-dark(#0000000a, #ffffff14)" outline="none"
+          column gap=4 width="100%":
+            text "Boards it can work on" font="-exact-subheadline" font-weight=600
+            for b in boards.filter(x => x.id == handBoard).concat(boards.filter(x => x.id != handBoard)) key=b.id:
+              row gap=8 align-items="center" min-height=36 width="100%":
+                text b.name flex=1 min-width=0 line-clamp=1
+                input type="checkbox" checked=picked.includes(b.id) change=tick(b.id) aria-label=`On ${b.name}` testId=`agent-board-${b.id}` outline="none"
+          if sent && made.error != "":
+            text made.error color="-exact-system-red" font="-exact-footnote" testId="agent-error"
+          row gap=8 justify-content="flex-end" align-items="center" width="100%":
+            button press=finish buttonStyle="bordered" testId="agent-cancel":
+              text "Cancel"
+            button press=go disabled=!ready buttonStyle="bordered-prominent" testId="agent-make":
+              text (making ? "Making…" : "Continue")
+      if error != "":
+        text error color="-exact-system-red" font="-exact-footnote" testId="agents-error"
+
 // One permission a token needs: what to choose, and what Notient does with it.
 component NeedRow:
   props:
@@ -7364,6 +7704,24 @@ component Settings:
     returning: bool
     makeBoard: action
     linkError: string
+    agentsOn: bool
+    agents: Agent[]
+    boards: TaskList[]
+    handTitle: string
+    handBoard: string
+    agentAdding: bool
+    addAgent: action
+    stopAgent: action
+    makeAgent: action
+    agentMade: AgentMade
+    agentMaking: bool
+    handTo: action
+    saveAgentBoards: action
+    newAgentKey: action
+    removeAgent: action
+    agentSaving: bool
+    agentError: string
+    copy: action
     done: action
     exportAll: action
     leave: action
@@ -7430,6 +7788,26 @@ component Settings:
               LucideIcon(paths=glyph("x"), color="-exact-secondary-label", size=16)
           if tab == "integrations" && integrations.supported:
             list id="settings-integrations" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+              if agentsOn:
+                AgentsCard(
+                  agents=agents,
+                  boards=boards,
+                  handTitle=handTitle,
+                  handBoard=handBoard,
+                  adding=agentAdding,
+                  begin=addAgent,
+                  stop=stopAgent,
+                  make=makeAgent,
+                  made=agentMade,
+                  making=agentMaking,
+                  hand=handTo,
+                  saveBoards=saveAgentBoards,
+                  newKey=newAgentKey,
+                  remove=removeAgent,
+                  saving=agentSaving,
+                  error=agentError,
+                  copy=copy
+                )
               for p in integrations.providers.filter(x => x.available) key=p.id:
                 ServiceCard(
                   service=p,
@@ -7597,6 +7975,26 @@ component Settings:
                 button role="tab" aria-selected=(tab == t) press=setTab(t) testId=`settings-tab-${t}` flex=1 height=32 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(tab == t ? "light-dark(#e5e5ea, #5a5a5e)" : "transparent"):
                   text (t == "general" ? "General" : "Integrations")
         if tab == "integrations" && integrations.supported:
+          if agentsOn:
+            AgentsCard(
+              agents=agents,
+              boards=boards,
+              handTitle=handTitle,
+              handBoard=handBoard,
+              adding=agentAdding,
+              begin=addAgent,
+              stop=stopAgent,
+              make=makeAgent,
+              made=agentMade,
+              making=agentMaking,
+              hand=handTo,
+              saveBoards=saveAgentBoards,
+              newKey=newAgentKey,
+              remove=removeAgent,
+              saving=agentSaving,
+              error=agentError,
+              copy=copy
+            )
           for p in integrations.providers.filter(x => x.available) key=p.id:
             ServiceCard(
               service=p,
@@ -8158,6 +8556,8 @@ component TaskEditor:
     subs: Task[]
     members: Member[]
     assign: action
+    canHand: bool
+    hand: action
     cards: Task[]
     block: action
     unblock: action
@@ -8191,6 +8591,8 @@ component TaskEditor:
   // The toolbar's collapsed-code hook is the note editor's; here it is never called.
   action noCode:
     touched = touched
+  action handThis:
+    hand(task.id, title, task.assigneeIds.join(","))
   action noExtra(v: string):
     touched = touched
   // A field follows the task (changed on the board, by someone else, or by a menu) until the person edits it here: the drawer
@@ -8554,6 +8956,10 @@ component TaskEditor:
                       option "Choose…" value=""
                       for m in offIt key=m.id:
                         option (m.role == "bot" ? `${m.name} (bot)` : m.name) value=m.id
+              if !creating && canHand:
+                button press=handThis appearance="none" testId="task-hand" width="100%" min-height=28 display="flex" align-items="center" gap=8 text-align="start":
+                  LucideIcon(paths=glyph("bot"), color="AccentColor", size=18)
+                  text "Hand to an AI agent…" color="AccentColor" flex=1 min-width=0
               row gap=8 align-items="center":
                 text "List" flex=1 min-width=0
                 select value=listSel change=pickList aria-label="List" testId="task-list" flex=1 min-width=0:
@@ -8834,7 +9240,7 @@ component TaskEditor:
                   text (m.role == "bot" ? `${m.name} (bot)` : m.name) font-size=13 flex=1 min-width=0 line-clamp=1
                   button press=assign(task.id, withPerson(task.assigneeIds, m.id)) appearance="none" aria-label=`Take ${m.name} off` testId=`panel-off-${m.id}` width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
                     LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
-              if members.length > 1 && offIt.length > 0:
+              if members.length > 1 && offIt.length > 0 || canHand:
                 button popovertarget="panel-assignee" appearance="none" aria-label="Assign to" testId="panel-assignee-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
                   LucideIcon(paths=glyph("user-plus"), color="-exact-secondary-label", size=15)
                   text (onIt.length == 0 ? "Assign…" : "Assign someone else…") font-size=13 color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
@@ -8845,6 +9251,12 @@ component TaskEditor:
                       text (m.role == "bot" ? `${m.name} (bot)` : m.name) font-size=13 flex=1 min-width=0 line-clamp=1
                       if false:
                         LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  if canHand:
+                    if offIt.length > 0:
+                      view width="100%" height=1 flex-shrink=0 margin="4px 0" background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
+                    button press=handThis popovertarget="panel-assignee" popovertargetaction="hide" testId="panel-hand" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      LucideIcon(paths=glyph("bot"), color="-exact-secondary-label", size=14)
+                      text "Hand to an AI agent…" font-size=13 flex=1 min-width=0 line-clamp=1
               button popovertarget="panel-list" appearance="none" aria-label="List" testId="panel-list-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
                 LucideIcon(paths=glyph("list-todo"), color="-exact-secondary-label", size=15)
                 text "List" font-size=13 flex=1 min-width=0
