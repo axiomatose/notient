@@ -102,7 +102,8 @@ export function createForgejoClient(baseUrl, token) {
     return {
       get: () => request("GET", at),
       labels: () => all(`${at}/labels`),
-      createLabel: (name) => request("POST", `${at}/labels`, { name, color: "#8e8e93" }),
+      createLabel: (name, { color = "#8e8e93", exclusive = false } = {}) => request("POST", `${at}/labels`, { name, color, exclusive }),
+      renameLabel: (label, name) => request("PATCH", `${at}/labels/${label.id}`, { name }),
       assignees: () => request("GET", `${at}/assignees`),
       issues: (query) => all(`${at}/issues?type=issues&${new URLSearchParams(query)}`),
       issue: (n) => request("GET", `${at}/issues/${n}`),

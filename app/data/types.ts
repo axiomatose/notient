@@ -21,14 +21,15 @@ export type SourceMap = {
   newAgentKey: { args: [string]; result: AgentMade };
   saveAgentBoards: { args: [string, string[]]; result: { ok: boolean; error: string } };
   removeAgent: { args: [string]; result: { ok: boolean; error: string } };
-  loadForgejoLink: { args: [string]; result: { listId: string; linked: boolean; provider: string; live: boolean; baseUrl: string; name: string; url: string; synced: number; error: string; canEdit: boolean; isOwner: boolean; hookUrl: string; hookSecret: string } };
+  loadForgejoLink: { args: [string]; result: { listId: string; linked: boolean; provider: string; live: boolean; baseUrl: string; name: string; url: string; synced: number; error: string; canEdit: boolean; isOwner: boolean; hookUrl: string; hookSecret: string; columns: { sectionId: string; label: string }[]; starters: string[] } };
   loadAccountRepos: { args: [string]; result: { rows: { accountId: string; repos: { name: string; open: number }[]; open: number; error: string }[] } };
   loadForgejoRepos: { args: [string]; result: { accountId: string; repos: { name: string; open: number }[]; open: number; error: string } };
-  loadForgejoRepo: { args: [string, string]; result: { name: string; labels: { id: string; name: string; color: string; column: boolean }[]; people: ForgejoPerson[]; error: string } };
+  loadForgejoRepo: { args: [string, string]; result: { name: string; labels: { id: string; name: string; color: string; column: boolean }[]; people: ForgejoPerson[]; starters: string[]; error: string } };
   loadForgejoPeople: { args: [string]; result: { listId: string; people: ForgejoPerson[]; error: string } };
   connectForgejo: { args: [string, string, string]; result: { ok: boolean; error: string } };
   disconnectForgejo: { args: [string]; result: { ok: boolean; error: string } };
-  linkForgejo: { args: [string, string, string, string[], string[], string[]]; result: { ok: boolean; error: string; id: string } };
+  linkForgejo: { args: [string, string, string, string[], string[], string[], string[]]; result: { ok: boolean; error: string; id: string } };
+  labelColumns: { args: [string, string, string[]]; result: { ok: boolean; error: string } };
   saveForgejoPeople: { args: [string, string[], string[]]; result: { ok: boolean; error: string } };
   watchForgejo: { args: [string]; result: { ok: boolean; error: string } };
   syncForgejo: { args: [string]; result: { ok: boolean; error: string } };

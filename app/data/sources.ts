@@ -669,12 +669,12 @@ export const newAgentKeySource: Sources['newAgentKey'] = async ([id], store) => 
 export const saveAgentBoardsSource: Sources['saveAgentBoards'] = async ([id, listIds], store) => reply(await callWith(store, `/agents/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ listIds }) }));
 export const removeAgentSource: Sources['removeAgent'] = async ([id], store) => reply(await callWith(store, `/agents/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 export const loadForgejoLinkSource: Sources['loadForgejoLink'] = async ([listId], store): Promise<Result<'loadForgejoLink'>> => {
-  const none = { listId, linked: false, provider: 'forgejo', live: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '' };
+  const none = { listId, linked: false, provider: 'forgejo', live: false, baseUrl: '', name: '', url: '', synced: 0, error: '', canEdit: false, isOwner: false, hookUrl: '', hookSecret: '', columns: [], starters: [] };
   if (listId === '') return none;
   const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}`);
-  const link = r.ok ? (r.body as { link: null | { provider?: string; live?: boolean; baseUrl: string; owner: string; repo: string; url: string; syncedAt: number | null; error: string | null; canEdit: boolean; isOwner: boolean; webhook?: { url: string; secret: string } } }).link : null;
+  const link = r.ok ? (r.body as { link: null | { provider?: string; live?: boolean; baseUrl: string; owner: string; repo: string; url: string; syncedAt: number | null; error: string | null; canEdit: boolean; isOwner: boolean; webhook?: { url: string; secret: string }; columns?: { sectionId: string; labelName: string }[]; starters?: string[] } }).link : null;
   if (!link) return none;
-  return { listId, linked: true, provider: link.provider ?? 'forgejo', live: link.live === true, baseUrl: link.baseUrl, name: `${link.owner}/${link.repo}`, url: link.url, synced: link.syncedAt ?? 0, error: link.error ?? '', canEdit: link.canEdit, isOwner: link.isOwner, hookUrl: link.webhook?.url ?? '', hookSecret: link.webhook?.secret ?? '' };
+  return { listId, linked: true, provider: link.provider ?? 'forgejo', live: link.live === true, baseUrl: link.baseUrl, name: `${link.owner}/${link.repo}`, url: link.url, synced: link.syncedAt ?? 0, error: link.error ?? '', canEdit: link.canEdit, isOwner: link.isOwner, hookUrl: link.webhook?.url ?? '', hookSecret: link.webhook?.secret ?? '', columns: (link.columns ?? []).map((c) => ({ sectionId: c.sectionId, label: c.labelName })), starters: link.starters ?? [] };
 };
 export const loadForgejoReposSource: Sources['loadForgejoRepos'] = async ([accountId], store): Promise<Result<'loadForgejoRepos'>> => {
   if (accountId === '') return { accountId, repos: [], open: 0, error: '' };
@@ -689,11 +689,11 @@ export const loadAccountReposSource: Sources['loadAccountRepos'] = async ([ids],
   rows: await Promise.all(ids.split('\n').filter((id) => id !== '').map((id) => loadForgejoReposSource([id], store))),
 });
 export const loadForgejoRepoSource: Sources['loadForgejoRepo'] = async ([accountId, name], store): Promise<Result<'loadForgejoRepo'>> => {
-  if (accountId === '' || name === '') return { name, labels: [], people: [], error: '' };
+  if (accountId === '' || name === '') return { name, labels: [], people: [], starters: [], error: '' };
   const r = await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}/repos/${repoPath(name)}`);
-  if (!r.ok) return { name, labels: [], people: [], error: r.error };
-  const b = r.body as { labels?: { id: number; name: string; color: string; column: boolean }[]; people?: unknown };
-  return { name, labels: (b.labels ?? []).map((l) => ({ id: String(l.id), name: l.name, color: l.color, column: l.column })), people: repoPeople(b.people), error: '' };
+  if (!r.ok) return { name, labels: [], people: [], starters: [], error: r.error };
+  const b = r.body as { labels?: { id: number; name: string; color: string; column: boolean }[]; people?: unknown; starters?: string[] };
+  return { name, labels: (b.labels ?? []).map((l) => ({ id: String(l.id), name: l.name, color: l.color, column: l.column })), people: repoPeople(b.people), starters: b.starters ?? [], error: '' };
 };
 export const loadForgejoPeopleSource: Sources['loadForgejoPeople'] = async ([listId], store): Promise<Result<'loadForgejoPeople'>> => {
   if (listId === '') return { listId, people: [], error: '' };
@@ -702,11 +702,14 @@ export const loadForgejoPeopleSource: Sources['loadForgejoPeople'] = async ([lis
 };
 export const connectForgejoSource: Sources['connectForgejo'] = async ([provider, address, token], store) => reply(await callWith(store, '/forgejo/accounts', { method: 'POST', body: JSON.stringify({ provider, baseUrl: address.trim(), token: token.trim() }) }));
 export const disconnectForgejoSource: Sources['disconnectForgejo'] = async ([accountId], store) => reply(await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' }));
-export const linkForgejoSource: Sources['linkForgejo'] = async ([listId, accountId, name, labelIds, people, bots], store) => {
+export const linkForgejoSource: Sources['linkForgejo'] = async ([listId, accountId, name, labelIds, columns, people, bots], store) => {
   const [owner = '', repo = ''] = name.split('/');
-  const r = await callWith(store, '/forgejo/links', { method: 'POST', body: JSON.stringify({ ...(listId === '' ? {} : { listId }), accountId, owner, repo, labelIds: labelIds.map(Number), people: chosenPeople(people, bots) }) });
+  const r = await callWith(store, '/forgejo/links', { method: 'POST', body: JSON.stringify({ ...(listId === '' ? {} : { listId }), accountId, owner, repo, labelIds: labelIds.map(Number), newColumns: columns, people: chosenPeople(people, bots) }) });
   return r.ok ? { ok: true, error: '', id: (r.body as { link: { listId: string } }).link.listId } : { ok: false, error: r.error, id: '' };
 };
+// Labels in the repo for columns: ones the board has, and new ones by name (`kind`: sectionIds or names).
+export const labelColumnsSource: Sources['labelColumns'] = async ([listId, kind, values], store) =>
+  reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/columns`, { method: 'POST', body: JSON.stringify(kind === 'names' ? { names: values } : { sectionIds: values }) }));
 export const saveForgejoPeopleSource: Sources['saveForgejoPeople'] = async ([listId, people, bots], store) =>
   reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`, { method: 'PUT', body: JSON.stringify({ people: chosenPeople(people, bots) }) }));
 export const watchForgejoSource: Sources['watchForgejo'] = async ([listId], store) => reply(await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/webhook`, { method: 'POST' }));
@@ -995,7 +998,10 @@ export const createSectionSource: Sources['createSection'] = async ([listId, nam
   const existing = await callWith(store, `/task-sections?listId=${encodeURIComponent(listId)}`);
   const rows = existing.ok ? ((existing.body as { sections?: { sortOrder?: number | null }[] }).sections ?? []) : [];
   const sortOrder = Math.max(0, ...rows.map((x) => x.sortOrder ?? 0)) + STEP;
-  return reply(await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name, sortOrder, ...(icon !== '' ? { icon } : {}), ...(color !== '' ? { color } : {}) }) }));
+  const r = await callWith(store, '/task-sections', { method: 'POST', body: JSON.stringify({ listId, name, sortOrder, ...(icon !== '' ? { icon } : {}), ...(color !== '' ? { color } : {}) }) });
+  // On a repo's board the column gets a label there; when that fails the column is still made.
+  const labelError = r.ok ? ((r.body as { labelError?: string }).labelError ?? '') : '';
+  return labelError === '' ? reply(r) : { ok: true, error: `The section was added, but only in Notient. ${labelError}` };
 };
 // Section rename: PATCH /task-sections/:id { name } (the server accepts name on update).
 export const renameSectionSource: Sources['renameSection'] = async ([, sectionId, name], store) =>

@@ -249,6 +249,7 @@ export async function buildApp({ config, db }) {
     createTaskSectionsRouter({
       repos,
       requireAuth,
+      forgejo,
     }),
   );
   app.use(

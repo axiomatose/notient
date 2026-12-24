@@ -436,6 +436,14 @@ type ForgejoLink = {
   isOwner: bool,
   hookUrl: string,
   hookSecret: string,
+  // The sections that are labels in the repo, and names to begin with when none is.
+  columns: LabelledColumn[],
+  starters: string[],
+}
+
+type LabelledColumn = {
+  sectionId: string,
+  label: string,
 }
 
 type RepoChoice = {
@@ -474,6 +482,8 @@ type ForgejoRepo = {
   name: string,
   labels: ForgejoLabel[],
   people: ForgejoPerson[],
+  // Columns to begin with, when none of its labels is one.
+  starters: string[],
   error: string,
 }
 
@@ -1717,13 +1727,20 @@ component App:
   derive agentSaveError = [agentSaved, agentRemoved].map(m => match m { case some(r) => r.error, case none => "" }).filter(e => e != "").at(0) ?? ""
   state forgejoPick = ""
   derive forgejoOpen = sheet == "forgejo"
+  // The section a label was asked for; "" when it was new columns.
+  state labelAsked = ""
   derive onRepo = forgejoLink.linked && forgejoLink.listId == openList
+  derive repoService = match first(forgejo.providers.filter(p => p.id == forgejoLink.provider)) { case some(p) => p.name, case none => "the repo" }
+  // The open section's label in the repo; "" when it has none. Done has none: it is for closed issues.
+  derive styleLabel = match first(forgejoLink.columns.filter(c => c.sectionId == styleSectionId)) { case some(c) => c.label, case none => "" }
+  derive styleOnRepo = onRepo && styleSectionId != "" && styleSectionId != "none" && !isNew(styleSectionId) && styleSectionId != doneSectionId
+  derive styleLabelError = labelAsked != styleSectionId ? "" : match columnsLabelled { case some(x) => x.error, case none => "" }
   derive boardLinked = onRepo && sheetArg != ""
   state forgejoFrom = ""
   derive forgejoAccounts = forgejo.accounts.filter(a => !boardLinked || a.baseUrl == forgejoLink.baseUrl)
   derive forgejoAccount = match first(forgejoAccounts.filter(a => forgejoFrom == "" || a.id == forgejoFrom)) { case some(a) => a, case none => ForgejoAccount(id="", provider="", baseUrl="", login="", photo="", boards=0) }
   derive accountError = match forgejoConnected { case some(r) => r.error, case none => "" }
-  derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoWatched, forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
+  derive forgejoError = [match forgejoLinked { case some(r) => r.error, case none => "" }].concat([forgejoWatched, forgejoSynced, forgejoPeopleSaved, forgejoUnlinked].concat(labelAsked == "" ? [columnsLabelled] : []).map(m => match m { case some(r) => r.error, case none => "" })).filter(e => e != "").at(0) ?? ""
   // What each connected account can reach, while Settings shows them.
   derive settingsUp = sheet == "settings" || top(nav).name == "settings" ? settingsTab : match first([top(nav)].filter(e => e.name == "settingsPage")) { case some(e) => e.params.page, case none => "" }
   resource accountReposNow = loadAccountRepos(settingsUp == "integrations" ? forgejo.accounts.map(a => a.id).join("\n") : "") as shape AccountRepos else empty()
@@ -1833,7 +1850,7 @@ component App:
   mutation taskNoteTicked as shape Reply queue refreshes taskNotes then saidTaskNoteTicked
   mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
   mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then saidTaskDeleted
-  mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionAdd
+  mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow, forgejoLink then afterSectionAdd
   mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow then saidSubtaskAdded
   mutation subtaskDone as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow then saidSubtaskDone
   mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow then saidSubtaskRenamed
@@ -1853,6 +1870,7 @@ component App:
   mutation agentRemoved as shape Reply queue refreshes agentsNow, members, tasksNow
   mutation forgejoLeft as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
   mutation forgejoLinked as shape ListMade refreshes forgejoLink, listsNow, sectionsNow, tasksNow, members then afterForgejoLinked
+  mutation columnsLabelled as shape Reply refreshes forgejoLink, sectionsNow, tasksNow
   mutation forgejoWatched as shape Reply refreshes forgejoLink
   mutation forgejoSynced as shape Reply refreshes forgejoLink, sectionsNow, tasksNow, members
   mutation forgejoPeopleSaved as shape Reply refreshes members then afterForgejoSent
@@ -1867,7 +1885,7 @@ component App:
   mutation noneRenamed as shape Reply queue refreshes listsNow then afterNoneRename
   mutation tasksSorted as shape Reply queue refreshes tasksNow, sectionsNow, recentTasksNow, dueNow
   mutation sectionTaskAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterSectionTaskAdd
-  mutation sectionRenamed as shape Reply queue refreshes sectionsNow, tasksNow then afterSectionRename
+  mutation sectionRenamed as shape Reply queue refreshes sectionsNow, tasksNow, forgejoLink then afterSectionRename
   mutation sectionStyled as shape Reply queue refreshes sectionsNow then saidSectionStyled
   mutation listQuickAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow then afterListQuickAdd
   mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterNewTaskAdd
@@ -2857,9 +2875,18 @@ component App:
       send forgejoConnected = connectForgejo(provider, address, token)
   action disconnectForgejoNow(id: string):
     send forgejoLeft = disconnectForgejo(id)
-  action linkForgejoNow(labels: string[], people: string[], bots: string[]):
+  action linkForgejoNow(labels: string[], columns: string[], people: string[], bots: string[]):
     if forgejoPick != "" && !pending(forgejoLinked):
-      send forgejoLinked = linkForgejo(sheetArg, forgejoAccount.id, forgejoPick, labels, people, bots)
+      send forgejoLinked = linkForgejo(sheetArg, forgejoAccount.id, forgejoPick, labels, columns, people, bots)
+  action addColumnsNow(names: string[]):
+    if !pending(columnsLabelled):
+      labelAsked = ""
+      send columnsLabelled = labelColumns(openList, "names", names)
+  // The open section's own label in the repo, when it is a column without one.
+  action labelSectionNow:
+    if !pending(columnsLabelled):
+      labelAsked = styleSectionId
+      send columnsLabelled = labelColumns(openList, "sectionIds", [styleSectionId])
   action watchForgejoNow:
     if !pending(forgejoWatched):
       send forgejoWatched = watchForgejo(openList)
@@ -2910,6 +2937,8 @@ component App:
       some(r):
         if !r.ok:
           refused(r.error)
+        elif r.error != "":
+          templateNotice = r.error
       none:
         newCount = newCount
   action editFolderDraft(v: string):
@@ -5311,6 +5340,13 @@ component App:
                         border-radius=10
                         padding="8px 10px"
                         outline="none"
+                      if styleOnRepo:
+                        text (styleLabel != "" ? `Label in ${repoService}: ${styleLabel}` : `This section is only in Notient, not in ${repoService}.`) color="-exact-secondary-label" font="-exact-footnote" testId="section-label"
+                        if styleLabel == "":
+                          button press=labelSectionNow disabled=pending(columnsLabelled) color=(pending(columnsLabelled) ? "-exact-tertiary-label" : "AccentColor") testId="section-make-label":
+                            text (pending(columnsLabelled) ? "Working…" : "Create Label")
+                          if styleLabelError != "" && !pending(columnsLabelled):
+                            text styleLabelError color="-exact-system-red" font="-exact-footnote"
                       IconColorPicker(
                         icon=styleSection.icon,
                         color=styleSection.color,
@@ -6232,6 +6268,14 @@ component App:
                     section:
                       row:
                         input value=styleNameDraft input=editStyleName submit=submitStyleName placeholder="Section name" aria-label="Section name" enterkeyhint="done" appearance="none" testId="section-style-name" flex=1 min-width=0
+                    if styleOnRepo:
+                      section:
+                        text (styleLabel != "" ? `Label in ${repoService}: ${styleLabel}` : `This section is only in Notient, not in ${repoService}.`) color="-exact-secondary-label" font="-exact-footnote" testId="section-label"
+                        if styleLabel == "":
+                          button press=labelSectionNow disabled=pending(columnsLabelled) color=(pending(columnsLabelled) ? "-exact-tertiary-label" : "AccentColor") testId="section-make-label":
+                            text (pending(columnsLabelled) ? "Working…" : "Create Label")
+                          if styleLabelError != "" && !pending(columnsLabelled):
+                            text styleLabelError color="-exact-system-red" font="-exact-footnote"
                     if styleSectionId != "none":
                       section:
                         IconColorPicker(icon=styleSection.icon, color=styleSection.color, paths=iconPathsOf(styleSection.icon, fetchedIcons), query=iconQuery, hits=iconHits.names, queryEdit=editIconQuery, onIcon=pickSectionIcon, onColor=pickSectionColor, onNone=clearSectionStyle)
@@ -6254,6 +6298,7 @@ component App:
                     picked=forgejoPick,
                     pick=pickRepo,
                     make=linkForgejoNow,
+                    addColumns=addColumnsNow,
                     sync=syncForgejoNow,
                     savePeople=saveForgejoPeopleNow,
                     unlink=unlinkForgejoNow,
@@ -6261,7 +6306,7 @@ component App:
                     service=(match first(forgejo.providers.filter(p => p.id == (boardLinked ? forgejoLink.provider : forgejoAccount.provider))) { case some(p) => p.name, case none => "" }),
                     copy=copyUrl,
                     close=back,
-                    busy=(pending(forgejoLinked) || pending(forgejoWatched) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
+                    busy=(pending(columnsLabelled) || pending(forgejoLinked) || pending(forgejoWatched) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
                     error=forgejoError
                   )
               if e.name == "privacy":
@@ -6642,6 +6687,7 @@ component App:
                 picked=forgejoPick,
                 pick=pickRepo,
                 make=linkForgejoNow,
+                addColumns=addColumnsNow,
                 sync=syncForgejoNow,
                 savePeople=saveForgejoPeopleNow,
                 unlink=unlinkForgejoNow,
@@ -6649,7 +6695,7 @@ component App:
                 service=(match first(forgejo.providers.filter(p => p.id == (boardLinked ? forgejoLink.provider : forgejoAccount.provider))) { case some(p) => p.name, case none => "" }),
                 copy=copyUrl,
                 close=closeSheet,
-                busy=(pending(forgejoLinked) || pending(forgejoWatched) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
+                busy=(pending(columnsLabelled) || pending(forgejoLinked) || pending(forgejoWatched) || pending(forgejoSynced) || pending(forgejoPeopleSaved) || pending(forgejoUnlinked)),
                 error=forgejoError
               )
             if sheet == "manageCalendars":
@@ -11047,6 +11093,7 @@ component ForgejoSheet:
     picked: string
     pick: action
     make: action
+    addColumns: action
     sync: action
     savePeople: action
     unlink: action
@@ -11058,13 +11105,21 @@ component ForgejoSheet:
     error: string
   // What the person switched from what it was, by name: the lists arrive after the sheet opens.
   state flips: string[] = []
+  // Names for labels to make, as typed; "=" until then.
+  state typed = "="
+  derive starters = linked ? link.starters : repo.starters
+  derive startText = typed == "=" ? starters.join(", ") : typed
+  derive startNames = starters.length == 0 ? [] : startText.split(",").map(x => x.trim()).filter(x => x != "")
   derive columns = repo.labels.filter(l => l.column != flips.includes(`label:${l.id}`))
   derive chosen = people.filter(p => (linked ? p.onBoard : true) != flips.includes(`on:${p.login}`))
   derive bots = chosen.filter(p => p.isBot != flips.includes(`bot:${p.login}`))
   action flip(key: string, checked: bool):
     flips = flips.includes(key) ? flips.filter(x => x != key) : flips.concat([key])
+  action typeNames(v: string):
+    typed = v
   action choose(v: string):
     flips = []
+    typed = "="
     pick(v)
   view:
     header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
@@ -11109,6 +11164,10 @@ component ForgejoSheet:
                 text l.name flex=1 min-width=0
                 input type="checkbox" checked=(l.column != flips.includes(`label:${l.id}`)) change=flip(`label:${l.id}`) aria-label=`Column for ${l.name}` testId=`forgejo-label-${l.name}` outline="none"
             text "Issues without one go to Uncategorized, and closed ones to Done." color="-exact-secondary-label" font="-exact-footnote"
+        if picked != "" && repo.name == picked && starters.length > 0:
+          section:
+            text "This repo has no status labels. Notient can make these, one for each column. Change the names, or leave none." color="-exact-secondary-label" font="-exact-footnote"
+            input value=startText input=typeNames placeholder="Planned, In Progress" aria-label="New columns, with commas between them" testId="forgejo-starters" appearance="none" width="100%" min-width=0 outline="none"
       else:
         section:
           row gap=8:
@@ -11119,6 +11178,12 @@ component ForgejoSheet:
             text (busy ? "Working…" : "Sync Now")
           link href=`${link.url}/issues` testId="forgejo-open":
             text `Open in ${service}`
+        if starters.length > 0 && account.id != "":
+          section:
+            text `None of this board’s columns is a label in ${service} yet. Notient can make these, one for each column.` color="-exact-secondary-label" font="-exact-footnote"
+            input value=startText input=typeNames placeholder="Planned, In Progress" aria-label="New columns, with commas between them" testId="forgejo-starters" appearance="none" width="100%" min-width=0 outline="none"
+            button press=addColumns(startNames) disabled=(busy || startNames.length == 0) color=(busy || startNames.length == 0 ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-add-columns":
+              text (busy ? "Working…" : "Add Columns")
       if account.id != "" && (linked ? link.isOwner : picked != "" && repo.name == picked) && people.length > 0:
         section:
           text "People to assign. Bots can be given issues, but get no notifications." color="-exact-secondary-label" font="-exact-footnote"
@@ -11139,7 +11204,7 @@ component ForgejoSheet:
           text error color="-exact-system-red" testId="forgejo-error"
       if account.id != "" && !linked && picked != "" && repo.name == picked:
         section:
-          button press=make(columns.map(l => l.id), chosen.map(p => p.login), bots.map(p => p.login)) disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-link":
+          button press=make(columns.map(l => l.id), startNames, chosen.map(p => p.login), bots.map(p => p.login)) disabled=busy color=(busy ? "-exact-tertiary-label" : "AccentColor") testId="forgejo-link":
             text (busy ? "Linking…" : fresh ? "Create Board" : `Link to ${picked}`)
       if linked && link.hookUrl != "" && !link.live:
         section:

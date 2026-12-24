@@ -84,7 +84,13 @@ export async function startFakeGithub() {
       i.updated_at = now();
     };
     if (rest === "") return answer(200, { name: "app", owner: { login: "mona" }, has_issues: true });
-    if (rest === "/labels") return req.method === "GET" ? page(repo.labels) : answer(201, label(body.name));
+    if (rest === "/labels") return req.method === "GET" ? page(repo.labels) : answer(201, Object.assign(label(body.name), body.color ? { color: body.color } : {}));
+    if (rest.startsWith("/labels/")) {
+      const l = repo.labels.find((x) => x.name === decodeURIComponent(rest.slice(8)));
+      if (!l) return answer(404, { message: "Not Found" });
+      for (const i of repo.issues) i.labels = i.labels.map((n) => (n === l.name ? body.new_name : n));
+      return answer(200, Object.assign(l, { name: body.new_name }));
+    }
     if (rest === "/assignees") return page(["mona", "robo"].map(user));
     if (rest === "/hooks") return repo.hooks.push(body) && answer(201, { id: 77 });
     if (rest === "/hooks/77") return (repo.hooks.length = 0), answer(204);

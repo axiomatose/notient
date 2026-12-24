@@ -45,7 +45,7 @@ const updateSchema = z
     },
   );
 
-export function createTaskSectionsRouter({ repos, requireAuth }) {
+export function createTaskSectionsRouter({ repos, requireAuth, forgejo = null }) {
   const router = Router();
   const access = createListAccess(repos);
 
@@ -103,7 +103,16 @@ export function createTaskSectionsRouter({ repos, requireAuth }) {
         data,
       });
 
-      res.status(201).json({ section });
+      // On a repo's board a column is a label there. Without one it still works, here only: `labelError` says why.
+      let labelError;
+      const link = repos.forgejo.linkFor(section.listId);
+      if (link && forgejo && section.name.trim().toLowerCase() !== "done") {
+        await forgejo.addColumns(link, { sectionIds: [section.id] }, req.auth.userId).catch((error) => {
+          if (!(error instanceof HttpError)) throw error;
+          labelError = error.message;
+        });
+      }
+      res.status(201).json({ section, ...(labelError ? { labelError } : {}) });
     })().catch((error) => {
       if (error instanceof z.ZodError) {
         next(new HttpError(400, "Invalid request body", "invalid_body"));
@@ -118,6 +127,9 @@ export function createTaskSectionsRouter({ repos, requireAuth }) {
       const { deviceId } = req.auth;
       const input = await updateSchema.parseAsync(req.body ?? {});
       const userId = access.writeAs(access.forSection(req.params.id, req.auth.userId), req.auth.userId);
+
+      const old = input.name !== undefined && forgejo ? repos.taskSections.findAnyById(req.params.id) : null;
+      if (old && !old.deletedAt && old.name !== input.name) await forgejo.renameColumn(old, input.name, req.auth.userId); // there first
 
       const section = repos.taskSections.update({
         userId,
