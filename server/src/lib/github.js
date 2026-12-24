@@ -229,10 +229,11 @@ export function createGithubClient(baseUrl, token) {
           ...PRIORITIES.filter((p) => f.priority?.values.includes(p.value)),
         ];
       },
-      async createLabel(label) {
-        const l = await request("POST", `${at}/labels`, { name: label, color: "8e8e93" });
+      async createLabel(label, { color = "#8e8e93" } = {}) {
+        const l = await request("POST", `${at}/labels`, { name: label, color: color.replace(/^#/, "") });
         return { id: l.id, name: l.name, color: l.color };
       },
+      renameLabel: (label, name) => request("PATCH", `${at}/labels/${encodeURIComponent(label.name)}`, { new_name: name }),
       assignees: async () => (await all(`${at}/assignees`)).map(person),
       async issues(query) {
         const f = await fields();

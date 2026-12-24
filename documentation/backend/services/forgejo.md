@@ -44,6 +44,14 @@ Repo → server: webhook. Server → app: the existing `/live` WebSocket. (Neith
 
 Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card cannot change list, nor another card move onto a linked board.
 
+## Columns and their labels (`labelColumn`, `addColumns`, `renameColumn` in `forgejoSync.js`)
+- **New column** on a linked board (`POST /task-sections`): label `status/<name>` (the scope most of the board's columns have; exclusive on Forgejo). One the repo has by that name is used; never two columns on one label. No account or a refusal: the column is made here only, `labelError` says why
+- **A column without a label:** `POST /forgejo/links/:listId/columns {sectionIds}`. Its cards' issues get the label BEFORE the column is tied to it, else `sectionFor` sends them to Uncategorized; then a full sync
+- **None yet:** `starters` (Planned, In Progress, Review, Waiting) comes with a repo without status labels and with a link without labelled columns (there the board’s own column names, if it has any); `newColumns` on linking or `{names}` on `…/columns` make them, before Done
+- **Rename** (`PATCH /task-sections/:id {name}`): the label first, same id and scope. 409 and nothing changes when the name is taken. GitHub's statuses, a person without an account, a label deleted there: only the name here
+- **Done** never has a label: it would stop closing issues (`doneIsFree`)
+- Deleting a section leaves its label in the repo (the app has no way to delete one)
+
 ## Pull requests and blocks (`applyExtras`, `decorate` in `forgejoSync.js`)
 - Shown on `GET /tasks/board` and `GET /tasks?listId`; read with every sync; a token that may not read them still gets its board
 - **Pull requests:** `forgejo_pulls`, all open and the last 50 closed. GitHub: `closingIssuesReferences` (one GraphQL query with checks and review). Forgejo has no such list: its title and text are read for "closes #1, #2" (`closes()`), checks and reviews asked for those only
@@ -72,8 +80,9 @@ Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card
 | `GET /forgejo/accounts`, `POST {provider, baseUrl?, token}`, `DELETE /:id` | own accounts, one per server |
 | `GET /forgejo/accounts/:id/repos`, `GET …/repos/:owner/:repo` | choices; labels (column order suggested) and people |
 | `GET /forgejo/links/:listId` | `{link}` or `{link: null}`; `webhook {url, secret}` for the owner |
-| `POST /forgejo/links {listId?, accountId, owner, repo, labelIds[], people[{login, isBot}]}` | owner; makes sections, board view, Done; without `listId` a new list named after the repo |
+| `POST /forgejo/links {listId?, accountId, owner, repo, labelIds[], newColumns[]?, people[{login, isBot}]}` | owner; makes sections, board view, Done; without `listId` a new list named after the repo |
 | `DELETE /forgejo/links/:listId` | cards stay; linking again adopts them by issue url |
+| `POST /forgejo/links/:listId/columns {names[]?, sectionIds[]?}` | labels for columns; anyone who may write, as themselves |
 | `POST /forgejo/links/:listId/sync` | now |
 | `GET/PUT /forgejo/links/:listId/people` | owner |
 

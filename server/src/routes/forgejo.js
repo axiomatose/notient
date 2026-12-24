@@ -10,16 +10,18 @@ import { HttpError } from "../errors.js";
 import { createListAccess } from "../lib/listAccess.js";
 import { PROVIDERS, providerOf } from "../lib/integrations.js";
 import { normalizeBase } from "../lib/forgejo.js";
-import { guessBot, priorityOf } from "../lib/forgejoSync.js";
+import { STARTERS, guessBot, priorityOf } from "../lib/forgejoSync.js";
 
 const accountSchema = z.object({ provider: z.string().max(30).default("forgejo"), baseUrl: z.string().trim().max(500).default(""), token: z.string().trim().min(10).max(500) });
 const person = z.object({ login: z.string().trim().min(1).max(100), isBot: z.boolean() });
+const columnNames = z.array(z.string().trim().min(1).max(50)).max(12).default([]);
 const linkSchema = z.object({
   listId: z.string().trim().min(1).optional(), // none: a new list named after the repo
   accountId: z.string().trim().min(1),
   owner: z.string().trim().min(1).max(100),
   repo: z.string().trim().min(1).max(100),
   labelIds: z.array(z.number().int()).max(30),
+  newColumns: columnNames, // labels are made for these
   people: z.array(person).max(200).default([]),
 });
 
@@ -98,6 +100,13 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
       return { login: a.login, name: a.full_name || a.login, avatarUrl: a.avatar_url ?? "", isBot: known?.isBot ?? (a.is_bot === true || guessBot(a.login)), onBoard: onBoard.has(a.login) };
     });
   };
+  /** Names for labels to begin with: the columns the board has already, else the usual ones. None once a column is a label. */
+  function startersFor(link) {
+    if (link.columns.length > 0) return [];
+    const own = repos.taskSections.list({ userId: repos.taskLists.findByIdOnly(link.listId)?.userId, listId: link.listId }).map((s) => s.name.trim());
+    const names = own.filter((name) => name !== "" && name.toLowerCase() !== "done");
+    return names.length > 0 ? names : STARTERS;
+  }
   async function linkShown(link, userId) {
     const mine = repos.taskLists.findByIdOnly(link.listId)?.userId === userId;
     return {
@@ -109,6 +118,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
       repo: link.repo,
       url: `${link.baseUrl}/${link.owner}/${link.repo}`,
       columns: link.columns,
+      starters: startersFor(link),
       syncedAt: link.syncedAt,
       error: link.lastError,
       canEdit: Boolean(store.accountFor(userId, link.baseUrl)),
@@ -154,8 +164,10 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     const account = ownAccount(req.params.id, req.auth.userId);
     const seen = await forgejo.look(account, req.params.owner, req.params.repo);
     const hasStatuses = seen.labels.some((l) => l.status);
+    const isColumn = (l) => (hasStatuses ? STARTS.includes(l.name) : /^status\//i.test(l.name));
     res.json({
-      labels: inOrder(seen.labels.filter((l) => !l.is_archived && !l.closes && priorityOf(l.name) === null)).map((l) => ({ id: l.id, name: l.name, color: `#${l.color.replace(/^#/, "")}`, column: hasStatuses ? STARTS.includes(l.name) : /^status\//i.test(l.name) })),
+      starters: seen.labels.some(isColumn) ? [] : STARTERS,
+      labels: inOrder(seen.labels.filter((l) => !l.is_archived && !l.closes && priorityOf(l.name) === null)).map((l) => ({ id: l.id, name: l.name, color: `#${l.color.replace(/^#/, "")}`, column: isColumn(l) })),
       people: personShown(null, seen.people.map((p) => ({ ...p, baseUrl: account.baseUrl }))),
     });
   }));
@@ -179,7 +191,7 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     }
     let link;
     try {
-      link = await forgejo.link({ list, account, owner: input.owner, name: input.repo, labelIds: input.labelIds, people: input.people });
+      link = await forgejo.link({ list, account, owner: input.owner, name: input.repo, labelIds: input.labelIds, newColumns: input.newColumns, people: input.people });
     } catch (error) {
       if (fresh) repos.taskLists.update({ userId: list.userId, id: list.id, data: { deletedAt: Date.now() } });
       throw error;
@@ -202,6 +214,19 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     const account = store.accountFor(req.auth.userId, link.baseUrl);
     if (!account) throw new HttpError(409, "Connect your account again first.", "forgejo_account_needed");
     await forgejo.watch(link, account);
+    res.json({ link: await linkShown(store.link(link.id), req.auth.userId) });
+  }));
+
+  // Labels for columns: new ones by name, or ones the board has already.
+  router.post("/links/:listId/columns", handle(async (req, res) => {
+    const input = z.object({ names: columnNames, sectionIds: z.array(z.string().trim().min(1)).max(30).default([]) }).parse(req.body ?? {});
+    const { listId } = req.params;
+    const may = access.forList(listId, req.auth.userId);
+    if (!may) throw new HttpError(404, "Task list not found", "task_list_not_found");
+    access.writeAs(may, req.auth.userId);
+    const link = store.linkFor(listId);
+    if (!link) throw new HttpError(404, "This list is not linked to a repo", "forgejo_not_linked");
+    await forgejo.addColumns(link, input, req.auth.userId);
     res.json({ link: await linkShown(store.link(link.id), req.auth.userId) });
   }));
 

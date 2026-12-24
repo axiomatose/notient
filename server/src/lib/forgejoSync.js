@@ -50,6 +50,22 @@ export const columnName = (label) =>
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(" ") || label;
 
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+const slugOf = (name) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+const scopeOf = (label) => label.slice(0, label.lastIndexOf("/") + 1);
+/** "In Progress" as "status/in-progress", in the scope most of the board's other columns have. */
+export function labelFor(name, columns = []) {
+  const slug = slugOf(name);
+  if (!slug) throw new HttpError(400, "A label needs a name with letters or numbers in it.", "invalid_label");
+  const scopes = columns.map((c) => scopeOf(c.labelName)).filter(Boolean);
+  const count = (s) => scopes.filter((x) => x === s).length;
+  return `${scopes.reduce((best, s) => (count(s) > count(best) ? s : best), scopes[0] ?? "status/")}${slug}`;
+}
+/** Columns for a repo that has none, and their colours. */
+export const STARTERS = ["Planned", "In Progress", "Review", "Waiting"];
+const STARTER_COLORS = { planned: "#007AFF", "in-progress": "#FF9500", review: "#AF52DE", waiting: "#8E8E93" };
+const colorFor = (name, color) => (/^#[0-9a-f]{6}$/i.test(color ?? "") ? color : (STARTER_COLORS[slugOf(name)] ?? "#8E8E93"));
+
 const nameOf = (x) => providerOf(x.provider)?.name ?? "the repo’s server";
 
 export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }) {
@@ -555,6 +571,89 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
 
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+  /** The repo's label for a new column: one it has by that name (or GitHub's status of that name), else made now. */
+  async function labelNamed(repo, labels, title, { columns = [], color } = {}) {
+    if (isDoneName({ name: title })) throw new HttpError(409, "Done is for closed issues, so it has no label.", "invalid_label");
+    const name = labelFor(title, columns);
+    const label = labels.find((l) => l.status && !l.closes && sameName(l.name, title.trim())) ?? labels.find((l) => sameName(l.name, name));
+    return label ?? repo.createLabel(name, { color: colorFor(title, color), exclusive: true });
+  }
+
+  /**
+   * Ties a column to a label. The cards in it get the label first: once the column has one, a card whose issue lacks it
+   * would go back to Uncategorized. A refusal on the way leaves the column as it was; asking again goes on from there.
+   */
+  async function labelColumn(link, sectionId, userId) {
+    const section = boardOf(link).sections.find((s) => s.id === sectionId);
+    if (!section) throw new HttpError(404, "Task section not found", "task_section_not_found");
+    if (link.columns.some((c) => c.sectionId === sectionId)) return;
+    const repo = await repoAs(link, userId);
+    const label = await labelNamed(repo, await repo.labels(), section.name, { columns: link.columns, color: section.color });
+    const taken = () => {
+      if (store.link(link.id)?.columns.some((c) => c.labelId === label.id)) throw new HttpError(409, `Another column has the label ${label.name}.`, "invalid_label");
+    };
+    taken();
+    const others = new Set(link.columns.map((c) => c.labelId));
+    for (const row of store.issues(link.id)) {
+      const task = repos.tasks.findAnyById(row.taskId);
+      if (!task || task.deletedAt || task.isDone || task.sectionId !== sectionId) continue;
+      const had = (await repo.issue(row.number)).labels ?? [];
+      if (!had.some((l) => l.id === label.id)) await repo.setLabels(row.number, [...had.map((l) => l.id).filter((id) => !others.has(id)), label.id], had);
+    }
+    taken();
+    const now = store.link(link.id); // again: another column may have been added meanwhile
+    if (!now || now.columns.some((c) => c.sectionId === sectionId)) return;
+    store.setColumns(link.id, [...now.columns, { sectionId, labelId: label.id, labelName: label.name }]);
+    sync(link.id, { full: true }).catch(() => {}); // cards the label was on already
+  }
+
+  /** Columns with labels for a linked board: `names` are new ones, `sectionIds` are there already. */
+  async function addColumns(link, { names = [], sectionIds = [] }, userId) {
+    await repoAs(link, userId); // before anything is made
+    names.filter((name) => !isDoneName({ name })).forEach((name) => labelFor(name)); // all of them, before one is made
+    const board = boardOf(link);
+    const ids = [...sectionIds];
+    // New ones go before Done, when that is the last.
+    const last = board.sections.at(-1);
+    const [low, high] = last && last === board.done ? [board.sections.at(-2)?.sortOrder ?? (last.sortOrder ?? 0) - 1, last.sortOrder ?? 0] : [null, null];
+    for (const [i, name] of names.entries()) {
+      if (isDoneName({ name })) continue;
+      const old = board.sections.find((s) => sameName(s.name.trim(), name));
+      if (!old) board.sections.push(newSection(board.userId, link.listId, board.sections, name, colorFor(name), high === null ? undefined : low + ((high - low) * (i + 1)) / (names.length + 1)));
+      ids.push((old ?? board.sections.at(-1)).id);
+    }
+    try {
+      for (const id of new Set(ids)) await labelColumn(store.link(link.id), id, userId);
+    } finally {
+      liveHub?.listChanged(link.listId, null);
+    }
+  }
+
+  /** Renames a column's label with it, there first. The label keeps its scope, and its issues. */
+  async function renameColumn(section, name, userId) {
+    const link = store.linkFor(section.listId);
+    const column = link?.columns.find((c) => c.sectionId === section.id);
+    if (!column) return;
+    if (isDoneName({ name }) && !isDoneName(section)) throw new HttpError(409, "Done is for closed issues. This column has a label, so give it another name.", "invalid_label");
+    // GitHub's own statuses have fixed names, and someone without an account only changes what Notient calls it.
+    if (column.labelId < 0 || slugOf(name) === slugOf(section.name) || !(store.accountFor(userId, link.baseUrl) || isAgent(userId))) return;
+    const wanted = `${scopeOf(column.labelName)}${labelFor(name).slice("status/".length)}`;
+    const repo = await repoAs(link, userId);
+    const labels = await repo.labels();
+    const label = labels.find((l) => l.id === column.labelId);
+    if (!label) return; // deleted there
+    if (label.name !== wanted) {
+      if (labels.some((l) => l.id !== label.id && sameName(l.name, wanted))) throw new HttpError(409, `The repo already has a label ${wanted}.`, "invalid_label");
+      await repo.renameLabel(label, wanted);
+    }
+    store.setColumns(link.id, store.link(link.id).columns.map((c) => (c.labelId === label.id ? { ...c, labelName: wanted } : c)));
+  }
+
+  function newSection(userId, listId, sections, name, color, sortOrder = Math.max(0, ...sections.map((s) => s.sortOrder ?? 0)) + 1) {
+    const now = Date.now();
+    return repos.taskSections.create({ userId, data: { id: nanoid(), listId, name, color, sortOrder, createdAt: now, updatedAt: now } });
+  }
+
   /**
    * Sends a task's changes to its issue. Returns what to call once they are kept here too, or null when the task is no
    * issue or nothing Forgejo knows of changed. Throws (and nothing is kept) when Forgejo refuses.
@@ -755,25 +854,31 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return { info, labels, people: people ?? [] };
   }
 
-  /** Links a list to a repo: a column for each label given, in that order, and Done for finished issues. */
-  async function link({ list, account, owner, name, labelIds, people }) {
+  /** Links a list to a repo: a column for each label given, in that order, then `newColumns` by name, and Done for finished issues. */
+  async function link({ list, account, owner, name, labelIds, newColumns = [], people }) {
     const seen = await look(account, owner, name);
     const chosen = labelIds.map((id) => {
       const label = seen.labels.find((l) => l.id === id);
       if (!label) throw new HttpError(400, "One of those labels is not in the repo.", "invalid_label");
-      return label;
+      return { label, title: columnName(label.name) };
     });
+    const columnNames = newColumns.filter((title) => !isDoneName({ name: title }));
+    columnNames.forEach((title) => labelFor(title)); // all of them, before one is made
+    const repo = (await clientFor(account)).repo(seen.info.owner.login, seen.info.name);
+    for (const title of columnNames) {
+      const label = await labelNamed(repo, seen.labels, title);
+      if (!seen.labels.includes(label)) seen.labels.push(label);
+      if (!chosen.some((c) => c.label.id === label.id)) chosen.push({ label, title });
+    }
     const sections = repos.taskSections.list({ userId: list.userId, listId: list.id });
-    let last = Math.max(0, ...sections.map((s) => s.sortOrder ?? 0));
     const sectionNamed = (title, color) => {
       const old = sections.find((s) => s.name.trim().toLowerCase() === title.toLowerCase());
       if (old) return old;
-      const now = Date.now();
-      const made = repos.taskSections.create({ userId: list.userId, data: { id: nanoid(), listId: list.id, name: title, color, sortOrder: ++last, createdAt: now, updatedAt: now } });
+      const made = newSection(list.userId, list.id, sections, title, color);
       sections.push(made);
       return made;
     };
-    const columns = chosen.map((l) => ({ sectionId: sectionNamed(columnName(l.name), `#${l.color.replace(/^#/, "")}`).id, labelId: l.id, labelName: l.name }));
+    const columns = chosen.map(({ label: l, title }) => ({ sectionId: sectionNamed(title, `#${l.color.replace(/^#/, "")}`).id, labelId: l.id, labelName: l.name }));
     if (new Set(columns.map((c) => c.sectionId)).size < columns.length) {
       throw new HttpError(400, "Two of those labels would have the same column.", "invalid_label");
     }
@@ -834,5 +939,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { notifyWith: (service) => (push_ = service), connect, watch, unwatch, repos: repos_, look, link, setPeople, sync, syncAll, push, create, comment, removeComment, check, history, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { notifyWith: (service) => (push_ = service), connect, watch, unwatch, repos: repos_, look, link, addColumns, renameColumn, setPeople, sync, syncAll, push, create, comment, removeComment, check, history, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

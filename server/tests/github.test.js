@@ -58,6 +58,26 @@ describe("github boards", () => {
     expect(repos).toEqual([{ owner: "mona", name: "app", fullName: "mona/app", openIssues: 2, canWrite: true }]);
   });
 
+  it("makes and renames labels for columns, and leaves GitHub's own statuses alone", async () => {
+    const add = await agent.post("/task-sections").set(me).send({ listId, name: "Up Next", sortOrder: 90 });
+    expect(add.body.labelError).toBeUndefined();
+    expect(hub.repo.labels.map((l) => l.name)).toContain("status/up-next");
+    await patch("Two", { sectionId: add.body.section.id });
+    expect(issue(2)).toMatchObject({ status: "Backlog", labels: ["status/up-next"] });
+    const rename = async (id, name) => (await agent.patch(`/task-sections/${id}`).set(me).send({ name })).status;
+    expect(await rename(add.body.section.id, "Soon")).toBe(200);
+    expect(issue(2).labels).toEqual(["status/soon"]);
+    expect(await rename(await section("Later"), "Some Day")).toBe(200); // it had no scope, and gets none
+    expect(hub.repo.labels.map((l) => l.name)).toContain("some-day");
+    const before = hub.repo.labels.length;
+    expect(await rename(await section("Todo"), "To Start")).toBe(200);
+    expect(hub.repo.labels).toHaveLength(before);
+    await sync();
+    await sync();
+    expect((await card("Two")).sectionId).toBe(await section("Soon"));
+    expect(await card("One")).toMatchObject({ sectionId: await section("In Progress") });
+  });
+
   it("moves between statuses and labels", async () => {
     expect((await patch("Two", { sectionId: await section("In Review") })).status).toBe(200);
     expect(issue(2).status).toBe("In review");

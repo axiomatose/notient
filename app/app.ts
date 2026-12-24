@@ -135,6 +135,7 @@ import {
   connectForgejoSource,
   disconnectForgejoSource,
   linkForgejoSource,
+  labelColumnsSource,
   saveForgejoPeopleSource,
   watchForgejoSource,
   syncForgejoSource,
@@ -536,8 +537,11 @@ export function connectForgejo(provider: string, address: string, token: string)
 export function disconnectForgejo(accountId: string): Promise<Result<'disconnectForgejo'>> {
   return run(disconnectForgejoSource, [accountId]);
 }
-export function linkForgejo(listId: string, accountId: string, name: string, labelIds: string[], people: string[], bots: string[]): Promise<Result<'linkForgejo'>> {
-  return run(linkForgejoSource, [listId, accountId, name, labelIds, people, bots]);
+export function linkForgejo(listId: string, accountId: string, name: string, labelIds: string[], columns: string[], people: string[], bots: string[]): Promise<Result<'linkForgejo'>> {
+  return run(linkForgejoSource, [listId, accountId, name, labelIds, columns, people, bots]);
+}
+export function labelColumns(listId: string, kind: string, values: string[]): Promise<Result<'labelColumns'>> {
+  return run(labelColumnsSource, [listId, kind, values]);
 }
 export function saveForgejoPeople(listId: string, people: string[], bots: string[]): Promise<Result<'saveForgejoPeople'>> {
   return run(saveForgejoPeopleSource, [listId, people, bots]);

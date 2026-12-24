@@ -271,6 +271,121 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect((await agent.get("/task-lists").set(me.auth)).body.lists).toHaveLength(lists.length);
   });
 
+  const labelNames = async () => (await api("GET", `${repo}/labels`)).map((l) => l.name);
+  const column = async (name) => (await agent.get(`/forgejo/links/${listId}`).set(me.auth)).body.link.columns.find((c) => c.labelName === name);
+  const addSection = (name, who = me) => agent.post("/task-sections").set(who.auth).send({ listId, name, sortOrder: 50 });
+  const settle = async () => { await sync(); await sync(); }; // the one a new label starts, then one more
+
+  it("makes a label for a new column, and moves issues with it", async () => {
+    const made = await addSection("QA Ready");
+    expect(made.status).toBe(201);
+    expect(made.body.labelError).toBeUndefined();
+    expect(await column("status/qa-ready")).toMatchObject({ sectionId: made.body.section.id });
+    const label = (await api("GET", `${repo}/labels`)).find((l) => l.name === "status/qa-ready");
+    expect(label.exclusive).toBe(true);
+    await patch((await card("One")).id, { sectionId: made.body.section.id });
+    expect(names(await issue(1))).toEqual(["bug", "priority/1", "status/qa-ready"]);
+    await settle();
+    expect(await card("One")).toMatchObject({ sectionId: made.body.section.id, tags: ["bug"] });
+    // A tag is an ordinary label.
+    await patch((await card("One")).id, { tags: ["bug", "area/x"] });
+    expect((await api("GET", `${repo}/labels`)).find((l) => l.name === "area/x").exclusive).toBe(false);
+  });
+
+  it("uses a label the repo has, and gives Done none", async () => {
+    const { id } = await api("POST", `${repo}/labels`, { name: "status/review", color: "#0e8a16", exclusive: true });
+    await addSection("Review");
+    expect(await column("status/review")).toMatchObject({ labelId: id });
+    await api("PUT", `${repo}/issues/2/labels`, { labels: [id] });
+    await settle();
+    expect((await card("Two")).sectionId).toBe(await section("Review"));
+    const again = await addSection("Review");
+    expect(again.status).toBe(201);
+    expect(again.body.labelError).toMatch(/Another column/);
+    const before = await labelNames();
+    expect((await addSection("done")).body.labelError).toBeUndefined();
+    expect(await labelNames()).toEqual(before);
+    await patch((await card("Two")).id, { sectionId: await section("Done"), isDone: true });
+    expect((await issue(2)).state).toBe("closed");
+  });
+
+  it("labels a column that has cards already, and they stay in it", async () => {
+    await agent.delete(`/forgejo/accounts/${account.id}`).set(me.auth); // so that it gets none
+    const later = (await addSection("Later")).body.section;
+    await agent.post("/forgejo/accounts").set(me.auth).send({ baseUrl: forge.url, token: forge.token("mike") });
+    await patch((await card("One")).id, { sectionId: later.id });
+    expect(names(await issue(1))).toEqual(["bug", "priority/1"]);
+    const other = (await agent.post("/task-lists").set(me.auth).send({ name: "Mine" })).body.list.id;
+    await agent.post("/task-sections").set(me.auth).send({ listId: other, name: "Ideas" });
+    const name = repo.split("/").at(-1);
+    const again = (await agent.get("/forgejo/accounts").set(me.auth)).body.accounts[0].id;
+    const linked = await agent.post("/forgejo/links").set(me.auth).send({ listId: other, accountId: again, owner: "mike", repo: name, labelIds: [] });
+    expect(linked.body.link.starters).toEqual(["Ideas"]); // its own columns, not four more
+    const res = await agent.post(`/forgejo/links/${listId}/columns`).set(me.auth).send({ sectionIds: [later.id] });
+    expect(res.status).toBe(200);
+    expect(names(await issue(1))).toEqual(["bug", "priority/1", "status/later"]);
+    await settle();
+    expect(await card("One")).toMatchObject({ sectionId: later.id, tags: ["bug"] });
+    expect((await card("Two")).sectionId).toBe(null);
+    expect((await agent.post(`/forgejo/links/${listId}/columns`).set((await signUp("Eve")).auth).send({ sectionIds: [later.id] })).status).toBe(404);
+  });
+
+  it("renames a column's label with it", async () => {
+    const id = await section("Planned");
+    const rename = (name) => agent.patch(`/task-sections/${id}`).set(me.auth).send({ name });
+    expect((await rename("PLANNED")).status).toBe(200);
+    expect(await labelNames()).toContain("status/planned");
+    expect((await rename("Up Next")).status).toBe(200);
+    expect(await labelNames()).toContain("status/up-next");
+    expect(await labelNames()).not.toContain("status/planned");
+    expect(await column("status/up-next")).toMatchObject({ sectionId: id, labelId: labels["status/planned"] });
+    await settle();
+    expect((await card("One")).sectionId).toBe(id);
+    // Refused: nothing changes, here or there.
+    for (const [name, says] of [["In progress", /already has a label/], ["Done", /closed issues/], ["🙂", /letters/]]) {
+      const res = await rename(name);
+      expect(res.body.message).toMatch(says);
+      expect(await section("Up Next")).toBe(id);
+    }
+    expect((await agent.patch(`/task-sections/${id}`).set(me.auth).send({ color: "#112233" })).status).toBe(200);
+    expect(await labelNames()).toContain("status/up-next");
+  });
+
+  it("starts a repo without labels off with columns", async () => {
+    const name = `e${nanoid(8).replace(/[^a-z0-9]/gi, "x")}`;
+    await api("POST", "/user/repos", { name });
+    const at = `/forgejo/accounts/${account.id}/repos/mike/${name}`;
+    const { starters, labels: none } = (await agent.get(at).set(me.auth)).body;
+    expect([starters, none]).toEqual([["Planned", "In Progress", "Review", "Waiting"], []]);
+    expect((await agent.get(at.replace(name, repo.split("/").at(-1))).set(me.auth)).body.starters).toEqual([]);
+    const link = (body) => agent.post("/forgejo/links").set(me.auth).send({ accountId: account.id, owner: "mike", repo: name, labelIds: [], ...body });
+    const sectionsOf = async (id) => (await agent.get("/tasks/board").query({ listId: id }).set(me.auth)).body.sections.map((s) => s.name);
+    const made = (await link({ newColumns: ["Planned", "QA Ready"] })).body.link;
+    expect(made.columns.map((c) => c.labelName)).toEqual(["status/planned", "status/qa-ready"]);
+    expect(await sectionsOf(made.listId)).toEqual(["Planned", "QA Ready", "Done"]);
+    // A board linked before, with nothing but Done.
+    const bare = (await link({})).body.link;
+    expect(bare.starters).toHaveLength(4);
+    const add = (names) => agent.post(`/forgejo/links/${bare.listId}/columns`).set(me.auth).send({ names });
+    expect((await add(["Planned", "🙂"])).status).toBe(400);
+    expect(await sectionsOf(bare.listId)).toEqual(["Done"]); // all or none
+    const res = await agent.post(`/forgejo/links/${bare.listId}/columns`).set(me.auth).send({ names: bare.starters });
+    expect(res.body.link.starters).toEqual([]);
+    expect(await sectionsOf(bare.listId)).toEqual(["Planned", "In Progress", "Review", "Waiting", "Done"]);
+    expect((await api("GET", `/repos/mike/${name}/labels`)).map((l) => l.name).sort()).toEqual(["status/in-progress", "status/planned", "status/qa-ready", "status/review", "status/waiting"]);
+  });
+
+  it("keeps a column here only when the person has no account there", async () => {
+    await agent.delete(`/forgejo/accounts/${account.id}`).set(me.auth);
+    const before = await labelNames();
+    const made = await addSection("Someday");
+    expect(made.status).toBe(201);
+    expect(made.body.labelError).toMatch(/connect your own/);
+    expect(await labelNames()).toEqual(before);
+    expect((await agent.patch(`/task-sections/${await section("Planned")}`).set(me.auth).send({ name: "Soon" })).status).toBe(200);
+    expect(await labelNames()).toEqual(before);
+  });
+
   it("answers a webhook only with the right signature", async () => {
     const { webhook } = (await agent.get(`/forgejo/links/${listId}`).set(me.auth)).body.link;
     const path = new URL(webhook.url).pathname;
