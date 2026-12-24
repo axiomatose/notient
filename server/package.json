@@ -26,7 +26,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.5",
     "file-type": "^22.3.0",
-    "helmet": "^8.1.0",
+    "helmet": "^9.0.0",
     "ical-generator": "^11.1.4",
     "jsonwebtoken": "^9.0.3",
     "lucide-static": "^1.88.0",
