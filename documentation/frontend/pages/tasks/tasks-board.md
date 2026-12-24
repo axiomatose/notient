@@ -27,6 +27,7 @@
 ### Drag & drop
 - exact: `reorderdrop` on vertical `list virtualized=true` → action(key: string, before: option<string>, e: ReorderEvent{from, to}) — `from`/`to` are list ids; works across lists (kanban columns).
 - Tasks: board drops (`reorderdrop=dropTask`, `reorderGroup="board"`) set `sectionId` + `sortOrder` via `PATCH /tasks/:id`; `sortOrder` = midpoint of neighbours, renumbered by 1024 when they tie. List view tasks are draggable too (Phase 5: per-section virtualized lists).
+- Edge scrolling (iPhone, iPad, Mac; browsers do it themselves, and Android has no card drag): while a card is lifted (`carrying`), zones at the board's sides (`board-edge-left`, `board-edge-right`; 36 pt, the left one 20 on phone and iPad; on a phone a quick drop at the right goes to the next column, whose sliver shows there) take it. Holding there steps one column every 750 ms (`boardPan`, `stepBoard`, `scrollIntoView("strip-<section>")`); `boardAt` is the column it would land in, outlined.
 - Sections: menu `Reorder sections` → in place: the list area becomes a short draggable list of the sections (state `reorderingSections`, Uncategorized fixed on top, `section-reorder`, `Done` = `section-reorder-done`; `reorderdrop=dropSection`); persists `sortOrder` via `PATCH /task-sections/:id` (midpoint, same renumber rule). Up/Down buttons removed.
 
 ## Phases

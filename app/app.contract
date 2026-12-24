@@ -1248,7 +1248,9 @@ fn lastSegment(p: string) -> string = match p.split("/").filter(x => x != "").at
 fn backdropName(k: string) -> string = k == "none" ? "None" : k == "arc-bands" ? "Arc Bands" : k == "aurora" ? "Aurora" : k == "cherry-petal" ? "Cherry Petal" : k == "coral-glow" ? "Coral Glow" : k == "dark-arc-bands" ? "Arc Bands" : k == "dark-aurora" ? "Aurora" : k == "dark-carbon-spotlight" ? "Carbon Spotlight" : k == "dark-ember" ? "Ember" : k == "dark-ink-field" ? "Ink Field" : k == "dark-midnight-mesh" ? "Midnight Mesh" : k == "dark-rose-noir" ? "Rose Noir" : k == "dark-teal-depth" ? "Teal Depth" : k == "frost-mesh" ? "Frost Mesh" : k == "halftone-pop" ? "Halftone Pop" : k == "honey-ember" ? "Honey Ember" : k == "ink-wash" ? "Ink Wash" : k == "linen-weave" ? "Linen Weave" : k == "mint-lagoon" ? "Mint Lagoon" : k == "paper-fold" ? "Paper Fold" : k == "rain-prism" ? "Rain Prism" : k == "sand-drift" ? "Sand Drift" : k == "soft-spotlight" ? "Soft Spotlight" : k == "sunrise-horizon" ? "Sunrise Horizon" : k == "sunset-bloom" ? "Sunset Bloom" : k == "terrazzo-fragment" ? "Terrazzo Fragment" : k == "tropical-tide" ? "Tropical Tide" : k
 // Each path is written out: the build only ships images it can see by name.
 fn backdropPicture(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands.webp" : k == "aurora" ? "assets/backgrounds/aurora.webp" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal.webp" : k == "coral-glow" ? "assets/backgrounds/coral-glow.webp" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands.webp" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora.webp" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight.webp" : k == "dark-ember" ? "assets/backgrounds/dark-ember.webp" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field.webp" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh.webp" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir.webp" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth.webp" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh.webp" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop.webp" : k == "honey-ember" ? "assets/backgrounds/honey-ember.webp" : k == "ink-wash" ? "assets/backgrounds/ink-wash.webp" : k == "linen-weave" ? "assets/backgrounds/linen-weave.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon.webp" : k == "paper-fold" ? "assets/backgrounds/paper-fold.webp" : k == "rain-prism" ? "assets/backgrounds/rain-prism.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift.webp" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight.webp" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon.webp" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom.webp" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment.webp" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide.webp" : ""
-fn backdropTexture(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands-texture.png" : k == "aurora" ? "assets/backgrounds/aurora-texture.png" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal-texture.png" : k == "coral-glow" ? "assets/backgrounds/coral-glow-texture.png" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands-texture.png" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora-texture.png" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight-texture.png" : k == "dark-ember" ? "assets/backgrounds/dark-ember-texture.png" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field-texture.png" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh-texture.png" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir-texture.png" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth-texture.png" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh-texture.png" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop-texture.png" : k == "honey-ember" ? "assets/backgrounds/honey-ember-texture.png" : k == "ink-wash" ? "assets/backgrounds/ink-wash-texture.png" : k == "linen-weave" ? "assets/backgrounds/linen-weave-texture.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon-texture.png" : k == "paper-fold" ? "assets/backgrounds/paper-fold-texture.png" : k == "rain-prism" ? "assets/backgrounds/rain-prism-texture.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift-texture.png" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight-texture.png" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon-texture.png" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom-texture.png" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment-texture.png" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide-texture.png" : ""
+fn backdropTall(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands-tall.webp" : k == "aurora" ? "assets/backgrounds/aurora-tall.webp" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal-tall.webp" : k == "coral-glow" ? "assets/backgrounds/coral-glow-tall.webp" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands-tall.webp" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora-tall.webp" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight-tall.webp" : k == "dark-ember" ? "assets/backgrounds/dark-ember-tall.webp" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field-tall.webp" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh-tall.webp" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir-tall.webp" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth-tall.webp" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh-tall.webp" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop-tall.webp" : k == "honey-ember" ? "assets/backgrounds/honey-ember-tall.webp" : k == "ink-wash" ? "assets/backgrounds/ink-wash-tall.webp" : k == "linen-weave" ? "assets/backgrounds/linen-weave-tall.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon-tall.webp" : k == "paper-fold" ? "assets/backgrounds/paper-fold-tall.webp" : k == "rain-prism" ? "assets/backgrounds/rain-prism-tall.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift-tall.webp" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight-tall.webp" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon-tall.webp" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom-tall.webp" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment-tall.webp" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide-tall.webp" : ""
+fn backdropTile(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands-tile.webp" : k == "aurora" ? "assets/backgrounds/aurora-tile.webp" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal-tile.webp" : k == "coral-glow" ? "assets/backgrounds/coral-glow-tile.webp" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands-tile.webp" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora-tile.webp" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight-tile.webp" : k == "dark-ember" ? "assets/backgrounds/dark-ember-tile.webp" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field-tile.webp" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh-tile.webp" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir-tile.webp" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth-tile.webp" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh-tile.webp" : k == "honey-ember" ? "assets/backgrounds/honey-ember-tile.webp" : k == "ink-wash" ? "assets/backgrounds/ink-wash-tile.webp" : k == "linen-weave" ? "assets/backgrounds/linen-weave-tile.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon-tile.webp" : k == "paper-fold" ? "assets/backgrounds/paper-fold-tile.webp" : k == "rain-prism" ? "assets/backgrounds/rain-prism-tile.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift-tile.webp" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight-tile.webp" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon-tile.webp" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom-tile.webp" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment-tile.webp" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide-tile.webp" : ""
+fn backdropPhoneTile(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands-tile-phone.webp" : k == "aurora" ? "assets/backgrounds/aurora-tile-phone.webp" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal-tile-phone.webp" : k == "coral-glow" ? "assets/backgrounds/coral-glow-tile-phone.webp" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands-tile-phone.webp" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora-tile-phone.webp" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight-tile-phone.webp" : k == "dark-ember" ? "assets/backgrounds/dark-ember-tile-phone.webp" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field-tile-phone.webp" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh-tile-phone.webp" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir-tile-phone.webp" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth-tile-phone.webp" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh-tile-phone.webp" : k == "honey-ember" ? "assets/backgrounds/honey-ember-tile-phone.webp" : k == "ink-wash" ? "assets/backgrounds/ink-wash-tile-phone.webp" : k == "linen-weave" ? "assets/backgrounds/linen-weave-tile-phone.webp" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon-tile-phone.webp" : k == "paper-fold" ? "assets/backgrounds/paper-fold-tile-phone.webp" : k == "rain-prism" ? "assets/backgrounds/rain-prism-tile-phone.webp" : k == "sand-drift" ? "assets/backgrounds/sand-drift-tile-phone.webp" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight-tile-phone.webp" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon-tile-phone.webp" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom-tile-phone.webp" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment-tile-phone.webp" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide-tile-phone.webp" : ""
 fn backdropThumb(k: string) -> string = k == "arc-bands" ? "assets/backgrounds/arc-bands.png" : k == "aurora" ? "assets/backgrounds/aurora.png" : k == "cherry-petal" ? "assets/backgrounds/cherry-petal.png" : k == "coral-glow" ? "assets/backgrounds/coral-glow.png" : k == "dark-arc-bands" ? "assets/backgrounds/dark-arc-bands.png" : k == "dark-aurora" ? "assets/backgrounds/dark-aurora.png" : k == "dark-carbon-spotlight" ? "assets/backgrounds/dark-carbon-spotlight.png" : k == "dark-ember" ? "assets/backgrounds/dark-ember.png" : k == "dark-ink-field" ? "assets/backgrounds/dark-ink-field.png" : k == "dark-midnight-mesh" ? "assets/backgrounds/dark-midnight-mesh.png" : k == "dark-rose-noir" ? "assets/backgrounds/dark-rose-noir.png" : k == "dark-teal-depth" ? "assets/backgrounds/dark-teal-depth.png" : k == "frost-mesh" ? "assets/backgrounds/frost-mesh.png" : k == "halftone-pop" ? "assets/backgrounds/halftone-pop.png" : k == "honey-ember" ? "assets/backgrounds/honey-ember.png" : k == "ink-wash" ? "assets/backgrounds/ink-wash.png" : k == "linen-weave" ? "assets/backgrounds/linen-weave.png" : k == "mint-lagoon" ? "assets/backgrounds/mint-lagoon.png" : k == "paper-fold" ? "assets/backgrounds/paper-fold.png" : k == "rain-prism" ? "assets/backgrounds/rain-prism.png" : k == "sand-drift" ? "assets/backgrounds/sand-drift.png" : k == "soft-spotlight" ? "assets/backgrounds/soft-spotlight.png" : k == "sunrise-horizon" ? "assets/backgrounds/sunrise-horizon.png" : k == "sunset-bloom" ? "assets/backgrounds/sunset-bloom.png" : k == "terrazzo-fragment" ? "assets/backgrounds/terrazzo-fragment.png" : k == "tropical-tide" ? "assets/backgrounds/tropical-tide.png" : ""
 fn folderLabel(f: string) -> string = f == "" ? "Unfiled" : f
 // A folder path is "A/B/C": its depth, its own name, and whether a note sits in it or below it.
@@ -1388,6 +1390,8 @@ fn sideNoteKeys(notes: Note[], noteFolders: string[], openedRows: string, query:
 fn sideTaskFolderOpen(lists: TaskList[], openedRows: string, openListId: string, f: TaskFolder) -> bool = !folded(openedRows, `f:${f.id}`) || lists.filter(x => x.folderId == f.id && x.id == openListId).length > 0
 fn sideListShown(lists: TaskList[], folders: TaskFolder[], openedRows: string, openListId: string, l: TaskList) -> bool = withUnfiled(folders).filter(f => f.id == l.folderId && sideTaskFolderOpen(lists, openedRows, openListId, f)).length > 0
 fn sideTaskRows(lists: TaskList[], folders: TaskFolder[], tasks: RecentTask[], openedRows: string, openListId: string) -> number = (lists.length == 0 ? 1 : 0) + withUnfiled(folders).filter(f => f.id != "" && lists.filter(l => l.folderId == f.id).length > 0).length + lists.filter(l => sideListShown(lists, folders, openedRows, openListId, l)).length + tasks.filter(t => lists.filter(l => l.id == t.listId && sideListShown(lists, folders, openedRows, openListId, l) && opened(openedRows, `l:${l.id}`, l.id == openListId)).length > 0).length
+// The board column a task is in; `other` when it is not in the list.
+fn colOfTask(ts: Task[], done: string, id: string, other: string) -> string = match first(ts.filter(x => x.id == id)) { case some(x) => x.isDone && done != "" ? done : x.sectionId == "" ? "none" : x.sectionId, case none => other }
 // Whether the whole sidebar fits a window winH tall: three 36 pt heads and their gaps, 29 pt tree rows, 28 pt event rows,
 // less the padding, the top strip and the signed-in footer. Only a sidebar that cannot fit caps its trees behind "Show more".
 fn sideFits(winH: number, noteRows: number, taskRows: number, eventRows: number) -> bool = winH > 0 && 3 * 36 + 2 * 4 + 2 * 10 + 2 + (noteRows + taskRows) * 29 + eventRows * 28 <= winH - 24 - 32 - 12 - 80
@@ -3041,6 +3045,7 @@ component App:
   state dropAt = ""
   action dragOver(at: string):
     dropAt = at
+    boardAt = at.startsWith("col:") ? at.slice(4) : colOfTask(tasks.tasks, doneSectionId, at, boardAt)
   action dragOut(at: string):
     if dropAt == at:
       dropAt = ""
@@ -3048,10 +3053,64 @@ component App:
   state dragged = ""
   action dragBegan(id: string):
     dragged = id
+    let from = colOfTask(tasks.tasks, doneSectionId, id, boardAt)
+    boardAt = from
+    boardSeen = from
+    carrying = true
   action dragDone:
     dropAt = ""
+    carrying = false
+    edgesShown = false
+    boardEdge = 0
   action dropTask(col: string, before: string):
+    dragDone()
     placeCard(dragged, col, before)
+  // A card held at the board's left or right edge steps the board one column at a time, and lands in the column it stepped to.
+  // For the apps: a browser scrolls the board under a drag by itself. `boardAt` is the column the card was last over.
+  state carrying = false
+  state boardAt = ""
+  // The column shown last. A card that crossed a half-hidden column on its way to the edge shows that one first.
+  state boardSeen = ""
+  state boardEdge = 0
+  // The edges take the card only once it is on its way, so one lifted near an edge does not set off at once.
+  state edgesShown = false
+  task showEdges when carrying key=dragged:
+    after(150, edgesOn)
+  action edgesOn:
+    if carrying:
+      edgesShown = true
+  action edgeOver(way: number):
+    boardEdge = way
+    // On a phone what shows at the right edge is a sliver of the next column, so that is where a quick drop goes.
+    let cols = phoneCols
+    let next = onPhone() && winW < 600 && way > 0 && boardAt == boardSeen ? orEmpty(cols.at(min(cols.indexOf(boardAt) + 1, cols.length - 1))) : boardAt
+    boardAt = next
+    dropAt = `col:${next}`
+  action edgeDrop:
+    let col = boardAt
+    dropTask(col, "")
+    showColumn(col)
+  action edgeOut(way: number):
+    if boardEdge == way:
+      boardEdge = 0
+      if dropAt == `col:${boardAt}`:
+        dropAt = ""
+  task boardPan when boardEdge != 0 key=boardEdge:
+    every(750, stepBoard)
+  action stepBoard:
+    let cols = onPhone() ? phoneCols : boardIds
+    let to = cols.indexOf(boardAt) + (boardAt == boardSeen ? boardEdge : 0)
+    if boardEdge != 0 && to >= 0 && to < cols.length:
+      let next = orEmpty(cols.at(to))
+      boardAt = next
+      boardSeen = next
+      dropAt = `col:${next}`
+      showColumn(next)
+  action showColumn(col: string):
+    if onPhone():
+      scrollIntoView(`strip-${col}`, block="nearest", inline="start", behavior="smooth")
+    else:
+      scrollIntoView(`strip-${col}`, block="nearest", inline="nearest", behavior="smooth")
   action placeCard(key: string, col: string, before: string):
     let from = match first(tasks.tasks.filter(x => x.id == key)) { case some(x) => x.isDone && doneSectionId != "" ? doneSectionId : x.sectionId, case none => "?" }
     let to = col == "none" ? "" : col
@@ -3750,7 +3809,7 @@ component App:
             color="-exact-secondary-label"
       if wide && hasBackdrop:
         view position="absolute" top=0 left=0 right=0 bottom=0:
-          Backdrop(kind=backdrop)
+          Backdrop(kind=backdrop, w=winW, h=winH)
       if wide && session.signedIn:
         // Wide search: the page dims behind the results, and a click on the dim closes them. It sits under the title bar (z 10), which holds the box and its results.
         if searching:
@@ -4082,7 +4141,7 @@ component App:
                                 image "symbol:forward-chevron"
                     if hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 else:
                   column navigationKey=`${e.id}`
                     navigationBar=(wide ? "none" : "auto")
@@ -4241,7 +4300,7 @@ component App:
                               image "symbol:forward-chevron"
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "note":
                 if sameOwner:
                   for n in lib.notes.filter(x => x.id == e.params.id) key=`${n.id}-${n.version}`:
@@ -4339,7 +4398,7 @@ component App:
                                 text "Delete"
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 elif pending(libNow):
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
                     column flex=1 justify-content="center" align-items="center":
@@ -4479,7 +4538,7 @@ component App:
                           )
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 elif pending(shared):
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
                     column flex=1 justify-content="center" align-items="center":
@@ -4536,7 +4595,7 @@ component App:
                     )
                   if !wide && hasBackdrop:
                     view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                      Backdrop(kind=backdrop)
+                      Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "newNote":
                 NoteEditor(
                   wide=wide,
@@ -4772,7 +4831,7 @@ component App:
                             image "symbol:forward-chevron"
                     if hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 else:
                   column navigationKey=`${e.id}`
                     navigationBar=(wide ? "none" : "auto")
@@ -4873,7 +4932,7 @@ component App:
                         image "symbol:add" width=26 height=26
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "due":
                 column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
                   header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0):
@@ -4894,7 +4953,7 @@ component App:
                             DueRow(t=t, late=(d.key == "overdue"), done=dueDone, open=openRecentTask)
                   if !wide && hasBackdrop:
                     view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                      Backdrop(kind=backdrop)
+                      Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "archive":
                 column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
                   header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0):
@@ -4931,7 +4990,7 @@ component App:
                                 text "Restore"
                   if !wide && hasBackdrop:
                     view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                      Backdrop(kind=backdrop)
+                      Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "taskList":
                 if onPhone() && tasks.owner == session.email && tasks.listId == e.params.id:
                   // A board and the section order scroll inside themselves, so the page clears the bars for them.
@@ -5002,38 +5061,42 @@ component App:
                         button press=closeSectionOrder buttonStyle="filled" testId="section-reorder-done":
                           text "Done"
                     elif listView == "board":
-                      scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type="x mandatory" scroll-padding="0 16px":
-                        row gap=12 padding="8px 16px" height="100%" box-sizing="border-box" align-items="stretch" width="max-content":
-                          for col in phoneCols key=col:
-                            column testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
-                              button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
-                                if sectionOf(sections.sections, col).icon != "":
-                                  LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
-                                text boardName(sections.sections, noneName, col) font="-exact-headline" color=colorOr(sectionOf(sections.sections, col).color) flex=1 min-width=0 line-clamp=1 text-align="start"
-                                text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-subheadline"
-                              if doneSectionId != "" && col == doneSectionId:
-                                input type="search" value=doneQuery input=editDoneQuery placeholder="Search done" aria-label="Search done tasks" testId="done-search" flex-shrink=0 width="100%" box-sizing="border-box"
-                              list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
-                                for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
-                                  column padding-bottom=6 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
-                                    // Where the card would land.
-                                    view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
-                                    link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone contextPopover="task-row-menu" contextmenu=openTaskMenu(tk.id) display="flex" flex-direction="column" gap=2 padding=12 border-radius=12 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=tk.title testId=`board-grip-${tk.id}`:
-                                      BoardCardBody(
-                                        tk=tk,
-                                        todayMs=todayMs,
-                                        today=today,
-                                        offset=time.utcOffset,
-                                        members=memberList,
-                                        subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
-                                        toggle=toggleTask
-                                      )
-                              if sectionAdding == col:
-                                input id="section-add-input" value=sectionTaskDraft input=editSectionTaskDraft submit=addSectionTask blur=cancelSectionAdd placeholder="New task" aria-label="New task" enterkeyhint="done" autofocus=true testId="section-add-input" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=12 background-color="light-dark(#fff, #2c2c2e)" flex-shrink=0
-                              else:
-                                button press=openSectionAdd(col) appearance="none" testId=`board-add-${col}` flex-shrink=0 min-height=44 width="100%" display="flex" align-items="center" gap=6 padding="0 6px":
-                                  image "symbol:add" alt="" object-fit="none" font-size=15 color="-exact-secondary-label"
-                                  text "Add Task" color="-exact-secondary-label"
+                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column":
+                        scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type="x mandatory" scroll-padding="0 16px":
+                          row gap=12 padding="8px 16px" height="100%" box-sizing="border-box" align-items="stretch" width="max-content":
+                            for col in phoneCols key=col:
+                              column id=`strip-${col}` testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
+                                button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
+                                  if sectionOf(sections.sections, col).icon != "":
+                                    LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
+                                  text boardName(sections.sections, noneName, col) font="-exact-headline" color=colorOr(sectionOf(sections.sections, col).color) flex=1 min-width=0 line-clamp=1 text-align="start"
+                                  text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-subheadline"
+                                if doneSectionId != "" && col == doneSectionId:
+                                  input type="search" value=doneQuery input=editDoneQuery placeholder="Search done" aria-label="Search done tasks" testId="done-search" flex-shrink=0 width="100%" box-sizing="border-box"
+                                list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
+                                  for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
+                                    column padding-bottom=6 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
+                                      // Where the card would land.
+                                      view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
+                                      link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone contextPopover="task-row-menu" contextmenu=openTaskMenu(tk.id) display="flex" flex-direction="column" gap=2 padding=12 border-radius=12 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=tk.title testId=`board-grip-${tk.id}`:
+                                        BoardCardBody(
+                                          tk=tk,
+                                          todayMs=todayMs,
+                                          today=today,
+                                          offset=time.utcOffset,
+                                          members=memberList,
+                                          subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
+                                          toggle=toggleTask
+                                        )
+                                if sectionAdding == col:
+                                  input id="section-add-input" value=sectionTaskDraft input=editSectionTaskDraft submit=addSectionTask blur=cancelSectionAdd placeholder="New task" aria-label="New task" enterkeyhint="done" autofocus=true testId="section-add-input" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=12 background-color="light-dark(#fff, #2c2c2e)" flex-shrink=0
+                                else:
+                                  button press=openSectionAdd(col) appearance="none" testId=`board-add-${col}` flex-shrink=0 min-height=44 width="100%" display="flex" align-items="center" gap=6 padding="0 6px":
+                                    image "symbol:add" alt="" object-fit="none" font-size=15 color="-exact-secondary-label"
+                                    text "Add Task" color="-exact-secondary-label"
+                        if edgesShown:
+                          view position="absolute" top=0 bottom=0 left=0 width=20 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(-1) dragleave=edgeOut(-1) testId="board-edge-left"
+                          view position="absolute" top=0 bottom=0 right=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(1) dragleave=edgeOut(1) testId="board-edge-right"
                     elif tasks.tasks.length == 0 && (!sectionsSame || sections.sections.length == 0) && !listQuickOpen:
                       EmptyState(symbol="symbol:select", title="Nothing to Do", message="Tasks you add show up here."):
                         button press=openListQuick testId="tasks-empty":
@@ -5072,7 +5135,7 @@ component App:
                           input value=listQuickDraft input=editListQuickTitle submit=addListQuickTask blur=cancelListQuick placeholder="New task" aria-label="New task" enterkeyhint="done" autofocus=true testId="list-quick-title" appearance="none" flex=1 min-width=0
                     if hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 elif !onPhone() && tasks.owner == session.email && tasks.listId == e.params.id:
                   column navigationKey=`${e.id}`
                     navigationBar=(wide ? "none" : "auto")
@@ -5290,108 +5353,112 @@ component App:
                                 text `${boardTasks(tasks.tasks, sc.id).length}` color="-exact-secondary-label"
                                   font="-exact-footnote"
                     elif listView == "board":
-                      scroll testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0:
-                        row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
-                          for col in boardIds key=col:
-                            if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
-                              column testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
-                                // The whole collapsed column takes a card, under the name and the plus.
-                                view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
-                                button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
-                                  if sectionOf(sections.sections, col).icon != "":
-                                    LucideIcon(
-                                      paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons),
-                                      color=sectionOf(sections.sections, col).color,
-                                      size=20
-                                    )
-                                  text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}`
-                                    color="-exact-secondary-label"
-                                    font="-exact-caption2"
-                                  // The label sits in a turned box: Exact lays out no positioned or clipped text inside a button.
-                                  view position="relative" width=24 height=144 flex-shrink=0:
-                                    view position="absolute" left=-60 top=60 width=144 height=24 rotate="90deg" aria-hidden=true:
-                                      text boardName(sections.sections, noneName, col) line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(sectionOf(sections.sections, col).color)
-                                button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
-                                  image "symbol:add" width=16 height=16
-                            else:
-                              column testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
-                                row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
-                                  button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
-                                    row gap=6 align-items="center":
-                                      if sectionOf(sections.sections, col).icon != "":
-                                        LucideIcon(
-                                          paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons),
-                                          color=sectionOf(sections.sections, col).color,
-                                          size=20
-                                        )
-                                      text boardName(sections.sections, noneName, col) font="-exact-headline"
-                                        color=colorOr(sectionOf(sections.sections, col).color)
-                                        role="heading"
-                                        aria-level=3
-                                  button press=toggleShutCol(col) appearance="none" flex=1 min-width=0 aria-label=(folded(shutCols, col) ? `Open ${boardName(sections.sections, noneName, col)}` : `Collapse ${boardName(sections.sections, noneName, col)}`):
-                                    view flex=1 min-height=28
-                                  text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}`
-                                    color="-exact-secondary-label"
-                                    font="-exact-footnote"
-                                if doneSectionId != "" && col == doneSectionId:
-                                  input type="search"
-                                    value=doneQuery
-                                    input=editDoneQuery
-                                    placeholder="Search done"
-                                    aria-label="Search done tasks"
-                                    testId="done-search"
-                                    flex-shrink=0
-                                    width="100%"
-                                    box-sizing="border-box"
-                                    appearance="none"
-                                    outline="none"
-                                list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
-                                  for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
-                                    column padding-bottom=4 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
-                                      // Where the card would land.
-                                      view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
-                                      // The whole card is the grip and opens on a click, so nothing inside it but the checkboxes takes a press.
-                                      if touch:
-                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}`:
-                                          BoardCardBody(
-                                            tk=tk,
-                                            todayMs=todayMs,
-                                            today=today,
-                                            offset=time.utcOffset,
-                                            members=memberList,
-                                            subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
-                                            toggle=toggleTask
+                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column":
+                        scroll testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0:
+                          row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
+                            for col in boardIds key=col:
+                              if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
+                                column id=`strip-${col}` testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
+                                  // The whole collapsed column takes a card, under the name and the plus.
+                                  view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
+                                  button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
+                                    if sectionOf(sections.sections, col).icon != "":
+                                      LucideIcon(
+                                        paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons),
+                                        color=sectionOf(sections.sections, col).color,
+                                        size=20
+                                      )
+                                    text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}`
+                                      color="-exact-secondary-label"
+                                      font="-exact-caption2"
+                                    // The label sits in a turned box: Exact lays out no positioned or clipped text inside a button.
+                                    view position="relative" width=24 height=144 flex-shrink=0:
+                                      view position="absolute" left=-60 top=60 width=144 height=24 rotate="90deg" aria-hidden=true:
+                                        text boardName(sections.sections, noneName, col) line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(sectionOf(sections.sections, col).color)
+                                  button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
+                                    image "symbol:add" width=16 height=16
+                              else:
+                                column id=`strip-${col}` testId=`board-col-${col}` flex="1 1 17rem" min-width=(wide ? "10.5rem" : "14rem") max-width="25.5rem" height="100%" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
+                                  row gap=8 align-items="baseline" padding="4px 6px" flex-shrink=0 contextPopover="section-menu" contextmenu=openSectionMenu(col):
+                                    button press=openSectionStyle(col) popovertarget="section-style-pop" testId=`board-col-name-${col}` flex="0 1 auto" min-width=0 text-align="start":
+                                      row gap=6 align-items="center":
+                                        if sectionOf(sections.sections, col).icon != "":
+                                          LucideIcon(
+                                            paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons),
+                                            color=sectionOf(sections.sections, col).color,
+                                            size=20
                                           )
-                                      else:
-                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
-                                          BoardCardBody(
-                                            tk=tk,
-                                            todayMs=todayMs,
-                                            today=today,
-                                            offset=time.utcOffset,
-                                            members=memberList,
-                                            subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
-                                            toggle=toggleTask
-                                          )
-                                if sectionAdding == col:
-                                  column gap=4 flex-shrink=0:
-                                    input value=sectionTaskDraft
-                                      input=editSectionTaskDraft
-                                      submit=addSectionTask
-                                      blur=cancelSectionAdd
-                                      placeholder="New task"
+                                        text boardName(sections.sections, noneName, col) font="-exact-headline"
+                                          color=colorOr(sectionOf(sections.sections, col).color)
+                                          role="heading"
+                                          aria-level=3
+                                    button press=toggleShutCol(col) appearance="none" flex=1 min-width=0 aria-label=(folded(shutCols, col) ? `Open ${boardName(sections.sections, noneName, col)}` : `Collapse ${boardName(sections.sections, noneName, col)}`):
+                                      view flex=1 min-height=28
+                                    text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}`
+                                      color="-exact-secondary-label"
+                                      font="-exact-footnote"
+                                  if doneSectionId != "" && col == doneSectionId:
+                                    input type="search"
+                                      value=doneQuery
+                                      input=editDoneQuery
+                                      placeholder="Search done"
+                                      aria-label="Search done tasks"
+                                      testId="done-search"
+                                      flex-shrink=0
+                                      width="100%"
+                                      box-sizing="border-box"
                                       appearance="none"
                                       outline="none"
-                                      aria-label="New task"
-                                      autofocus=true
-                                      testId="section-add-input"
-                                    if sectionTaskError != "" && !pending(sectionTaskAdded):
-                                      text sectionTaskError font="-exact-footnote"
-                                        color="-exact-system-red"
-                                        testId="section-task-error"
-                                else:
-                                  button press=openSectionAdd(col) testId=`board-add-${col}` flex-shrink=0:
-                                    text "+ Add task" color="-exact-secondary-label"
+                                  list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
+                                    for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
+                                      column padding-bottom=4 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
+                                        // Where the card would land.
+                                        view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
+                                        // The whole card is the grip and opens on a click, so nothing inside it but the checkboxes takes a press.
+                                        if touch:
+                                          link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}`:
+                                            BoardCardBody(
+                                              tk=tk,
+                                              todayMs=todayMs,
+                                              today=today,
+                                              offset=time.utcOffset,
+                                              members=memberList,
+                                              subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
+                                              toggle=toggleTask
+                                            )
+                                        else:
+                                          link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone display="flex" flex-direction="column" gap=2 padding=10 border-radius=10 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=`${tk.title}, drag to move` testId=`board-grip-${tk.id}` contextPopover="task-menu" contextmenu=openTaskMenu(tk.id):
+                                            BoardCardBody(
+                                              tk=tk,
+                                              todayMs=todayMs,
+                                              today=today,
+                                              offset=time.utcOffset,
+                                              members=memberList,
+                                              subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
+                                              toggle=toggleTask
+                                            )
+                                  if sectionAdding == col:
+                                    column gap=4 flex-shrink=0:
+                                      input value=sectionTaskDraft
+                                        input=editSectionTaskDraft
+                                        submit=addSectionTask
+                                        blur=cancelSectionAdd
+                                        placeholder="New task"
+                                        appearance="none"
+                                        outline="none"
+                                        aria-label="New task"
+                                        autofocus=true
+                                        testId="section-add-input"
+                                      if sectionTaskError != "" && !pending(sectionTaskAdded):
+                                        text sectionTaskError font="-exact-footnote"
+                                          color="-exact-system-red"
+                                          testId="section-task-error"
+                                  else:
+                                    button press=openSectionAdd(col) testId=`board-add-${col}` flex-shrink=0:
+                                      text "+ Add task" color="-exact-secondary-label"
+                        if edgesShown:
+                          view position="absolute" top=0 bottom=0 left=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(-1) dragleave=edgeOut(-1) testId="board-edge-left"
+                          view position="absolute" top=0 bottom=0 right=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(1) dragleave=edgeOut(1) testId="board-edge-right"
                     else:
                       scroll id=`content-${e.id}` testId="tasks-scroll" flex=1 min-height=0 overflow-x="hidden" overflow-y="auto":
                         column padding="8px 16px 96px 16px" gap=16 box-sizing="border-box" width="min(46rem, 100%)" margin="0 auto":
@@ -5574,7 +5641,7 @@ component App:
                           GlassEdge()
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 elif pending(tasksNow) && openList == e.params.id:
                   column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 display="flex" flex-direction="column":
                     column flex=1 justify-content="center" align-items="center":
@@ -5932,7 +5999,7 @@ component App:
                               )
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
                 else:
                   column navigationKey=`${e.id}`
                     navigationBar=(wide ? "none" : "auto")
@@ -6125,7 +6192,7 @@ component App:
                       image "symbol:add" width=26 height=26
                     if !wide && hasBackdrop:
                       view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
-                        Backdrop(kind=backdrop)
+                        Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "search":
                 column navigationKey=`${e.id}` navigationScroll="search-results" position="absolute" inset=0 display="flex" flex-direction="column" testId="search-tab":
                   header display="flex" flex-wrap="wrap" align-items="center" gap=8 padding="8px 16px":
@@ -7226,10 +7293,24 @@ component Avatar:
 component Backdrop:
   props:
     kind: string
+    w: number
+    h: number
+  // A phone takes finer dots; its shape changes when it is turned.
+  derive phone = min(w, h) < 600
+  derive tile = phone ? backdropPhoneTile(kind) : backdropTile(kind)
+  derive side = phone ? 420 : 840
+  // Phone and iPad screens bleed 300 points past the window.
+  derive across = max(1, ceil(w / side))
+  derive tiles = tile == "" ? 0 : across * max(1, ceil((h + 300) / 840))
   view:
     view position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" pointer-events="none" aria-hidden=true testId=`backdrop-${kind}`:
-      image backdropPicture(kind) alt="" position="absolute" top=0 left=0 width="100%" height="100%" object-fit="fill"
-      image backdropTexture(kind) alt="" position="absolute" top=0 left=0 width=2560 height=1600
+      // Gradients stretch to the page; shapes keep theirs and are cropped.
+      if ["cherry-petal", "halftone-pop", "sunrise-horizon", "terrazzo-fragment"].indexOf(kind) >= 0:
+        image (h > w ? backdropTall(kind) : backdropPicture(kind)) alt="" position="absolute" top=0 left=0 width="100%" height="100%" object-fit="cover"
+      else:
+        image (h > w ? backdropTall(kind) : backdropPicture(kind)) alt="" position="absolute" top=0 left=0 width="100%" height="100%" object-fit="fill"
+      for i in range(tiles) key=i:
+        image tile alt="" position="absolute" left=(i % across * side) top=(floor(i / across) * 840) width=side height=840
 
 component Swatches:
   props:

@@ -128,6 +128,12 @@ export function iosSource(source) {
   swap(/^ +resize=onWinResize\n/gm, '');
   s = settled(s, true);
 
+  // --- No page tells its size here; the system does.
+  swap("type Viewport = {\n", "type Viewport = {\n  width: number,\n  height: number,\n");
+  swap('  state winW = 0\n', '  derive winW = device.width\n');
+  swap('  state winH = 0\n', '  derive winH = device.height\n  state nothing = 0\n');
+  swap('    winW = w\n    winH = h\n', '    nothing = 0\n');
+
   // --- UIKit draws no focus outline round a field, so there is none to take away.
   swap(/^ +outline="none"\n/gm, '');
   swap(/ outline="none"/g, '');
