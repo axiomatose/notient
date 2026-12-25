@@ -30,6 +30,9 @@ routes nav:
     sectionStyle "/section-style"
     repo "/repo"
     due "/due"
+    filter "/filter/:id"
+    editFilter "/edit-filter/:id"
+    changeTasks "/change-tasks"
     archive "/archive"
   tab calendar "/calendar":
     newEvent "/new-event"
@@ -254,6 +257,9 @@ type Task = {
   title: string,
   isDone: bool,
   notes: string,
+  // The day work on it starts ("" and 0: none).
+  startAt: number,
+  startDay: string,
   dueAt: number,
   dueDay: string,
   dueTime: string,
@@ -538,20 +544,19 @@ type RecentTasks = {
   tasks: RecentTask[],
 }
 
-// Today and Upcoming: a task or subtask with a due date, from any list, and the group (overdue, or its day) it shows in.
+// A task or subtask on a page away from its list (Today and Upcoming, a filter); `when` says its time, start and repeat.
 type DueTask = {
   id: string,
   title: string,
   listId: string,
   listName: string,
   listColor: string,
-  day: string,
-  time: string,
+  when: string,
+  late: bool,
   priority: number,
   flagged: bool,
   parentId: string,
   parentTitle: string,
-  repeats: bool,
   doneSection: string,
 }
 
@@ -564,6 +569,37 @@ type DueDay = {
 type DueTasks = {
   owner: string,
   days: DueDay[],
+}
+
+// A search over tasks that is kept: "" , 0 and "any" ask nothing. `due` is any, overdue, today, week, month or none; `assigned`
+// is any, me or none; `priority` is the least one.
+type TaskFilter = {
+  id: string,
+  name: string,
+  text: string,
+  tag: string,
+  listId: string,
+  priority: number,
+  flagged: bool,
+  assigned: string,
+  due: string,
+}
+
+type TaskFilters = {
+  owner: string,
+  supported: bool,
+  filters: TaskFilter[],
+}
+
+type FilterTasks = {
+  owner: string,
+  id: string,
+  tasks: DueTask[],
+}
+
+type Choice = {
+  id: string,
+  label: string,
 }
 
 type Archived = {
@@ -1040,6 +1076,11 @@ fn boardName(sections: Section[], noneName: string, col: string) -> string = col
 fn change(kind: string, id: string) -> Change = Change(kind=kind, id=id, done="", to="=", before="", flag="", priority=-1, who="=", title="", tags=[], list="", tasks=[], sections=[], lists=[], events=[], calendars=[])
 // A row added here that the server has not answered for: it has no id there yet.
 fn isNew(id: string) -> bool = id.startsWith("new:")
+// A task of a bulk change as it will be: finished, in its new section, or gone. A new day or tag shows once the server has it.
+fn pickedChange(id: string, asked: string, doneId: string) -> Change:
+  let to = asked.startsWith("section\t") ? asked.slice(8) : "="
+  let gone = asked == "archive" || asked == "delete" || asked.startsWith("list\t")
+  gone ? change("gone", id) : asked == "done" ? change("task", id) with { done: "true", to: doneId == "" ? "=" : doneId } : change("task", id) with { to: to, done: to == "=" || doneId == "" ? "" : `${to == doneId}` }
 fn goneIn(changes: Change[], id: string) -> bool = changes.filter(c => c.id == id && c.kind == "gone").length > 0
 // What the search box can do besides finding: `words` are other names it answers to.
 fn command(id: string, title: string, icon: string, words: string) -> Hit = Hit(kind="command", id=id, listId="", title=title, sub="", icon=icon, words=words, done=false)
@@ -1049,6 +1090,7 @@ fn commands(repos: bool, wide: bool) -> Hit[] = [
   command("new-event", "New Event", "calendar", "appointment meeting add create"),
   command("new-list", "New List", "list-checks", "board add create"),
 ].concat(repos ? [command("new-board", "New Board from a Repo", "square-kanban", "github forgejo issues link")] : []).concat([
+  command("new-filter", "New Filter", "funnel", "saved search tasks smart list add create"),
   command("due", "Today and Upcoming", "clock", "due overdue tomorrow week agenda"),
   command("notes", "Go to Notes", "text-align-start", "open home"),
   command("tasks", "Go to Tasks", "list-todo", "open lists boards"),
@@ -1064,7 +1106,7 @@ fn commands(repos: bool, wide: bool) -> Hit[] = [
 ]).concat(wide ? [command("sidebar", "Show or Hide the Sidebar", "columns-3", "toggle panel")] : [])
 // Every word that was typed is in the title or the other names.
 fn answers(h: Hit, q: string) -> bool = q.trim().toLowerCase().split(" ").filter(w => w != "" && !`${h.title} ${h.words}`.toLowerCase().includes(w)).length == 0
-fn kindName(kind: string) -> string = kind == "command" ? "Actions" : kind == "list" ? "Lists" : kind == "folder" ? "Folders" : kind == "note" ? "Notes" : kind == "task" ? "Tasks" : "Events"
+fn kindName(kind: string) -> string = kind == "command" ? "Actions" : kind == "list" ? "Lists" : kind == "filter" ? "Filters" : kind == "folder" ? "Folders" : kind == "note" ? "Notes" : kind == "task" ? "Tasks" : "Events"
 
 fn agentApp(app: string) -> string = app == "claude" ? "Claude" : app == "claude-code" ? "Claude Code" : app == "codex" ? "Codex" : app == "zcode" ? "ZCode" : "Agent"
 fn blankAgent() -> Agent = Agent(id="", name="It", app="", color="", listIds=[], connected=false, seen="")
@@ -1116,6 +1158,8 @@ fn glyphs() -> BundledIcon[] = [
   BundledIcon(name="list-todo", paths=["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "M4 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1"]),
   BundledIcon(name="columns-3", paths=["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M9 3v18", "M15 3v18"]),
   BundledIcon(name="calendar", paths=["M8 2v3", "M16 2v3", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2", "M3 9h18"]),
+  BundledIcon(name="funnel", paths=["M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"]),
+  BundledIcon(name="calendar-arrow-up", paths=["m15 18 3-3 3 3", "M16 2v3", "M18 21v-6", "M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7", "M3 9h18", "M8 2v3"]),
   BundledIcon(name="clock", paths=["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20", "M12 6v6l4 2"]),
   BundledIcon(name="repeat", paths=["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"]),
   BundledIcon(name="bell", paths=["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"]),
@@ -1153,7 +1197,7 @@ fn taskAfter(was: Task, all: Change[]) -> Task:
   let flagged = match since.filter(c => c.flag != "").at(-1) { case some(c) => c.flag == "true", case none => t.flagged }
   let priority = match since.filter(c => c.priority >= 0).at(-1) { case some(c) => c.priority, case none => t.priority }
   mine.length == 0 ? was : t with { isDone: done, sectionId: section, assigneeId: who.at(0) ?? "", assigneeIds: who, flagged: flagged, priority: priority, completedAt: done && !was.isDone ? 9000000000000 : was.completedAt }
-fn newTask(c: Change) -> Task = Task(id=c.id, title=c.title, isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId=c.to, version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
+fn newTask(c: Change) -> Task = Task(id=c.id, title=c.title, isDone=false, notes="", startAt=0, startDay="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId=c.to, version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
 // A moved row goes before `before`, or last. Only the newest move is placed; the rest already sit in their section.
 fn placed(rows: Task[], c: Change) -> Task[]:
   let rest = rows.filter(x => x.id != c.id)
@@ -1208,10 +1252,10 @@ fn dayMs(day: string, clock: string, offset: number) -> number:
   (days * 1440 + minutesOf(clock) - offset) * 60000
 fn clock12(t: string) -> string = `${minutesOf(t) % 720 < 60 ? 12 : floor((minutesOf(t) % 720) / 60)}:${t.slice(3, 5)} ${minutesOf(t) < 720 ? "AM" : "PM"}`
 // The rows a form's fields make, as data/sources.ts would read them back from the server.
-fn taskFrom(t: Task, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string, offset: number) -> Task:
+fn taskFrom(t: Task, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string, offset: number) -> Task:
   let due = dueDay == "" ? 0 : dayMs(dueDay, dueTime == "" ? "09:00" : dueTime, offset)
   let remind = due == 0 || reminder == "none" ? 0 : reminder == "keep" ? t.remindAt : due - (reminder == "1h" ? 3600000 : reminder == "1d" ? 86400000 : 0)
-  t with { title: title, notes: notes, url: url, dueAt: due, dueDay: dueDay, dueTime: dueDay == "" ? "" : dueTime, dueHasTime: dueDay != "" && dueTime != "", remindAt: remind, recurrence: due == 0 ? "none" : recurrence, flagged: flagged, priority: priority, tags: tags, sectionId: sectionId }
+  t with { title: title, notes: notes, url: url, startAt: startDay == "" ? 0 : dayMs(startDay, "09:00", offset), startDay: startDay, dueAt: due, dueDay: dueDay, dueTime: dueDay == "" ? "" : dueTime, dueHasTime: dueDay != "" && dueTime != "", remindAt: remind, recurrence: due == 0 ? "none" : recurrence, flagged: flagged, priority: priority, tags: tags, sectionId: sectionId }
 fn eventFrom(id: string, cal: string, title: string, notes: string, url: string, location: string, allDay: bool, startDay: string, startTime: string, endDay: string, endTime: string, repeat: string, alert: string, attendees: string[], offset: number) -> EventRow:
   let from = dayMs(startDay, allDay ? "00:00" : startTime, offset)
   let to = allDay ? dayMs(endDay, "00:00", offset) + 86400000 : dayMs(endDay, endTime, offset)
@@ -1231,7 +1275,7 @@ fn boardTasks(all: Task[], col: string) -> Task[] = all.filter(x => !x.isDone &&
 fn doneTasks(all: Task[], col: string) -> Task[] = all.filter(x => x.isDone && x.sectionId == (col == "none" ? "" : col))
 // List-view rows: 44px for a title alone, +18px per extra line (notes, meta);
 // an empty section keeps a 36px drop zone.
-fn hasMeta(t: Task) -> bool = t.dueAt != 0 || t.recurrence != "none" || t.subtaskCount > 0 || t.tags.length > 0 || t.pulls.length > 0 || isBlocked(t)
+fn hasMeta(t: Task) -> bool = t.startAt != 0 || t.dueAt != 0 || t.recurrence != "none" || t.subtaskCount > 0 || t.tags.length > 0 || t.pulls.length > 0 || isBlocked(t)
 fn rowHeight(t: Task) -> number = 44 + (t.notes != "" ? 18 : 0) + (hasMeta(t) ? 18 : 0)
 fn rowsHeight(ts: Task[]) -> number = ts.length == 0 ? 36 : sum(ts.map(t => rowHeight(t)))
 fn memberOf(ms: Member[], id: string) -> Member = match first(ms.filter(m => m.id == id)) { case some(m) => m, case none => Member(id="", role="", name="", email="", icon="", color="", photo="") }
@@ -1251,6 +1295,51 @@ fn withUnfiled(folders: TaskFolder[]) -> TaskFolder[] = folders.concat([TaskFold
 fn dueLabel(dueAt: number, todayMs: number, offset: number) -> string = dueAt == 0 ? "" : formatDay(dueAt, todayMs, offset, "list")
 fn bangs(p: number) -> string = p >= 3 ? "!!!" : p == 2 ? "!!" : p == 1 ? "!" : ""
 fn dueText(t: Task, todayMs: number, offset: number) -> string = t.dueHasTime ? formatDay(t.dueAt, todayMs, offset, "list") : formatDay(t.dueAt, todayMs, offset, "day")
+// "Jan 3 – Jan 9", "Starts Jan 3", or the due date alone.
+fn whenText(t: Task, today: string, todayMs: number, offset: number) -> string:
+  let start = t.startAt == 0 ? "" : formatDay(t.startAt, todayMs, offset, "day")
+  let due = t.dueAt == 0 ? "" : dueText(t, todayMs, offset)
+  start == "" ? due : due == "" ? `${t.startDay > today ? "Starts" : "Started"} ${start}` : `${start} – ${due}`
+// A repeat is one of the server's words (daily, weekly…) or a rule like an event's: FREQ=WEEKLY;INTERVAL=2, with BYDAY=-1FR for a
+// month's last Friday and FROM=DONE to count from the day it was done (server/src/lib/recurrence.js). `ruleBase` leaves that last part out.
+fn ruleFromDone(r: string) -> bool = r.endsWith(";FROM=DONE")
+fn ruleWord(r: string) -> string = r == "FREQ=DAILY" ? "daily" : r == "FREQ=WEEKLY" ? "weekly" : r == "FREQ=MONTHLY" ? "monthly" : r == "FREQ=YEARLY" ? "yearly" : r
+fn ruleBase(r: string) -> string = ruleWord(ruleFromDone(r) ? r.slice(0, r.length - 10) : r)
+fn ruleWith(base: string, fromDone: bool) -> string = !fromDone || base == "none" || base == "weekdays" ? base : (base.startsWith("FREQ=") ? base : `FREQ=${base.toUpperCase()}`) + ";FROM=DONE"
+fn ruleEvery(r: string) -> number = r.indexOf("INTERVAL=") < 0 ? 1 : parseNumber(r.slice(r.indexOf("INTERVAL=") + 9).split(";").at(0) ?? "1") ?? 1
+fn ruleUnit(r: string) -> string = r == "weekly" || r.startsWith("FREQ=WEEKLY") ? "WEEKLY" : r == "monthly" || r.startsWith("FREQ=MONTHLY") ? "MONTHLY" : r == "yearly" || r.startsWith("FREQ=YEARLY") ? "YEARLY" : "DAILY"
+fn unitName(unit: string, n: number) -> string = (unit == "WEEKLY" ? "week" : unit == "MONTHLY" ? "month" : unit == "YEARLY" ? "year" : "day") + (n == 1 ? "" : "s")
+fn weekdayOf(day: string) -> number = round(dayMs(day, "00:00", 0) / 86400000 + 4) % 7
+fn weekdayNamed(code: string) -> string = code == "SU" ? "Sunday" : code == "MO" ? "Monday" : code == "TU" ? "Tuesday" : code == "WE" ? "Wednesday" : code == "TH" ? "Thursday" : code == "FR" ? "Friday" : "Saturday"
+fn nthNamed(n: string) -> string = n == "1" ? "first" : n == "2" ? "second" : n == "3" ? "third" : n == "4" ? "fourth" : "last"
+fn repeatLabel(r: string) -> string:
+  let base = ruleBase(r)
+  let n = ruleEvery(base)
+  let by = base.indexOf("BYDAY=") < 0 ? "" : base.slice(base.indexOf("BYDAY=") + 6)
+  let plain = n == 1 ? `Every ${ruleUnit(base) == "WEEKLY" ? "Week" : ruleUnit(base) == "MONTHLY" ? "Month" : ruleUnit(base) == "YEARLY" ? "Year" : "Day"}` : `Every ${n} ${unitName(ruleUnit(base), n)}`
+  base == "none" ? "Never" : base == "weekdays" ? "Every Weekday" : by == "" ? plain : `${n == 1 ? "Monthly" : plain}, ${nthNamed(by.slice(0, by.length - 2))} ${weekdayNamed(by.slice(-2))}`
+// What the Repeat menu offers for a due day: a month's nth or last weekday is that day's own. A rule made elsewhere is offered too.
+fn repeatChoices(day: string, now: string) -> Choice[]:
+  let code = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"].at(day == "" ? 0 : weekdayOf(day)) ?? "SU"
+  let date = parseNumber(day.slice(8, 10)) ?? 1
+  let nth = date > 28 || day == "" ? [] : [`FREQ=MONTHLY;BYDAY=${floor((date - 1) / 7) + 1}${code}`]
+  let last = day == "" || (calendarAdd(day, 7, "days") ?? day).slice(0, 7) == day.slice(0, 7) ? [] : [`FREQ=MONTHLY;BYDAY=-1${code}`]
+  let all = ["none", "daily", "weekdays", "weekly", "FREQ=WEEKLY;INTERVAL=2", "monthly"].concat(nth).concat(last).concat(["yearly"])
+  all.concat(all.includes(now) || now.indexOf("BYDAY=") < 0 ? [] : [now]).map(r => Choice(id=r, label=repeatLabel(r)))
+fn everyChoices(n: number) -> number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 18, 20, 21, 24, 28, 30, 45, 60, 90].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 18, 20, 21, 24, 28, 30, 45, 60, 90].includes(n) ? [] : [n])
+fn unitChoices(n: number) -> Choice[] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].map(u => Choice(id=u, label=unitName(u, n)))
+// What a filter asks, in words.
+fn filterSays(f: TaskFilter, lists: TaskList[]) -> string:
+  let says = [
+    f.text == "" ? "" : `“${f.text}”`,
+    f.priority == 0 ? "" : f.priority >= 3 ? "High priority" : f.priority == 2 ? "Medium priority or higher" : "Any priority set",
+    f.flagged ? "Flagged" : "",
+    f.due == "overdue" ? "Overdue" : f.due == "today" ? "Due today" : f.due == "week" ? "Due in the next 7 days" : f.due == "month" ? "Due in the next 30 days" : f.due == "none" ? "No due date" : "",
+    f.assigned == "me" ? "Assigned to me" : f.assigned == "none" ? "Assigned to nobody" : "",
+    f.tag == "" ? "" : `#${f.tag}`,
+    f.listId == "" ? "" : `In ${listName(lists, f.listId)}`,
+  ].filter(x => x != "").join(", ")
+  says == "" ? "Every open task" : says
 fn isOverdue(t: Task, today: string, nowMs: number) -> bool = t.isDone == false && t.dueDay != "" && (t.dueDay < today || (t.dueDay == today && t.dueHasTime && t.dueAt < nowMs))
 fn reminderOf(t: Task) -> string = t.remindAt == 0 ? "none" : t.remindAt == t.dueAt ? "due" : t.dueAt - t.remindAt == 3600000 ? "1h" : t.dueAt - t.remindAt == 86400000 ? "1d" : "keep"
 fn matchesNote(n: Note, q: string) -> bool = q.trim() == "" || n.title.toLowerCase().includes(q.trim().toLowerCase()) || (!n.tags.includes("vault") && n.body.toLowerCase().includes(q.trim().toLowerCase())) || n.tags.join(",").toLowerCase().includes(q.trim().toLowerCase())
@@ -1587,7 +1676,7 @@ component App:
   derive newTaskListName = listOf(lists.lists, newTaskListId).name
   derive newTaskOpen = sheet == "newTask" || stack(nav).filter(e => e.name == "newTask").length > 0
   derive sectionsListId = openList != "" ? openList : newTaskOpen ? newTaskListId : ""
-  derive blankTask = Task(id="", title="", isDone=false, notes="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId="", version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
+  derive blankTask = Task(id="", title="", isDone=false, notes="", startAt=0, startDay="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId="", version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
   derive ctxFolderEmpty = ctxFolder != "" && lib.notes.filter(n => underFolder(n, ctxFolder) && n.deletedAt == 0).length == 0
   derive ctxNoteRow = match first(lib.notes.filter(x => x.id == ctxNote)) { case some(n) => n, case none => Note(id="", title="", body="", isPinned=false, tags=[], folder="", updatedAt=0, deletedAt=0, version=0) }
   derive ctxCalRow = calOf(calendars.calendars, ctxCal)
@@ -1772,6 +1861,21 @@ component App:
   derive fetchedIcons = iconSet.icons
   // Changes show at once: each write notes what it does here, the lists below are the server's answers with those applied, and
   // the notes go when every write is done and every list has been read again. A write that failed is undone the same way.
+  // Saved filters, and the tasks of the one whose page is open.
+  resource filtersNow = loadTaskFilters() as shape TaskFilters else empty()
+  derive filtersOn = filtersNow.owner == session.email && filtersNow.supported
+  derive filters = filtersNow.owner == session.email ? filtersNow.filters.filter(f => !goneIn(changes, f.id)) : []
+  derive blankFilter = TaskFilter(id="", name="", text="", tag="", listId="", priority=0, flagged=false, assigned="any", due="any")
+  derive filterInNav = match stack(nav).filter(e => e.name == "filter").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive filterNow = match first(filters.filter(f => f.id == filterInNav)) { case some(f) => f, case none => blankFilter }
+  resource foundNow = loadFilterTasks(filterNow.id, filterNow.text, filterNow.tag, filterNow.listId, filterNow.priority, filterNow.flagged, filterNow.assigned, filterNow.due, today) as shape FilterTasks else empty()
+  derive foundTasks = foundNow.tasks.filter(t => !goneIn(changes, t.id) && !goneIn(changes, t.listId) && changes.filter(c => c.id == t.id && c.done == "true").length == 0)
+  derive foundError = filterNow.id == "" || pending(foundNow) ? "" : match failure(foundNow) { case some(f) => f.message, case none => "" }
+  // Selecting several tasks of the open list: the list it is on for, and the tasks' ids.
+  state selectingIn = ""
+  state picked: string[] = []
+  derive selecting = selectingIn != "" && selectingIn == openList
+  derive pickedTasks = selecting ? tasks.tasks.filter(t => picked.includes(t.id) && !isNew(t.id)) : []
   state changes: Change[] = []
   state newCount = 0
   derive tasks = tasksNow with { tasks: tasksAfter(tasksNow.tasks, changes, tasksNow.listId) }
@@ -1808,14 +1912,14 @@ component App:
       none:
         if !ok:
           refused(error)
-  derive writing = pending(taskArchived) || pending(listArchived) || pending(doneArchived) || pending(taskNoteTicked) || pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted) || pending(sectionAdded) || pending(sectionMoved) || pending(sectionRenamed) || pending(sectionStyled) || pending(noneRenamed) || pending(boardsSaved) || pending(listSaved) || pending(listDeleted) || pending(listAdded) || pending(subtaskAdded) || pending(subtaskRenamed) || pending(taskSaved) || pending(newTaskAdded) || pending(eventAdded) || pending(eventSaved) || pending(eventDeleted) || pending(ctxEventDeleted) || pending(calendarToggled) || pending(calendarSaved) || pending(calendarCreated) || pending(calendarDeleted)
-  derive rereading = pending(tasksNow) || pending(boardSubtasksNow) || pending(subtasksNow) || pending(recentTasksNow) || pending(dueNow) || pending(archivedNow) || pending(libNow) || pending(listsNow) || pending(sectionsNow) || pending(viewNow) || pending(recentEventsNow) || pending(calendarsNow)
+  derive writing = pending(tasksChanged) || pending(filterRemoved) || pending(taskArchived) || pending(listArchived) || pending(doneArchived) || pending(taskNoteTicked) || pending(taskToggled) || pending(taskPatched) || pending(taskDropped) || pending(taskDeleted) || pending(ctxDeleted) || pending(taskMoved) || pending(taskAssigned) || pending(subtaskDone) || pending(listQuickAdded) || pending(sectionTaskAdded) || pending(notePatched) || pending(noteFate) || pending(noteDeleted) || pending(sectionAdded) || pending(sectionMoved) || pending(sectionRenamed) || pending(sectionStyled) || pending(noneRenamed) || pending(boardsSaved) || pending(listSaved) || pending(listDeleted) || pending(listAdded) || pending(subtaskAdded) || pending(subtaskRenamed) || pending(taskSaved) || pending(newTaskAdded) || pending(eventAdded) || pending(eventSaved) || pending(eventDeleted) || pending(ctxEventDeleted) || pending(calendarToggled) || pending(calendarSaved) || pending(calendarCreated) || pending(calendarDeleted)
+  derive rereading = pending(tasksNow) || pending(boardSubtasksNow) || pending(subtasksNow) || pending(recentTasksNow) || pending(dueNow) || pending(foundNow) || pending(filtersNow) || pending(archivedNow) || pending(libNow) || pending(listsNow) || pending(sectionsNow) || pending(viewNow) || pending(recentEventsNow) || pending(calendarsNow)
   task changesLanded when changes.length > 0 && !writing && !rereading key=`${changes.length}`:
     after(120, forgetChanges)
   action forgetChanges:
     if !writing && !rereading:
       changes = []
-  mutation authReply as shape Reply refreshes session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
+  mutation authReply as shape Reply refreshes session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, filtersNow, foundNow, recentEventsNow, templates, notifications, forgejo
   mutation profileNamed as shape Reply queue refreshes session, profile
   mutation profileStyled as shape Reply queue refreshes profile
   mutation avatarUploaded as shape Reply queue refreshes profile
@@ -1823,7 +1927,7 @@ component App:
   mutation passwordChanged as shape Reply
   mutation appearanceSaved as shape Reply
   mutation backdropSaved as shape Reply
-  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, recentEventsNow, templates, notifications, forgejo
+  mutation serverSaved as shape Reply refreshes serverAddr, authOptions, session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, filtersNow, foundNow, recentEventsNow, templates, notifications, forgejo
   mutation calendarSubscribed as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
   mutation caldavFound as shape Discovery
   mutation caldavConnected as shape Reply refreshes calendarsNow, viewNow, recentEventsNow then afterSubscribe
@@ -1843,25 +1947,28 @@ component App:
   mutation linkRevoked as shape Reply refreshes links
   mutation personShared as shape Reply refreshes noteSharesRes
   mutation personUnshared as shape Reply refreshes noteSharesRes
-  mutation taskSaved as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterTaskSaved
+  mutation taskSaved as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then afterTaskSaved
   mutation taskNoteAdded as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteAdded
   mutation backdropSoftened as shape Reply
   mutation unreadShown as shape Reply
   mutation taskNoteTicked as shape Reply queue refreshes taskNotes then saidTaskNoteTicked
   mutation taskNoteRemoved as shape Reply queue refreshes taskNotes, tasksNow, sectionsNow then saidTaskNoteRemoved
-  mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then saidTaskDeleted
+  mutation taskDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then saidTaskDeleted
   mutation sectionAdded as shape Reply queue refreshes sectionsNow, tasksNow, forgejoLink then afterSectionAdd
-  mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow then saidSubtaskAdded
-  mutation subtaskDone as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow then saidSubtaskDone
-  mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow then saidSubtaskRenamed
-  mutation taskDropped as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow then saidTaskDropped
+  mutation subtaskAdded as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow, foundNow then saidSubtaskAdded
+  mutation subtaskDone as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, dueNow, foundNow then saidSubtaskDone
+  mutation subtaskRenamed as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then saidSubtaskRenamed
+  mutation taskDropped as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then saidTaskDropped
   mutation sectionMoved as shape Reply queue refreshes sectionsNow, tasksNow then saidSectionMoved
   mutation folderAdded as shape Reply refreshes taskFolders then afterFolderAdd
   mutation listSaved as shape Reply queue refreshes listsNow then afterListSave
-  mutation taskArchived as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, archivedNow, viewNow, recentEventsNow then saidTaskArchived
-  mutation listArchived as shape Reply queue refreshes listsNow, recentTasksNow, dueNow, archivedNow, viewNow, recentEventsNow then saidListArchived
-  mutation doneArchived as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, archivedNow, viewNow, recentEventsNow then saidDoneArchived
-  mutation listDeleted as shape Reply queue refreshes listsNow, recentTasksNow, dueNow then saidListDeleted
+  mutation tasksChanged as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, archivedNow, viewNow, recentEventsNow then saidTasksChanged
+  mutation filterSaved as shape ListMade refreshes filtersNow then afterFilterSaved
+  mutation filterRemoved as shape Reply queue refreshes filtersNow then saidFilterRemoved
+  mutation taskArchived as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, archivedNow, viewNow, recentEventsNow then saidTaskArchived
+  mutation listArchived as shape Reply queue refreshes listsNow, recentTasksNow, dueNow, foundNow, archivedNow, viewNow, recentEventsNow then saidListArchived
+  mutation doneArchived as shape Reply queue refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, archivedNow, viewNow, recentEventsNow then saidDoneArchived
+  mutation listDeleted as shape Reply queue refreshes listsNow, recentTasksNow, dueNow, foundNow then saidListDeleted
   mutation listSharedR as shape Reply refreshes listShares
   mutation listUnsharedR as shape Reply refreshes listShares
   mutation forgejoConnected as shape Reply refreshes forgejo, forgejoLink, members, tasksNow
@@ -1881,22 +1988,22 @@ component App:
   mutation folderMade as shape Reply refreshes libNow then afterFolderMade
   mutation folderRemoved as shape Reply refreshes libNow
   mutation templateDeleted as shape Reply refreshes templates
-  mutation listMade as shape ListMade queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow then afterListMade
+  mutation listMade as shape ListMade queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then afterListMade
   mutation noneRenamed as shape Reply queue refreshes listsNow then afterNoneRename
-  mutation tasksSorted as shape Reply queue refreshes tasksNow, sectionsNow, recentTasksNow, dueNow
-  mutation sectionTaskAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterSectionTaskAdd
+  mutation tasksSorted as shape Reply queue refreshes tasksNow, sectionsNow, recentTasksNow, dueNow, foundNow
+  mutation sectionTaskAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then afterSectionTaskAdd
   mutation sectionRenamed as shape Reply queue refreshes sectionsNow, tasksNow, forgejoLink then afterSectionRename
   mutation sectionStyled as shape Reply queue refreshes sectionsNow then saidSectionStyled
-  mutation listQuickAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow then afterListQuickAdd
-  mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then afterNewTaskAdd
-  mutation taskReordered as shape ReorderReply refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow
-  mutation taskAssigned as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow then saidTaskAssigned
+  mutation listQuickAdded as shape Reply queue refreshes sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then afterListQuickAdd
+  mutation newTaskAdded as shape Reply queue refreshes listsNow, sectionsNow, tasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then afterNewTaskAdd
+  mutation taskReordered as shape ReorderReply refreshes tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow
+  mutation taskAssigned as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then saidTaskAssigned
   mutation taskBlocked as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow then saidTaskBlocked
   mutation notificationsRead as shape Reply refreshes notifications
-  mutation taskToggled as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then saidTaskToggled
-  mutation taskPatched as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, viewNow, recentEventsNow then saidTaskPatched
-  mutation taskMoved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow then saidTaskMoved
-  mutation ctxDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow then saidCtxDeleted
+  mutation taskToggled as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then saidTaskToggled
+  mutation taskPatched as shape Reply queue refreshes taskHistory, tasksNow, sectionsNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow, viewNow, recentEventsNow then saidTaskPatched
+  mutation taskMoved as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then saidTaskMoved
+  mutation ctxDeleted as shape Reply queue refreshes tasksNow, sectionsNow, subtasksNow, boardSubtasksNow, recentTasksNow, dueNow, foundNow then saidCtxDeleted
   mutation eventAdded as shape Reply queue refreshes viewNow, recentEventsNow then afterEventAdd
   mutation eventSaved as shape Reply queue refreshes viewNow, recentEventsNow then afterEventSave
   mutation eventDeleted as shape Reply queue refreshes viewNow, recentEventsNow then afterEventDelete
@@ -2035,6 +2142,20 @@ component App:
           refused(r.error)
       none:
         newCount = newCount
+  action saidTasksChanged:
+    match tasksChanged:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
+  action saidFilterRemoved:
+    match filterRemoved:
+      some(r):
+        if !r.ok:
+          refused(r.error)
+      none:
+        newCount = newCount
   action saidTaskArchived:
     match taskArchived:
       some(r):
@@ -2152,6 +2273,9 @@ component App:
       refresh taskHistory
       refresh recentTasksNow
       refresh dueNow
+      refresh filtersNow
+      if filterNow.id != "":
+        refresh foundNow
       if top(nav).name == "archive":
         refresh archivedNow
       refresh viewNow
@@ -2226,6 +2350,8 @@ component App:
   action back:
     drawerTask = ""
     reorderingSections = false
+    if top(nav).name == "taskList":
+      selectingIn = ""
     if onPhone() && top(nav).name == "repo":
       sheet = ""
     nav = back(nav)
@@ -2453,7 +2579,7 @@ component App:
   // The line the arrow keys are on.
   state hitAt = 0
   derive searching = searchOpen || searchQ.trim() != ""
-  derive hits = commands(forgejo.supported, wide).filter(h => answers(h, searchQ)).slice(0, searchQ.trim() == "" ? 100 : 5).concat(searchQ.trim() == "" ? [] : allLists.filter(l => l.name.toLowerCase().includes(searchQ.trim().toLowerCase())).slice(0, 8).map(l => Hit(kind="list", id=l.id, listId="", title=l.name, sub="", icon="", words="", done=false)).concat(lib.folders.filter(f => f.toLowerCase().includes(searchQ.trim().toLowerCase())).slice(0, 5).map(f => Hit(kind="folder", id=f, listId="", title=lastSegment(f), sub=(f.includes("/") ? f : ""), icon="", words="", done=false))).concat(found.q != searchQ.trim() ? [] : found.notes.map(n => Hit(kind="note", id=n.id, listId="", title=(n.title.trim() == "" ? "Untitled" : n.title), sub=n.sub, icon="", words="", done=false)).concat(found.tasks.map(t => Hit(kind="task", id=t.id, listId=t.listId, title=t.title, sub=t.sub, icon="", words="", done=t.done))).concat(found.events.map(x => Hit(kind="event", id=x.id, listId="", title=x.title, sub=x.sub, icon="", words="", done=false)))))
+  derive hits = commands(forgejo.supported, wide).filter(h => answers(h, searchQ) && (h.id != "new-filter" || filtersOn)).slice(0, searchQ.trim() == "" ? 100 : 5).concat(searchQ.trim() == "" ? [] : allLists.filter(l => l.name.toLowerCase().includes(searchQ.trim().toLowerCase())).slice(0, 8).map(l => Hit(kind="list", id=l.id, listId="", title=l.name, sub="", icon="", words="", done=false)).concat(searchQ.trim() == "" ? [] : filters.filter(f => f.name.toLowerCase().includes(searchQ.trim().toLowerCase())).slice(0, 8).map(f => Hit(kind="filter", id=f.id, listId="", title=f.name, sub="", icon="funnel", words="", done=false))).concat(lib.folders.filter(f => f.toLowerCase().includes(searchQ.trim().toLowerCase())).slice(0, 5).map(f => Hit(kind="folder", id=f, listId="", title=lastSegment(f), sub=(f.includes("/") ? f : ""), icon="", words="", done=false))).concat(found.q != searchQ.trim() ? [] : found.notes.map(n => Hit(kind="note", id=n.id, listId="", title=(n.title.trim() == "" ? "Untitled" : n.title), sub=n.sub, icon="", words="", done=false)).concat(found.tasks.map(t => Hit(kind="task", id=t.id, listId=t.listId, title=t.title, sub=t.sub, icon="", words="", done=t.done))).concat(found.events.map(x => Hit(kind="event", id=x.id, listId="", title=x.title, sub=x.sub, icon="", words="", done=false)))))
   action runSearch(v: string):
     searchQ = v
     searchOpen = true
@@ -2490,6 +2616,9 @@ component App:
       runCommand(h.id)
     elif h.kind == "list":
       openFoundList(h.id)
+    elif h.kind == "filter":
+      searchQ = ""
+      openFilterPage(h.id)
     elif h.kind == "folder":
       openFoundFolder(h.id)
     elif h.kind == "note":
@@ -2511,6 +2640,8 @@ component App:
       openForgejoNew()
     elif id == "due":
       openDue()
+    elif id == "new-filter":
+      openNewFilter()
     elif id == "archive":
       openArchive()
     elif id == "trash":
@@ -2598,9 +2729,87 @@ component App:
   action openArchive:
     drawerTask = ""
     nav = wide ? open(nav, "/archive") : push(nav.tab == "tasks" ? nav : open(nav, "/tasks"), "/archive")
+  action openFilterPage(id: string):
+    drawerTask = ""
+    nav = wide ? open(nav, path("filter", id)) : push(nav.tab == "tasks" ? nav : open(nav, "/tasks"), path("filter", id))
+  action openEditFilter(id: string):
+    filterError = ""
+    if wide:
+      openSheet("editFilter", id)
+    else:
+      nav = push(nav.tab == "tasks" ? nav : open(nav, "/tasks"), path("editFilter", id))
+  action openNewFilter:
+    openEditFilter("new")
+  state filterError = ""
+  // The id the form was sent with: a new filter's page opens once it is there.
+  state filterSent = ""
+  action saveFilter(f: TaskFilter):
+    if !pending(filterSaved):
+      filterSent = f.id
+      filterError = ""
+      send filterSaved = saveTaskFilter(f.id, f.name.trim() == "" ? filterSays(f, allLists).slice(0, 80) : f.name.trim(), f.text.trim(), f.tag.trim(), f.listId, f.priority, f.flagged, f.assigned, f.due)
+  action afterFilterSaved:
+    match filterSaved:
+      some(r):
+        if !r.ok:
+          filterError = r.error
+        else:
+          if sheet == "editFilter":
+            closeSheet()
+          let was = top(nav).name == "editFilter" ? back(nav) : nav
+          nav = filterSent != "" || r.id == "" ? was : wide ? open(was, path("filter", r.id)) : push(was, path("filter", r.id))
+      none:
+        newCount = newCount
+  action removeFilter(id: string):
+    send filterRemoved = deleteTaskFilter(id)
+    changes = changes.concat([change("gone", id)])
+    if sheet == "editFilter":
+      closeSheet()
+    nav = open(nav, "/tasks")
+  action beginSelecting:
+    drawerTask = ""
+    listQuickOpen = false
+    picked = []
+    selectingIn = openList
+  action endSelecting:
+    selectingIn = ""
+    picked = []
+  action togglePick(id: string):
+    picked = picked.includes(id) ? picked.filter(x => x != id) : picked.concat([id])
+  action pickAll:
+    let all = tasks.tasks.filter(t => !t.isDone && !isNew(t.id)).map(t => t.id)
+    picked = picked.length >= all.length ? [] : all
+  // `asked`: what and its value with a tab between (changeTasks in data/sources.ts), in the order to do them.
+  action changePicked(asked: string[]):
+    let ids = pickedTasks.map(t => t.id).slice(0, 200)
+    if ids.length > 0 && asked.length > 0:
+      send tasksChanged = changeTasks(ids, asked)
+      changes = changes.concat(asked.map(a => ids.map(id => pickedChange(id, a, doneSectionId))).flat())
+    selectingIn = ""
+    picked = []
+  action finishPicked:
+    changePicked(["done"])
+  action archivePicked:
+    changePicked(["archive"])
+  action askDeletePicked:
+    showModal("delete-tasks")
+  action deletePicked:
+    changePicked(["delete"])
+  action openChangeTasks:
+    if wide:
+      openSheet("changeTasks", "")
+    else:
+      nav = push(nav, "/change-tasks")
+  // `day`: "keep", "" (none) or a day. `to` and `list`: "-" leaves them. A list comes last: the tasks leave this one.
+  action applyToPicked(day: string, tags: string, to: string, list: string):
+    changePicked((day == "keep" ? [] : [`day\t${day}`]).concat(tags.trim() == "" ? [] : [`tags\t${tags}`]).concat(list != "-" ? [`list\t${list}`] : to != "-" ? [`section\t${to}`] : []))
+    if sheet == "changeTasks":
+      closeSheet()
+    if top(nav).name == "changeTasks":
+      nav = back(nav)
   // A repeating task moves to its next day on the server; here it leaves the list until that is read.
   action dueDone(id: string, done: bool):
-    let section = dueDays.map(d => d.tasks).flat().filter(t => t.id == id).map(t => t.doneSection).at(0) ?? ""
+    let section = dueDays.map(d => d.tasks).flat().concat(foundTasks).filter(t => t.id == id).map(t => t.doneSection).at(0) ?? ""
     send taskToggled = setTaskDoneIn(id, done, section)
     changes = changes.concat([change("task", id) with { done: `${done}`, to: section == "" ? "=" : section }])
   action putAway(id: string):
@@ -2965,10 +3174,10 @@ component App:
     else:
       nav = push(nav, "/new-task")
   // The modal's TaskEditor passes its id ("" while creating); the new task has none yet.
-  action createNewTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
+  action createNewTask(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
     if title.trim() != "" && listId != "":
-      let made = change("add", `new:${newCount}`) with { list: listId, title: title.trim(), tasks: [taskFrom(blankTask with { id: `new:${newCount}` }, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
-      send newTaskAdded = createTaskFull(listId, sectionId, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags)
+      let made = change("add", `new:${newCount}`) with { list: listId, title: title.trim(), tasks: [taskFrom(blankTask with { id: `new:${newCount}` }, title.trim(), notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
+      send newTaskAdded = createTaskFull(listId, sectionId, title.trim(), notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags)
       changes = changes.concat([made])
       sent = sent.concat([made])
       newCount = newCount + 1
@@ -2984,16 +3193,16 @@ component App:
         answered("add", true, r.ok, r.error)
       none:
         newCount = newCount
-  action sendTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
+  action sendTask(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
     if title.trim() != "" && !isNew(id):
-      let made = change("edit", id) with { title: title.trim(), tasks: [taskFrom(findTask(tasks.tasks.concat(subtasks.tasks), id, blankTask with { id: id }), title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
-      send taskSaved = updateTask(id, title.trim(), notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      let made = change("edit", id) with { title: title.trim(), tasks: [taskFrom(findTask(tasks.tasks.concat(subtasks.tasks), id, blankTask with { id: id }), title.trim(), notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, sectionId, time.utcOffset)] }
+      send taskSaved = updateTask(id, title.trim(), notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       changes = changes.concat([listId == openList ? made : change("gone", id)])
       sent = sent.concat([made])
       again = again.filter(c => c.id != id)
-  action saveTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
+  action saveTask(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
     if title.trim() != "":
-      sendTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      sendTask(id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       // The task moved to another list: it no longer belongs to this list's screen.
       let movedAway = listId != openList
       if movedAway && top(nav).name == "taskDetail":
@@ -3001,9 +3210,9 @@ component App:
       if movedAway:
         drawerTask = ""
   // The sheet's Save saves and closes it (the image picker saves too, but keeps the sheet).
-  action saveTaskClose(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
+  action saveTaskClose(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], listId: string, sectionId: string):
     if title.trim() != "":
-      sendTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
+      sendTask(id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       drawerTask = ""
       if top(nav).name == "taskDetail":
         nav = back(nav)
@@ -3039,9 +3248,9 @@ component App:
       send subtaskDone = setTaskDone(id, done)
       changes = changes.concat([change("task", id) with { done: `${done}` }])
   // A subtask's rename PATCHes the same task fields the editor saves; listId is the parent's list.
-  action renameSubtask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string):
+  action renameSubtask(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: bool, priority: number, tags: string[], sectionId: string):
     if !isNew(id):
-      send subtaskRenamed = updateTask(id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, openList, sectionId)
+      send subtaskRenamed = updateTask(id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, openList, sectionId)
       changes = changes.concat([change("edit", id) with { tasks: [findTask(subtasks.tasks.concat(boardSubtasks.tasks), id, blankTask with { id: id }) with { title: title }] }])
   action deleteSubtask(id: string):
     subDelete = id
@@ -3156,6 +3365,7 @@ component App:
   action openSectionOrder:
     if !onPhone():
       hidePopover("list-menu-pop")
+    selectingIn = ""
     reorderingSections = true
   action closeSectionOrder:
     reorderingSections = false
@@ -3940,6 +4150,9 @@ component App:
             dueCount=dueCount,
             dueOpen=(top(nav).name == "due"),
             openDue=openDue,
+            filters=filters,
+            openFilterId=(top(nav).name == "filter" ? filterInNav : ""),
+            openFilter=openFilterPage,
             events=recentEventRows,
             lists=(listsSame ? lists.lists : []),
             folders=(foldersSame ? taskFolders.folders : []),
@@ -4723,6 +4936,9 @@ component App:
                               aria-level=1
                             button press=openDue testId="pane-due":
                               text (dueCount > 0 ? `Today (${dueCount})` : "Today")
+                            if filtersOn:
+                              button press=openNewFilter testId="pane-new-filter":
+                                text "New Filter"
                             button press=openArchive testId="pane-archive":
                               text "Archive"
                             button press=openNewList buttonStyle="filled" testId="pane-new-list":
@@ -4780,6 +4996,9 @@ component App:
                       if forgejo.supported:
                         button press=openForgejoNew popovertarget="tasks-options" popovertargetaction="hide" testId="tasks-from-repo":
                           text "New Board from a Repo…"
+                      if filtersOn:
+                        button press=openNewFilter popovertarget="tasks-options" popovertargetaction="hide" testId="new-filter-button":
+                          text "New Filter…"
                       button press=openNewListFolder popovertarget="tasks-options" popovertargetaction="hide" testId="new-folder-button":
                         text "New Folder…"
                     column id="tasks-templates" popover="auto" role="menu" aria-label="New from Template" testId="tasks-templates":
@@ -4829,6 +5048,11 @@ component App:
                             if dueCount > 0:
                               text `${dueCount}` color="-exact-secondary-label" testId="due-count"
                             image "symbol:forward-chevron"
+                          for f in filters key=`q-${f.id}`:
+                            link href=path("filter", f.id) testId=`open-filter-${f.id}`:
+                              LucideIcon(paths=glyph("funnel"), color="AccentColor", size=20)
+                              text f.name flex=1 min-width=0 line-clamp=1
+                              image "symbol:forward-chevron"
                         for f in withUnfiled(taskFolders.folders) key=f.id:
                           section:
                             header:
@@ -4907,6 +5131,11 @@ component App:
                             if dueCount > 0:
                               text `${dueCount}` color="-exact-secondary-label" testId="due-count"
                             image "symbol:forward-chevron"
+                          for f in filters key=`q-${f.id}`:
+                            link href=path("filter", f.id) testId=`open-filter-${f.id}`:
+                              LucideIcon(paths=glyph("funnel"), color="AccentColor", size=20)
+                              text f.name flex=1 min-width=0 line-clamp=1
+                              image "symbol:forward-chevron"
                         if lists.lists.length == 0 && (!foldersSame || taskFolders.folders.length == 0):
                           section:
                             footer:
@@ -4979,7 +5208,38 @@ component App:
                           header:
                             text d.label testId=`due-day-${d.key}`
                           for t in d.tasks key=t.id:
-                            DueRow(t=t, late=(d.key == "overdue"), done=dueDone, open=openRecentTask)
+                            DueRow(t=t, done=dueDone, open=openRecentTask)
+                  if !wide && hasBackdrop:
+                    view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
+                      Backdrop(kind=backdrop, w=winW, h=winH)
+              if e.name == "filter":
+                column navigationKey=`${e.id}` navigationBar=(wide ? "none" : "auto") box-sizing="border-box" padding-top=(wide ? 44 : 0) navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column":
+                  header display="flex" align-items="center" gap=8 padding=(wide ? "8px 12px 0" : "8px 16px") position=(wide ? "absolute" : "relative") top=0 right=0 z-index=(wide ? 11 : 0):
+                    if !wide:
+                      text (match first(filters.filter(f => f.id == e.params.id)) { case some(f) => f.name, case none => "Filter" }) role="heading" aria-level=1 flex=1 min-width=0
+                    button press=openEditFilter(e.params.id) aria-label="Edit filter" testId="filter-edit":
+                      image "symbol:pencil"
+                  if filters.filter(f => f.id == e.params.id).length == 0:
+                    if filtersNow.owner == session.email:
+                      EmptyState(symbol="symbol:search", title="No Such Filter", message="It may have been deleted on another device.")
+                    else:
+                      column flex=1 justify-content="center" align-items="center":
+                        progress aria-label="Loading" testId="filter-loading"
+                  elif foundError != "":
+                    EmptyState(symbol="symbol:alert", title="Can’t Load Tasks", message=foundError)
+                  elif foundNow.owner != session.email || foundNow.id != e.params.id:
+                    column flex=1 justify-content="center" align-items="center":
+                      progress aria-label="Loading" testId="filter-loading"
+                  else:
+                    list id=`content-${e.id}` listStyle="inset-grouped" flex=1 min-height=0 testId="filter-list" background-color=(hasBackdrop && !wide ? "transparent" : "-exact-grouped-background"):
+                      section:
+                        header:
+                          text (wide && filterNow.name != filterSays(filterNow, allLists) ? `${filterNow.name} · ${filterSays(filterNow, allLists)}` : filterSays(filterNow, allLists)) testId="filter-says"
+                        if foundTasks.length == 0:
+                          row:
+                            text "Nothing matches right now." color="-exact-secondary-label" testId="filter-empty"
+                        for t in foundTasks key=t.id:
+                          DueRow(t=t, done=dueDone, open=openRecentTask)
                   if !wide && hasBackdrop:
                     view position="absolute" left=0 right=0 top=-180 bottom=-120 z-index=-1:
                       Backdrop(kind=backdrop, w=winW, h=winH)
@@ -5023,12 +5283,12 @@ component App:
               if e.name == "taskList":
                 if onPhone() && tasks.owner == session.email && tasks.listId == e.params.id:
                   // A board and the section order scroll inside themselves, so the page clears the bars for them.
-                  column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 box-sizing="border-box" padding-top=(listView == "board" || reorderingSections ? "var(--exact-safe-area-inset-top)" : "0px") padding-bottom=((listView == "board" || reorderingSections) && !listQuickOpen && sectionAdding == "" ? "var(--exact-safe-area-inset-bottom)" : "0px") display="flex" flex-direction="column" background-color=(hasBackdrop ? "transparent" : listView == "board" ? "-exact-background" : "-exact-grouped-background"):
+                  column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 box-sizing="border-box" padding-top=(listView == "board" && !selecting || reorderingSections ? "var(--exact-safe-area-inset-top)" : "0px") padding-bottom=((listView == "board" || reorderingSections || selecting) && !listQuickOpen && sectionAdding == "" ? "var(--exact-safe-area-inset-bottom)" : "0px") display="flex" flex-direction="column" background-color=(hasBackdrop ? "transparent" : listView == "board" ? "-exact-background" : "-exact-grouped-background"):
                     header display="flex" align-items="center" gap=8 padding="8px 16px":
                       text listName(allLists, e.params.id) role="heading" aria-level=2 flex=1 min-width=0
                       button popovertarget="list-options" aria-label="List options" testId="list-menu":
                         image "symbol:ellipsis"
-                      button press=openListQuick disabled=reorderingSections aria-label="Add Task" testId="list-fab-add-task":
+                      button press=openListQuick disabled=(reorderingSections || selecting) aria-label="Add Task" testId="list-fab-add-task":
                         image "symbol:add"
                     column id="list-options" popover="auto" role="menu" aria-label="List options" testId="list-options":
                       button press=toggleListView popovertarget="list-options" popovertargetaction="hide" testId="menu-view-toggle":
@@ -5047,6 +5307,9 @@ component App:
                       if forgejo.supported:
                         button press=openForgejo popovertarget="list-options" popovertargetaction="hide" testId="menu-forgejo":
                           text (onRepo ? `${forgejoLink.name}…` : "Link to a Repo…")
+                      if tasks.tasks.length > 0:
+                        button press=beginSelecting popovertarget="list-options" popovertargetaction="hide" testId="menu-select":
+                          text "Select Tasks"
                       if tasks.tasks.some(x => x.isDone):
                         button press=archiveFinished popovertarget="list-options" popovertargetaction="hide" testId="menu-archive-done":
                           text "Archive Finished Tasks"
@@ -5079,7 +5342,33 @@ component App:
                         for col in boardIds key=`s-${col}`:
                           button role="menuitemcheckbox" aria-checked=(ctxRow.sectionId == (col == "none" ? "" : col)) press=ctxMoveSection(col == "none" ? "" : col) popovertarget="task-move-menu" popovertargetaction="hide" testId=`ctx-section-${col}`:
                             text boardName(sections.sections, noneName, col)
-                    if reorderingSections:
+                    if selecting:
+                      list id=`content-${e.id}` listStyle="inset-grouped" flex=1 min-height=0 testId="select-list" background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                        for col in boardIds.filter(c => tasks.tasks.some(t => t.sectionId == (c == "none" ? "" : c))) key=`pick-${col}`:
+                          section:
+                            header:
+                              text boardName(sections.sections, noneName, col)
+                            for tk in boardTasks(tasks.tasks, col).concat(doneTasks(tasks.tasks, col)) key=tk.id:
+                              button press=togglePick(tk.id) appearance="none" aria-pressed=picked.includes(tk.id) aria-label=tk.title testId=`pick-${tk.id}` width="100%" min-height=44 box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                                image (picked.includes(tk.id) ? "symbol:select-fill" : "symbol:circle") alt="" object-fit="none" font-size=20 color=(picked.includes(tk.id) ? "AccentColor" : "-exact-tertiary-label")
+                                text tk.title color=(tk.isDone ? "-exact-secondary-label" : "-exact-label") flex=1 min-width=0 line-clamp=2
+                                if tk.startAt != 0 || tk.dueAt != 0:
+                                  text whenText(tk, today, todayMs, time.utcOffset) font="-exact-footnote" color=(isOverdue(tk, today, todayMs) ? "-exact-system-red" : "-exact-secondary-label") flex-shrink=0
+                      row flex-shrink=0 gap=8 align-items="center" justify-content="center" flex-wrap="wrap" padding="10px 16px" testId="select-bar":
+                        text (pickedTasks.length == 0 ? "Choose tasks" : `${pickedTasks.length} selected`) font="-exact-headline" testId="select-count"
+                        button press=pickAll testId="select-all":
+                          text (pickedTasks.length > 0 && pickedTasks.length >= tasks.tasks.filter(t => !t.isDone).length ? "Select None" : "Select All")
+                        button press=finishPicked disabled=(pickedTasks.length == 0) testId="select-done":
+                          text "Complete"
+                        button press=openChangeTasks disabled=(pickedTasks.length == 0) testId="select-change":
+                          text "Change…"
+                        button press=archivePicked disabled=(pickedTasks.length == 0) testId="select-archive":
+                          text "Archive"
+                        button press=askDeletePicked disabled=(pickedTasks.length == 0) testId="select-delete":
+                          text "Delete…"
+                        button press=endSelecting testId="select-cancel":
+                          text "Cancel"
+                    elif reorderingSections:
                       list id="section-order" listStyle="none" virtualized=true reorderdrop=dropSection flex=1 min-height=0 width="100%" testId="section-order":
                         for sc in sections.sections key=sc.id:
                           row reorderFor="section-order" gap=10 align-items="center" padding="12px 16px" min-height=48 width="100%" box-sizing="border-box" touch-action="none" aria-label=`Drag ${sc.name} to reorder` testId=`order-grip-${sc.id}`:
@@ -5187,7 +5476,7 @@ component App:
                       if groceryOn && aiStatus != "":
                         button press=sortByAisle disabled=aiBusy aria-label="Sort by aisle with Apple Intelligence" testId="list-ai":
                           image "symbol:sparkles"
-                      button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections ? 0 : 1) pointer-events=(reorderingSections ? "none" : "auto") appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+                      button press=openListQuick aria-label="Add task" testId="list-fab-add-task" opacity=(reorderingSections || selecting ? 0 : 1) pointer-events=(reorderingSections || selecting ? "none" : "auto") appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
                         LucideIcon(paths=glyph("plus"), color="-exact-label", size=16)
                       button popovertarget="list-menu-pop" aria-label="List options" testId="list-menu" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
                         LucideIcon(paths=glyph("ellipsis"), color="-exact-label", size=16)
@@ -5226,6 +5515,10 @@ component App:
                         button press=openSectionOrder testId="menu-reorder-sections":
                           image "symbol:sort"
                           text "Reorder sections"
+                      if tasks.tasks.length > 0:
+                        button press=beginSelecting popovertarget="list-menu-pop" popovertargetaction="hide" testId="menu-select":
+                          image "symbol:select" alt=""
+                          text "Select tasks"
                       if tasks.tasks.some(x => x.isDone):
                         button press=archiveFinished popovertarget="list-menu-pop" popovertargetaction="hide" testId="menu-archive-done":
                           image "symbol:select" alt=""
@@ -5358,7 +5651,33 @@ component App:
                         onColor=pickSectionColor,
                         onNone=clearSectionStyle
                       )
-                    if reorderingSections:
+                    if selecting:
+                      list id=`content-${e.id}` listStyle="inset-grouped" flex=1 min-height=0 testId="select-list" background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                        for col in boardIds.filter(c => tasks.tasks.some(t => t.sectionId == (c == "none" ? "" : c))) key=`pick-${col}`:
+                          section:
+                            header:
+                              text boardName(sections.sections, noneName, col)
+                            for tk in boardTasks(tasks.tasks, col).concat(doneTasks(tasks.tasks, col)) key=tk.id:
+                              button press=togglePick(tk.id) appearance="none" aria-pressed=picked.includes(tk.id) aria-label=tk.title testId=`pick-${tk.id}` width="100%" min-height=44 box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                                image (picked.includes(tk.id) ? "symbol:select-fill" : "symbol:circle") alt="" object-fit="none" font-size=20 color=(picked.includes(tk.id) ? "AccentColor" : "-exact-tertiary-label")
+                                text tk.title color=(tk.isDone ? "-exact-secondary-label" : "-exact-label") flex=1 min-width=0 line-clamp=2
+                                if tk.startAt != 0 || tk.dueAt != 0:
+                                  text whenText(tk, today, todayMs, time.utcOffset) font="-exact-footnote" color=(isOverdue(tk, today, todayMs) ? "-exact-system-red" : "-exact-secondary-label") flex-shrink=0
+                      row flex-shrink=0 gap=8 align-items="center" justify-content="center" flex-wrap="wrap" padding="10px 16px" testId="select-bar":
+                        text (pickedTasks.length == 0 ? "Choose tasks" : `${pickedTasks.length} selected`) font="-exact-headline" testId="select-count"
+                        button press=pickAll testId="select-all":
+                          text (pickedTasks.length > 0 && pickedTasks.length >= tasks.tasks.filter(t => !t.isDone).length ? "Select None" : "Select All")
+                        button press=finishPicked disabled=(pickedTasks.length == 0) testId="select-done":
+                          text "Complete"
+                        button press=openChangeTasks disabled=(pickedTasks.length == 0) testId="select-change":
+                          text "Change…"
+                        button press=archivePicked disabled=(pickedTasks.length == 0) testId="select-archive":
+                          text "Archive"
+                        button press=askDeletePicked disabled=(pickedTasks.length == 0) testId="select-delete":
+                          text "Delete…"
+                        button press=endSelecting testId="select-cancel":
+                          text "Cancel"
+                    elif reorderingSections:
                       column flex=1 min-height=0 display="flex" flex-direction="column" gap=8 padding="8px 16px" box-sizing="border-box" testId="section-reorder":
                         row gap=8 align-items="center":
                           text "Hold and drag a section to move it." color="-exact-secondary-label"
@@ -5738,6 +6057,32 @@ component App:
                     cancel=back,
                     error="",
                     saving=false
+                  )
+              if e.name == "editFilter":
+                for f in (e.params.id == "new" ? [blankFilter] : filters.filter(x => x.id == e.params.id)) key=`f-${f.id}`:
+                  column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="edit-filter" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                    FilterSheet(
+                      route=e.id,
+                      filter=f,
+                      creating=(f.id == ""),
+                      lists=allLists,
+                      save=saveFilter,
+                      remove=removeFilter,
+                      cancel=back,
+                      error=filterError,
+                      saving=pending(filterSaved)
+                    )
+              if e.name == "changeTasks":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="change-tasks" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                  ChangeTasksSheet(
+                    route=e.id,
+                    count=pickedTasks.length,
+                    sections=sections.sections,
+                    noneName=noneName,
+                    lists=lists.lists.filter(l => l.id != openList),
+                    today=today,
+                    apply=applyToPicked,
+                    cancel=back
                   )
               if e.name == "newSection":
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-section" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
@@ -6656,6 +7001,30 @@ component App:
                 error="",
                 saving=false
               )
+            if sheet == "editFilter":
+              for f in (sheetArg == "new" ? [blankFilter] : filters.filter(x => x.id == sheetArg)) key=`f-${f.id}`:
+                FilterSheet(
+                  route=0,
+                  filter=f,
+                  creating=(f.id == ""),
+                  lists=allLists,
+                  save=saveFilter,
+                  remove=removeFilter,
+                  cancel=closeSheet,
+                  error=filterError,
+                  saving=pending(filterSaved)
+                )
+            if sheet == "changeTasks":
+              ChangeTasksSheet(
+                route=0,
+                count=pickedTasks.length,
+                sections=sections.sections,
+                noneName=noneName,
+                lists=lists.lists.filter(l => l.id != openList),
+                today=today,
+                apply=applyToPicked,
+                cancel=closeSheet
+              )
             if sheet == "newSection":
               NewSectionSheet(
                 route=0,
@@ -7074,6 +7443,12 @@ component App:
           text "Delete"
         button commandfor="delete-task" command="close" testId="delete-task-cancel":
           text "Cancel"
+      dialog id="delete-tasks" role="alertdialog" aria-label=(pickedTasks.length == 1 ? "Delete 1 Task?" : `Delete ${pickedTasks.length} Tasks?`):
+        text "They go with their subtasks. This can’t be undone."
+        button press=deletePicked destructive=true commandfor="delete-tasks" command="close" testId="delete-tasks-confirm":
+          text "Delete"
+        button commandfor="delete-tasks" command="close" testId="delete-tasks-cancel":
+          text "Cancel"
       dialog id="delete-task-ctx" role="alertdialog" aria-label="Delete Task?":
         text "The task and its subtasks move away. This can’t be undone."
         button press=ctxDeleteNow destructive=true commandfor="delete-task-ctx" command="close" testId="ctx-delete-confirm":
@@ -7238,6 +7613,170 @@ component EditListSheet:
           row:
             button press=remove destructive=true testId="edit-list-delete" flex=1:
               text "Delete List"
+
+// A saved filter: what its tasks have in common. Without a name it is called after that.
+component FilterSheet:
+  props:
+    route: number
+    filter: TaskFilter
+    creating: bool
+    lists: TaskList[]
+    save: action
+    remove: action
+    cancel: action
+    error: string
+    saving: bool
+  state name = filter.name
+  state words = filter.text
+  state tag = filter.tag
+  state listSel = filter.listId == "" ? "-" : filter.listId
+  state prioritySel = `${filter.priority}`
+  state dueSel = filter.due
+  state assignedSel = filter.assigned
+  state flagged = filter.flagged
+  derive made = TaskFilter(id=filter.id, name=name, text=words, tag=(tag.trim().startsWith("#") ? tag.trim().slice(1) : tag.trim()), listId=(listSel == "-" ? "" : listSel), priority=(parseNumber(prioritySel) ?? 0), flagged=flagged, assigned=assignedSel, due=dueSel)
+  action editName(v: string):
+    name = v
+  action editWords(v: string):
+    words = v
+  action editTag(v: string):
+    tag = v
+  action pickList(v: string):
+    listSel = v
+  action pickPriority(v: string):
+    prioritySel = v
+  action pickDue(v: string):
+    dueSel = v
+  action pickAssigned(v: string):
+    assignedSel = v
+  action setFlagged(on: bool):
+    flagged = on
+  view:
+    header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
+      button id="back" press=cancel aria-label="Cancel" testId="filter-cancel":
+        image "symbol:close"
+      text (creating ? "New Filter" : "Edit Filter") role="heading"
+      button press=save(made) disabled=saving buttonStyle="bordered-prominent" aria-label="Save" testId="filter-save":
+        image "symbol:checkmark"
+    list id="edit-filter" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+      section:
+        row:
+          input value=name input=editName placeholder=(filterSays(made, lists)) aria-label="Name" testId="filter-name" flex=1 min-width=0 appearance="none" outline="none"
+      section:
+        row gap=8 align-items="center":
+          text "Due" flex=1 min-width=0
+          select value=dueSel change=pickDue aria-label="Due" testId="filter-due" flex=1 min-width=0:
+            option "Any time" value="any"
+            option "Overdue" value="overdue"
+            option "Today or overdue" value="today"
+            option "Next 7 days" value="week"
+            option "Next 30 days" value="month"
+            option "No due date" value="none"
+        row gap=8 align-items="center":
+          text "Priority" flex=1 min-width=0
+          select value=prioritySel change=pickPriority aria-label="Priority" testId="filter-priority" flex=1 min-width=0:
+            option "Any" value="0"
+            option "Low or higher" value="1"
+            option "Medium or higher" value="2"
+            option "High" value="3"
+        row gap=8 align-items="center":
+          text "Assigned to" flex=1 min-width=0
+          select value=assignedSel change=pickAssigned aria-label="Assigned to" testId="filter-assigned" flex=1 min-width=0:
+            option "Anyone" value="any"
+            option "Me" value="me"
+            option "Nobody" value="none"
+        row gap=8 align-items="center":
+          text "List" flex=1 min-width=0
+          select value=listSel change=pickList aria-label="List" testId="filter-list-pick" flex=1 min-width=0:
+            option "All lists" value="-"
+            for l in lists key=l.id:
+              option l.name value=l.id
+        row gap=8 align-items="center":
+          text "Flagged only" flex=1 min-width=0
+          input type="checkbox" switch
+            checked=flagged
+            change=setFlagged
+            aria-label="Flagged only"
+            testId="filter-flagged"
+            outline="none"
+      section:
+        row:
+          input value=tag input=editTag placeholder="Tag" aria-label="Tag" autocapitalize="none" testId="filter-tag" flex=1 min-width=0 appearance="none" outline="none"
+        row:
+          input value=words input=editWords placeholder="Words in the title" aria-label="Words in the title" testId="filter-text" flex=1 min-width=0 appearance="none" outline="none"
+      if error != "" && !saving:
+        section:
+          row:
+            text error color="-exact-system-red" testId="filter-error"
+      if !creating:
+        section:
+          row:
+            button press=remove(filter.id) destructive=true testId="filter-delete" flex=1:
+              text "Delete Filter"
+
+// What to change in the selected tasks. Everything is left as it is until something is chosen.
+component ChangeTasksSheet:
+  props:
+    route: number
+    count: number
+    sections: Section[]
+    noneName: string
+    lists: TaskList[]
+    today: string
+    apply: action
+    cancel: action
+  state dayMode = "keep"
+  state day = today
+  state tags = ""
+  state sectionSel = "-"
+  state listSel = "-"
+  action pickDayMode(v: string):
+    dayMode = v
+  action editDay(v: string):
+    day = v
+  action editTags(v: string):
+    tags = v
+  action pickSection(v: string):
+    sectionSel = v
+  action pickList(v: string):
+    listSel = v
+  view:
+    header display="flex" align-items="center" justify-content="space-between" padding="8px 16px":
+      button id="back" press=cancel aria-label="Cancel" testId="change-cancel":
+        image "symbol:close"
+      text (count == 1 ? "Change 1 Task" : `Change ${count} Tasks`) role="heading"
+      button press=apply((dayMode == "set" ? day : dayMode == "none" ? "" : "keep"), tags, (sectionSel == "none" ? "" : sectionSel), listSel) disabled=(dayMode == "keep" && tags.trim() == "" && sectionSel == "-" && listSel == "-" || dayMode == "set" && day == "") buttonStyle="bordered-prominent" aria-label="Apply" testId="change-apply":
+        image "symbol:checkmark"
+    list id="change-tasks" listStyle="inset-grouped" flex=1 min-height=0 width="100%":
+      section:
+        row gap=8 align-items="center":
+          text "Due date" flex=1 min-width=0
+          select value=dayMode change=pickDayMode aria-label="Due date" testId="change-day-mode" flex=1 min-width=0:
+            option "Leave as it is" value="keep"
+            option "Move to…" value="set"
+            option "Remove" value="none"
+        if dayMode == "set":
+          row:
+            input type="date" value=day input=editDay aria-label="New due date" testId="change-day" flex=1 min-width=0 outline="none"
+      section:
+        if listSel == "-":
+          row gap=8 align-items="center":
+            text "Section" flex=1 min-width=0
+            select value=sectionSel change=pickSection aria-label="Section" testId="change-section" flex=1 min-width=0:
+              option "Leave as it is" value="-"
+              option noneName value="none"
+              for s in sections key=s.id:
+                option s.name value=s.id
+        if lists.length > 0:
+          row gap=8 align-items="center":
+            text "List" flex=1 min-width=0
+            select value=listSel change=pickList aria-label="List" testId="change-list" flex=1 min-width=0:
+              option "Leave as it is" value="-"
+              for l in lists key=l.id:
+                option l.name value=l.id
+      section:
+        row:
+          input value=tags input=editTags placeholder="Add tags, with commas between" aria-label="Add tags" autocapitalize="none" testId="change-tags" flex=1 min-width=0 appearance="none" outline="none"
 
 // New section (a modal from the list menu): the name, with the same icon and color choices as a list.
 component NewSectionSheet:
@@ -8504,7 +9043,7 @@ component TaskLabel:
             line-clamp=1
             flex=1
             min-width=0
-      if tk.dueAt != 0 || tk.recurrence != "none" || tk.subtaskCount > 0 || tk.tags.length > 0 || tk.pulls.length > 0 || isBlocked(tk):
+      if hasMeta(tk):
         row gap=6 align-items="center" flex-wrap="wrap":
           if isBlocked(tk):
             row gap=3 align-items="center" flex-shrink=0 testId=`task-blocked-${tk.id}`:
@@ -8514,8 +9053,8 @@ component TaskLabel:
             row gap=3 align-items="center" flex-shrink=0 aria-label=`Pull request ${p.number}: ${pullSays(p)}` testId=`task-pull-${tk.id}-${p.number}`:
               LucideIcon(paths=glyph(pullIcon(p)), color=pullColor(p), size=12)
               text `#${p.number}` color=pullColor(p) font="-exact-footnote"
-          if tk.dueAt != 0:
-            text dueText(tk, todayMs, offset)
+          if tk.startAt != 0 || tk.dueAt != 0:
+            text whenText(tk, today, todayMs, offset)
               color=(isOverdue(tk, today, todayMs) ? "-exact-system-red" : "-exact-secondary-label")
               font="-exact-footnote"
           if tk.recurrence != "none":
@@ -8772,6 +9311,8 @@ component TaskEditor:
   derive notes = folded(touched, "notes") ? notesV : task.notes
   state urlV = task.url
   derive url = folded(touched, "url") ? urlV : task.url
+  state startDateV = task.startDay
+  derive startDate = folded(touched, "startDate") ? startDateV : task.startDay
   state dueDateV = task.dueDay
   derive dueDate = folded(touched, "dueDate") ? dueDateV : task.dueDay
   state timeTextV = task.dueTime
@@ -8816,6 +9357,16 @@ component TaskEditor:
   derive parsedPriority = match parseNumber(prioritySel) { case some(n) => n, case none => 0 }
   derive hasDate = dueDate != ""
   derive hasTime = timeText != ""
+  derive hasStart = startDate != ""
+  derive startsLate = hasStart && hasDate && startDate > dueDate
+  // "Every 3 weeks" and the like is made with two more fields, shown when asked for or when that is what the task has.
+  state customRepeat = false
+  derive repeatBase = ruleBase(repeatSel)
+  derive repeats = repeatChoices(dueDate, repeatBase)
+  derive repeatCustom = customRepeat || !repeats.some(c => c.id == repeatBase)
+  derive repeatEvery = ruleEvery(repeatBase)
+  derive repeatUnit = ruleUnit(repeatBase)
+  derive fromDone = ruleFromDone(repeatSel)
   derive sameList = listSel == listId
   derive openSubtasks = subs.filter(s => !s.isDone)
   derive doneSubtasks = subs.filter(s => s.isDone)
@@ -8831,7 +9382,7 @@ component TaskEditor:
     touched = touch(touched, "url")
   action toggleDate(on: bool):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, (on ? today : ""), "", reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, (on ? today : ""), "", reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
     dueDateV = on ? today : ""
     timeTextV = ""
     touched = touch(touch(touched, "dueDate"), "timeText")
@@ -8840,30 +9391,52 @@ component TaskEditor:
     touched = touch(touched, "dueDate")
   action toggleTime(on: bool):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, (on ? "09:00" : ""), reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, dueDate, (on ? "09:00" : ""), reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
     timeTextV = on ? "09:00" : ""
     touched = touch(touched, "timeText")
   action editTime(v: string):
     timeTextV = v
     touched = touch(touched, "timeText")
-  action pickRepeat(v: string):
+  action toggleStart(on: bool):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, v, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, (on ? today : ""), dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+    startDateV = on ? today : ""
+    touched = touch(touched, "startDate")
+  action editStart(v: string):
+    startDateV = v
+    touched = touch(touched, "startDate")
+  action pickRepeat(v: string):
+    customRepeat = v == "custom"
+    if v != "custom":
+      setRepeat(ruleWith(v, fromDone))
+    elif repeatEvery == 1:
+      setRepeat(ruleWith(`FREQ=${repeatUnit};INTERVAL=2`, fromDone))
+  action pickEvery(v: string):
+    customRepeat = true
+    setRepeat(ruleWith(v == "1" ? ruleWord(`FREQ=${repeatUnit}`) : `FREQ=${repeatUnit};INTERVAL=${v}`, fromDone))
+  action pickUnit(v: string):
+    customRepeat = true
+    setRepeat(ruleWith(repeatEvery == 1 ? ruleWord(`FREQ=${v}`) : `FREQ=${v};INTERVAL=${repeatEvery}`, fromDone))
+  action setFromDone(on: bool):
+    setRepeat(ruleWith(repeatBase, on))
+  action setRepeat(v: string):
+    if !creating && title.trim() != "":
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, v, flagged, parsedPriority, parsedTags, listSel, sectionSel)
     repeatSelV = v
     touched = touch(touched, "repeatSel")
   action pickReminder(v: string):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, v, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, dueDate, timeText, v, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
     reminderSelV = v
     touched = touch(touched, "reminderSel")
   action toggleFlag(on: bool):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, on, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, on, parsedPriority, parsedTags, listSel, sectionSel)
     flaggedV = on
     touched = touch(touched, "flagged")
   action pickPriority(v: string):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, match parseNumber(v) { case some(n) => n, case none => 0 }, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, match parseNumber(v) { case some(n) => n, case none => 0 }, parsedTags, listSel, sectionSel)
     prioritySelV = v
     touched = touch(touched, "prioritySel")
   action editTags(v: string):
@@ -8871,13 +9444,13 @@ component TaskEditor:
     touched = touch(touched, "tagsText")
   action pickList(v: string):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, v, "")
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, v, "")
     listSel = v
     sectionPicked = true
     sectionChosen = ""
   action pickSection(v: string):
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, v)
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, v)
     sectionPicked = true
     sectionChosen = v
   action editSubtaskDraft(v: string):
@@ -8893,7 +9466,7 @@ component TaskEditor:
   // Enter or blur commits; a blank or unchanged title just drops out of editing.
   action commitSubEdit(s: Task):
     if editingSub == s.id && subEditDraft.trim() != "" && subEditDraft.trim() != s.title:
-      renameSubtask(s.id, subEditDraft.trim(), s.notes, s.url, s.dueDay, s.dueTime, reminderOf(s), s.recurrence, s.flagged, s.priority, s.tags, s.sectionId)
+      renameSubtask(s.id, subEditDraft.trim(), s.notes, s.url, s.startDay, s.dueDay, s.dueTime, reminderOf(s), s.recurrence, s.flagged, s.priority, s.tags, s.sectionId)
     editingSub = ""
     subEditDraft = ""
   // Native format bar (as in NoteEditor): the hatch sends "platform:ios" and "cmd:<name>:<n>" through the hidden bridge.
@@ -8950,9 +9523,9 @@ component TaskEditor:
   // An existing task saves a field when it is left (and a switch or menu when it changes); a new task waits for Add.
   action autoSave:
     if !creating && title.trim() != "":
-      save(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
   action doSave:
-    saveClose(task.id, title, notes, url, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
+    saveClose(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, listSel, sectionSel)
   action pickImage:
     autoSave()
     addImage(task.id)
@@ -9144,6 +9717,28 @@ component TaskEditor:
             if !simple:
               section:
                 row gap=8 align-items="center":
+                  text "Start" flex=1 min-width=0
+                  input type="checkbox" switch
+                    checked=hasStart
+                    change=toggleStart
+                    aria-label="Start"
+                    testId="task-start-toggle"
+                    outline="none"
+                if hasStart:
+                  row:
+                    input type="date"
+                      value=startDate
+                      input=editStart
+                      aria-label="Start date"
+                      blur=autoSave
+                      testId="task-start"
+                      flex=1
+                      min-width=0
+                      outline="none"
+                if startsLate:
+                  row:
+                    text "It starts after it is due." color="-exact-system-red" font="-exact-footnote" testId="task-start-late"
+                row gap=8 align-items="center":
                   text "Date" flex=1 min-width=0
                   input type="checkbox" switch
                     checked=hasDate
@@ -9185,13 +9780,30 @@ component TaskEditor:
                 if hasDate:
                   row gap=8 align-items="center":
                     text "Repeat" flex=1 min-width=0
-                    select value=repeatSel change=pickRepeat aria-label="Repeat" testId="task-repeat" flex=1 min-width=0:
-                      option "Never" value="none"
-                      option "Every Day" value="daily"
-                      option "Every Weekday" value="weekdays"
-                      option "Every Week" value="weekly"
-                      option "Every Month" value="monthly"
-                      option "Every Year" value="yearly"
+                    select value=(repeatCustom ? "custom" : repeatBase) change=pickRepeat aria-label="Repeat" testId="task-repeat" flex=1 min-width=0:
+                      for c in repeats key=c.id:
+                        option c.label value=c.id
+                      option "Custom…" value="custom"
+                if hasDate && repeatCustom:
+                  row gap=8 align-items="center":
+                    text "Every" flex=1 min-width=0
+                    select value=`${repeatEvery}` change=pickEvery aria-label="Every" testId="task-repeat-every" flex=1 min-width=0:
+                      for n in everyChoices(repeatEvery) key=n:
+                        option `${n}` value=`${n}`
+                  row gap=8 align-items="center":
+                    text "Unit" flex=1 min-width=0
+                    select value=repeatUnit change=pickUnit aria-label="Unit" testId="task-repeat-unit" flex=1 min-width=0:
+                      for u in unitChoices(repeatEvery) key=u.id:
+                        option u.label value=u.id
+                if hasDate && repeatBase != "none" && repeatBase != "weekdays":
+                  row gap=8 align-items="center":
+                    text "Count from the day it’s done" flex=1 min-width=0
+                    input type="checkbox" switch
+                      checked=fromDone
+                      change=setFromDone
+                      aria-label="Count from the day it’s done"
+                      testId="task-repeat-done"
+                      outline="none"
                 if hasDate:
                   row gap=8 align-items="center":
                     text "Reminder" flex=1 min-width=0
@@ -9455,6 +10067,19 @@ component TaskEditor:
             if !simple:
               view width="100%" height=1 flex-shrink=0 background-color="light-dark(#0000001a, #ffffff1f)" aria-hidden=true
               column width="100%" padding="6px 0" box-sizing="border-box" gap=0:
+                if !hasStart:
+                  button press=toggleStart(true) appearance="none" testId="panel-start-add" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("calendar-arrow-up"), color="-exact-secondary-label", size=15)
+                    text "Add a start date" font-size=13 color="-exact-secondary-label" flex=1 min-width=0
+                if hasStart:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("calendar-arrow-up"), color="-exact-secondary-label", size=15)
+                    text "Start" font-size=13 flex=1 min-width=0
+                    input type="date" value=startDate input=editStart aria-label="Start date" blur=autoSave testId="panel-start" font-size=13 outline="none" flex-shrink=0
+                    button press=toggleStart(false) appearance="none" aria-label="Remove the start date" testId="panel-start-off" width=22 height=22 flex-shrink=0 display="flex" align-items="center" justify-content="center":
+                      LucideIcon(paths=glyph("x"), color="-exact-tertiary-label", size=13)
+                if startsLate:
+                  text "It starts after it is due." color="-exact-system-red" font-size=12 padding="0 12px 4px 37px" testId="panel-start-late"
                 if !hasDate:
                   button press=toggleDate(true) appearance="none" testId="panel-date-add" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
                     LucideIcon(paths=glyph("calendar"), color="-exact-secondary-label", size=15)
@@ -9481,33 +10106,43 @@ component TaskEditor:
                   button popovertarget="panel-repeat" appearance="none" aria-label="Repeat" testId="panel-repeat-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
                     LucideIcon(paths=glyph("repeat"), color="-exact-secondary-label", size=15)
                     text "Repeat" font-size=13 flex=1 min-width=0
-                    text (repeatSel == "none" ? "Never" : repeatSel == "daily" ? "Every Day" : repeatSel == "weekdays" ? "Every Weekday" : repeatSel == "weekly" ? "Every Week" : repeatSel == "monthly" ? "Every Month" : "Every Year") font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
+                    text repeatLabel(repeatSel) font-size=13 color="-exact-secondary-label" min-width=0 max-width="10rem" line-clamp=1
                     LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
                   column id="panel-repeat" popover="auto" role="menu" aria-label="Repeat" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="13rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-repeat":
-                    button press=pickRepeat("none") aria-checked=(repeatSel == "none") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-none" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Never" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "none"):
+                    for c in repeats key=c.id:
+                      button press=pickRepeat(c.id) aria-checked=(!repeatCustom && repeatBase == c.id) popovertarget="panel-repeat" popovertargetaction="hide" testId=`panel-repeat-${c.id}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                        text c.label font-size=13 flex=1 min-width=0 line-clamp=1
+                        if (!repeatCustom && repeatBase == c.id):
+                          LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                    button press=pickRepeat("custom") aria-checked=repeatCustom popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-custom" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                      text "Custom…" font-size=13 flex=1 min-width=0 line-clamp=1
+                      if repeatCustom:
                         LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                    button press=pickRepeat("daily") aria-checked=(repeatSel == "daily") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-daily" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Every Day" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "daily"):
-                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                    button press=pickRepeat("weekdays") aria-checked=(repeatSel == "weekdays") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-weekdays" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Every Weekday" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "weekdays"):
-                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                    button press=pickRepeat("weekly") aria-checked=(repeatSel == "weekly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-weekly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Every Week" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "weekly"):
-                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                    button press=pickRepeat("monthly") aria-checked=(repeatSel == "monthly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-monthly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Every Month" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "monthly"):
-                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                    button press=pickRepeat("yearly") aria-checked=(repeatSel == "yearly") popovertarget="panel-repeat" popovertargetaction="hide" testId="panel-repeat-yearly" appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
-                      text "Every Year" font-size=13 flex=1 min-width=0 line-clamp=1
-                      if (repeatSel == "yearly"):
-                        LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                if hasDate && repeatCustom:
+                  row gap=6 align-items="center" min-height=30 padding="2px 12px 2px 37px" box-sizing="border-box" width="100%":
+                    text "Every" font-size=13 flex=1 min-width=0
+                    button popovertarget="panel-every" appearance="none" aria-label="Every" testId="panel-every-open" min-height=24 padding="0 6px" border-radius=6 flex-shrink=0 display="flex" align-items="center" gap=4 background-color="light-dark(#0000000d, #ffffff14)":
+                      text `${repeatEvery}` font-size=13 color="-exact-secondary-label"
+                      LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=11)
+                    button popovertarget="panel-unit" appearance="none" aria-label="Unit" testId="panel-unit-open" min-height=24 padding="0 6px" border-radius=6 flex-shrink=0 display="flex" align-items="center" gap=4 background-color="light-dark(#0000000d, #ffffff14)":
+                      text unitName(repeatUnit, repeatEvery) font-size=13 color="-exact-secondary-label"
+                      LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=11)
+                  column id="panel-every" popover="auto" role="menu" aria-label="Every" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="8rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-every":
+                    for n in everyChoices(repeatEvery) key=n:
+                      button press=pickEvery(`${n}`) aria-checked=(repeatEvery == n) popovertarget="panel-every" popovertargetaction="hide" testId=`panel-every-${n}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                        text `${n}` font-size=13 flex=1 min-width=0 line-clamp=1
+                        if (repeatEvery == n):
+                          LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                  column id="panel-unit" popover="auto" role="menu" aria-label="Unit" position="absolute" padding=6 gap=1 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" min-width="8rem" max-width="22rem" max-height=380 overflow-y="auto" testId="panel-unit":
+                    for u in unitChoices(repeatEvery) key=u.id:
+                      button press=pickUnit(u.id) aria-checked=(repeatUnit == u.id) popovertarget="panel-unit" popovertargetaction="hide" testId=`panel-unit-${u.id}` appearance="none" width="100%" min-height=28 padding="4px 10px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8:
+                        text u.label font-size=13 flex=1 min-width=0 line-clamp=1
+                        if (repeatUnit == u.id):
+                          LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                if hasDate && repeatBase != "none" && repeatBase != "weekdays":
+                  button press=setFromDone(!fromDone) appearance="none" aria-pressed=fromDone aria-label="Count from the day it’s done" testId="panel-repeat-done" width="100%" min-height=30 padding="2px 12px 2px 37px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    text "Count from" font-size=13 flex=1 min-width=0
+                    text (fromDone ? "Day it’s done" : "Due date") font-size=13 color="-exact-secondary-label"
                 if hasDate:
                   button popovertarget="panel-reminder" appearance="none" aria-label="Reminder" testId="panel-reminder-open" width="100%" min-height=30 padding="2px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
                     LucideIcon(paths=glyph("bell"), color="-exact-secondary-label", size=15)
@@ -10601,6 +11236,9 @@ component DesktopSidebar:
     dueCount: number
     dueOpen: bool
     openDue: action
+    filters: TaskFilter[]
+    openFilterId: string
+    openFilter: action
     events: EventRow[]
     lists: TaskList[]
     folders: TaskFolder[]
@@ -10657,7 +11295,7 @@ component DesktopSidebar:
     if notes.filter(n => n.id == noteDragged && n.folder != f).length > 0:
       noteToFolder(noteDragged, f)
   derive noteRows = notesOpen ? sideNoteRows(notes, noteFolders, openedRows, query, selected) : 0
-  derive taskRows = tasksOpen ? 1 + sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
+  derive taskRows = tasksOpen ? 1 + filters.length + sideTaskRows(lists, folders, tasks, openedRows, openListId) : 0
   derive fits = sideFits(winH, noteRows, taskRows, events.length)
   view:
     // A pane with the Mac window's own corners (16 pt) and the glass edge on its right; the title bar's buttons lie on it.
@@ -10753,6 +11391,10 @@ component DesktopSidebar:
                   text "Today" font="-exact-footnote" font-weight=600 flex=1 min-width=0 text-align="start"
                   if dueCount > 0:
                     text `${dueCount}` font="-exact-footnote" color="-exact-secondary-label"
+                for f in filters key=`q-${f.id}`:
+                  button press=openFilter(f.id) testId=`side-filter-${f.id}` appearance="none" width="100%" height=28 flex-shrink=0 box-sizing="border-box" padding="0 8px 0 28px" border-radius=6 display="flex" align-items="center" gap=6 background-color=(openFilterId == f.id ? "light-dark(#dde4f0, #2e3441)" : "transparent"):
+                    LucideIcon(paths=glyph("funnel"), color="-exact-secondary-label", size=16)
+                    text f.name font="-exact-footnote" font-weight=600 flex=1 min-width=0 line-clamp=1 text-align="start"
                 if lists.length == 0:
                   text "No lists yet." font="-exact-footnote"
                     color="-exact-secondary-label"
@@ -10902,11 +11544,10 @@ component SearchResults:
               if h.sub != "":
                 text h.sub font="-exact-footnote" color="-exact-secondary-label" line-clamp=1
 
-// Today and Upcoming: what is due in any list, by day.
+// A task of any list, on Today and Upcoming or a filter's page.
 component DueRow:
   props:
     t: DueTask
-    late: bool
     done: action
     open: action
   view:
@@ -10922,8 +11563,8 @@ component DueRow:
         row gap=6 align-items="center" width="100%":
           view width=8 height=8 border-radius=4 flex-shrink=0 background-color=dotOf(t.listColor)
           text (t.parentTitle == "" ? t.listName : `${t.listName} · ${t.parentTitle}`) font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 flex=1 min-width=0
-          if late || t.time != "" || t.repeats:
-            text [late ? t.day : "", t.time, t.repeats ? "repeats" : ""].filter(x => x != "").join(" · ") font="-exact-footnote" color=(late ? "-exact-system-red" : "-exact-secondary-label") flex-shrink=0
+          if t.when != "":
+            text t.when font="-exact-footnote" color=(t.late ? "-exact-system-red" : "-exact-secondary-label") flex-shrink=0
 
 component NotificationList:
   props:

@@ -110,6 +110,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **Colours:** a web style takes values from a fixed set only: `web/paints.mjs` has 24, any other colour shows as the nearest.
 - **Drags** (cards, notes): done by `innerDrags` in the web module, sent through `fileDrops` as `status` `card` (`images` = task, `notes` = `section<TAB>before`) or `note` (`notes` = folder). `web-source.mjs` strips the native ones.
 - **`web/look.css`:** the look of buttons, fields, switches and menus that say nothing about it (a Mac draws those itself). **`web/page.js`:** menus open at their button.
+- **Never** the type `Date` in `app.ts` or `data/` (`: Date`): the web build refuses it as the global, although `new Date()` is fine.
 - **Never** a `resource x = f(i) for i in …`: with one in the app the web build starts no module stream (live channel, drops, drags), silently. Load the list in one resource (`lucideIcons`, `loadAccountRepos`).
 - **Never** `symbol:sf/…`: an unknown picture stops the whole page from drawing. Use a role or an `icon.*` token of `app.forma`; `web-source.mjs` refuses it.
 - A tab in the background gets no animation frames, so nothing starts there until it is shown.

@@ -5,8 +5,8 @@
  * usage: node scripts/test-web.mjs <built web app> [server folder]
  *
  * Runs the built app in headless Chromium against the real API on an empty database: every page draws, a note saves, a card and
- * a note drag, a change made elsewhere shows by itself. Needs playwright-core in the server folder, and its Chromium
- * (CHROMIUM names another).
+ * a note drag, a change made elsewhere shows by itself, tasks are planned, filtered and changed together. Needs
+ * playwright-core in the server folder, and its Chromium (CHROMIUM names another).
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -108,6 +108,73 @@ try {
   const command = await until(() => page.isVisible('[data-testid="found-command-archive"]'));
   await page.keyboard.press('Enter');
   check('the search box runs a command', command && (await until(() => page.url().endsWith('/archive'))));
+
+  // Planning: a start date, a repeat, a saved filter, and several tasks changed at once.
+  const id = (name) => `[data-testid="${name}"]`;
+  const iso = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const at = (days) => Date.parse(`${iso(days)}T09:00:00`);
+  const plan = (await call('POST', '/task-lists', { name: 'Plans' })).list;
+  const [later, doneCol] = [(await call('POST', '/task-sections', { listId: plan.id, name: 'Later' })).section, (await call('POST', '/task-sections', { listId: plan.id, name: 'Done' })).section];
+  for (const [title, more] of [['Prune roses', { dueAt: at(3), dueHasTime: false }], ['Oil hinges', { priority: 3 }], ['Clear gutters', { priority: 3, dueAt: at(40), dueHasTime: false }]]) await call('POST', '/tasks', { listId: plan.id, title, ...more });
+  const rows = async () => (await call('GET', `/tasks/board?listId=${plan.id}`)).tasks;
+  const row = async (title) => (await rows()).find((t) => t.title === title);
+  const roses = await row('Prune roses');
+  await page.goto(`${base}/tasks/${plan.id}`);
+  await page.click(id(`task-open-${roses.id}`));
+  await page.click(id('panel-start-add'));
+  check('a start date is saved', await until(async () => (await row('Prune roses')).startAt === at(0)), await row('Prune roses'));
+  await page.click(id('panel-repeat-open'));
+  await page.click(id('panel-repeat-custom'));
+  check('a custom repeat starts at every 2 days', await until(async () => (await row('Prune roses')).recurrence === 'FREQ=DAILY;INTERVAL=2'));
+  await page.click(id('panel-unit-open'));
+  await page.click(id('panel-unit-WEEKLY'));
+  await page.click(id('panel-every-open'));
+  await page.click(id('panel-every-3'));
+  await page.click(id('panel-repeat-done'));
+  check('it repeats every 3 weeks from the day it is done', await until(async () => (await row('Prune roses')).recurrence === 'FREQ=WEEKLY;INTERVAL=3;FROM=DONE'), await row('Prune roses'));
+  check('the menu says so', await until(() => page.locator(id('panel-repeat-open')).getByText('Every 3 weeks').isVisible()));
+  await page.click(id('drawer-grabber'));
+  await page.click(id(`task-${roses.id}`));
+  check('checked off, it moves to three weeks from today and stays open', await until(async () => { const t = await row('Prune roses'); return !t.isDone && t.sectionId === null && t.dueAt === at(21) && t.startAt === at(18); }), await row('Prune roses'));
+
+  await page.click(id('side-due'));
+  check('Today and Upcoming shows a task on the day it starts', await until(() => page.isVisible(id(`due-day-${iso(18)}`))));
+
+  await page.click(id('side-tab-tasks'));
+  await page.click(id('pane-new-filter'));
+  await page.selectOption(id('filter-priority'), '3');
+  await page.selectOption(id('filter-list-pick'), plan.id);
+  await page.click(id('filter-save'));
+  check('a new filter opens, named after what it asks', await until(() => page.getByText('High priority, In Plans').first().isVisible()));
+  const filter = await until(async () => (await call('GET', '/task-filters')).filters[0]);
+  check('it finds its tasks in every list', await until(async () => (await page.locator(`${id('filter-list')} [data-testid^="due-open-"]`).allTextContents()).map((t) => t.includes('Clear gutters') || t.includes('Oil hinges')).join() === 'true,true'));
+  await page.click(id('filter-edit'));
+  await page.fill(id('filter-name'), 'Urgent');
+  await page.selectOption(id('filter-due'), 'none');
+  await page.click(id('filter-save'));
+  check('an edited filter shows its new name and tasks', await until(async () => (await page.locator(id(`side-filter-${filter.id}`)).innerText()).includes('Urgent') && (await page.locator('[data-testid^="due-open-"]').count()) === 1));
+  await page.click(`[data-testid="due-check-${(await row('Oil hinges')).id}"]`);
+  check('a task is checked off on a filter', await until(async () => (await row('Oil hinges')).sectionId === doneCol.id && (await page.isVisible(id('filter-empty')))));
+
+  const select = async () => {
+    await page.goto(`${base}/tasks/${plan.id}`);
+    await page.click(id('list-menu'));
+    await page.click(id('menu-select'));
+    await page.click(id('select-all'));
+  };
+  await select();
+  check('select all takes the open tasks', await until(async () => (await page.locator(id('select-count')).innerText()) === '2 selected'));
+  await page.click(id('select-change'));
+  await page.selectOption(id('change-day-mode'), 'set');
+  await page.fill(id('change-day'), iso(5));
+  await page.fill(id('change-tags'), 'garden, #spring');
+  await page.selectOption(id('change-section'), later.id);
+  await page.click(id('change-apply'));
+  check('a day, tags and a section go to all of them', await until(async () => (await rows()).filter((t) => t.dueAt === at(5) && t.tags.join() === 'garden,spring' && t.sectionId === later.id).length === 2), await rows());
+  await select();
+  await page.click(id('select-delete'));
+  await page.click(id('delete-tasks-confirm'));
+  check('selected tasks are deleted', await until(async () => (await rows()).length === 1), await rows());
 
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {

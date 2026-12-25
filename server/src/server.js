@@ -31,6 +31,7 @@ import { createImportExportRouter } from "./routes/import-export.js";
 import { createPublicRouter } from "./routes/public.js";
 import { createTaskListFoldersRouter } from "./routes/tasklistFolders.js";
 import { createTemplatesRouter } from "./routes/templates.js";
+import { createTaskFiltersRouter } from "./routes/taskFilters.js";
 import { createNoteFoldersRouter } from "./routes/noteFolders.js";
 import { createSearchRouter } from "./routes/search.js";
 import { createCalendarsRouter } from "./routes/calendars.js";
@@ -340,6 +341,7 @@ export async function buildApp({ config, db }) {
   );
   app.use("/forgejo", createForgejoRouter({ repos, requireAuth, forgejo, config }));
   app.use("/templates", createTemplatesRouter({ repos, requireAuth }));
+  app.use("/task-filters", createTaskFiltersRouter({ repos, requireAuth }));
   app.use("/agents", createAgentsRouter({ repos, requireAuth, liveHub, config }));
   app.use("/note-folders", createNoteFoldersRouter({ repos, requireAuth }));
   app.use("/search", createSearchRouter({ repos, requireAuth }));

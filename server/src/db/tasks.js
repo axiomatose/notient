@@ -10,7 +10,7 @@ import { normalizeRecurrence } from "../lib/recurrence.js";
 
 const TASK_COLUMNS = `
   id, user_id, list_id, parent_id, section_id, title, notes, is_done,
-  due_at, due_has_time, remind_at, priority, tags, sort_order,
+  start_at, due_at, due_has_time, remind_at, priority, tags, sort_order,
   flagged, recurrence, url, assignee_id, assignee_ids, completed_at,
   created_at, updated_at, deleted_at, archived_at, version, updated_by
 `;
@@ -26,6 +26,8 @@ const FIELD_MAP = new Map([
   ["sectionId", "section_id"],
   ["is_done", "is_done"],
   ["isDone", "is_done"],
+  ["start_at", "start_at"],
+  ["startAt", "start_at"],
   ["due_at", "due_at"],
   ["dueAt", "due_at"],
   ["due_has_time", "due_has_time"],
@@ -68,6 +70,7 @@ function mapRow(row) {
     title: row.title,
     notes: row.notes ?? "",
     isDone: integerToBoolean(row.is_done),
+    startAt: coerceNullableNumber(row.start_at ?? null),
     dueAt: coerceNullableNumber(row.due_at),
     dueHasTime: integerToBoolean(row.due_has_time ?? 1),
     remindAt: coerceNullableNumber(row.remind_at),
@@ -94,6 +97,9 @@ function mapRow(row) {
   };
 }
 
+/** A row of any list, with what tells where it is. */
+const mapAnywhere = (row) => ({ ...mapRow(row), listName: row.list_name, listColor: row.list_color, parentTitle: row.parent_title, doneSectionId: row.done_section });
+
 function normalizeIncoming(payload, { userId, deviceId }) {
   const createdAt =
     typeof payload.createdAt === "number" ? payload.createdAt : Date.now();
@@ -114,6 +120,7 @@ function normalizeIncoming(payload, { userId, deviceId }) {
           ? String(payload.notes)
           : "",
       is_done: booleanToInteger(Boolean(payload.isDone)),
+      start_at: coerceNullableNumber(payload.startAt),
       due_at: coerceNullableNumber(payload.dueAt),
       due_has_time: booleanToInteger(payload.dueHasTime !== false), // Default to true
       remind_at: coerceNullableNumber(payload.remindAt),
@@ -201,7 +208,7 @@ export function createTasksRepository(db) {
 
       const findByIdOrSharedStmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by,
           tls.permission as list_permission, tls.shared_with_user_id as shared_with_user_id
         FROM tasks t
@@ -227,11 +234,11 @@ export function createTasksRepository(db) {
   const insertStmt = db.prepare(`
     INSERT INTO tasks (
       id, user_id, list_id, parent_id, section_id, title, notes, is_done,
-      due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, assignee_ids, completed_at, priority, tags, sort_order,
+      start_at, due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, assignee_ids, completed_at, priority, tags, sort_order,
       created_at, updated_at, deleted_at, version, updated_by
     ) VALUES (
       @id, @user_id, @list_id, @parent_id, @section_id, @title, @notes, @is_done,
-      @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @assignee_ids, @completed_at, @priority, @tags, @sort_order,
+      @start_at, @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @assignee_ids, @completed_at, @priority, @tags, @sort_order,
       @created_at, @updated_at, @deleted_at, @version, @updated_by
     )
   `);
@@ -245,6 +252,7 @@ export function createTasksRepository(db) {
       title = @title,
       notes = @notes,
       is_done = @is_done,
+      start_at = @start_at,
       due_at = @due_at,
       due_has_time = @due_has_time,
       remind_at = @remind_at,
@@ -285,17 +293,32 @@ export function createTasksRepository(db) {
       AND EXISTS (SELECT 1 FROM json_each(t.assignee_ids) a WHERE a.value = @userId) AND ${MINE}
     ORDER BY COALESCE(t.priority, 0) DESC, t.due_at IS NULL, t.due_at ASC, t.created_at ASC LIMIT 200
   `);
-  const dueStmt = db.prepare(`
-    SELECT ${columns}, l.name AS list_name, l.color AS list_color, p.title AS parent_title,
-      (SELECT s.id FROM task_sections s WHERE s.list_id = l.id AND s.deleted_at IS NULL AND lower(trim(s.name)) = 'done' LIMIT 1) AS done_section
+  const DONE_SECTION = "(SELECT s.id FROM task_sections s WHERE s.list_id = l.id AND s.deleted_at IS NULL AND lower(trim(s.name)) = 'done' LIMIT 1)";
+  // Open tasks and subtasks of every list the person can see, with what a row outside its list shows.
+  const OPEN_ANYWHERE = `
+    SELECT ${columns}, l.name AS list_name, l.color AS list_color, p.title AS parent_title, ${DONE_SECTION} AS done_section
     FROM tasks t JOIN task_lists l ON l.id = t.list_id LEFT JOIN tasks p ON p.id = t.parent_id
-    WHERE t.due_at IS NOT NULL AND t.due_at < @before AND t.is_done = 0 AND t.deleted_at IS NULL AND t.archived_at IS NULL
-      AND l.deleted_at IS NULL AND l.archived_at IS NULL
+    WHERE t.is_done = 0 AND t.deleted_at IS NULL AND t.archived_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL
       AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.archived_at IS NULL AND p.is_done = 0))
-      AND (t.assignee_ids = '[]' OR EXISTS (SELECT 1 FROM json_each(t.assignee_ids) a WHERE a.value = @userId))
-      AND ${MINE}
-    ORDER BY t.due_at ASC, COALESCE(t.priority, 0) DESC, t.created_at ASC LIMIT @limit
+      AND ${MINE}`;
+  const ASSIGNED_TO_ME = "EXISTS (SELECT 1 FROM json_each(t.assignee_ids) a WHERE a.value = @userId)";
+  const dueStmt = db.prepare(`${OPEN_ANYWHERE}
+      AND (t.due_at < @before OR (@starts = 1 AND t.start_at < @before))
+      AND (t.assignee_ids = '[]' OR ${ASSIGNED_TO_ME})
+    ORDER BY COALESCE(t.due_at, t.start_at) ASC, COALESCE(t.priority, 0) DESC, t.created_at ASC LIMIT @limit
   `);
+  const findStmt = db.prepare(`${OPEN_ANYWHERE}
+      AND (@text = '' OR instr(lower(t.title), lower(@text)) > 0)
+      AND (@tag = '' OR EXISTS (SELECT 1 FROM json_each(t.tags) g WHERE lower(g.value) = lower(@tag)))
+      AND (@listId = '' OR t.list_id = @listId)
+      AND COALESCE(t.priority, 0) >= @priority
+      AND (@flagged = 0 OR t.flagged = 1)
+      AND (@assigned = 'any' OR (@assigned = 'none' AND t.assignee_ids = '[]') OR (@assigned = 'me' AND ${ASSIGNED_TO_ME}))
+      AND (@before IS NULL OR t.due_at < @before)
+      AND (@undated = 0 OR t.due_at IS NULL)
+    ORDER BY t.due_at IS NULL, t.due_at ASC, COALESCE(t.priority, 0) DESC, t.created_at ASC LIMIT @limit
+  `);
+  const doneSectionStmt = db.prepare("SELECT id FROM task_sections WHERE list_id = ? AND deleted_at IS NULL AND lower(trim(name)) = 'done' LIMIT 1");
 
   const listSinceStmt = db.prepare(`
     SELECT ${TASK_COLUMNS}
@@ -388,6 +411,10 @@ export function createTasksRepository(db) {
           data.isDone !== undefined
             ? booleanToInteger(Boolean(data.isDone))
             : current.is_done,
+        start_at:
+          data.startAt !== undefined
+            ? coerceNullableNumber(data.startAt)
+            : current.start_at,
         due_at:
           data.dueAt !== undefined
             ? coerceNullableNumber(data.dueAt)
@@ -463,11 +490,19 @@ export function createTasksRepository(db) {
       return mineStmt.all({ userId }).map((row) => ({ ...mapRow(row), listName: row.list_name, sectionName: row.section_name, parentTitle: row.parent_title }));
     },
     /**
-     * Open tasks and subtasks due before `before`, from the person's own lists and those shared with them, soonest first.
+     * Open tasks and subtasks due (with `starts`, or starting) before `before`, from the person's own lists and those shared with them, soonest first.
      * What is assigned to somebody else only is theirs, not this person's.
      */
-    due({ userId, before, limit = 500 }) {
-      return dueStmt.all({ userId, before, limit }).map((row) => ({ ...mapRow(row), listName: row.list_name, listColor: row.list_color, parentTitle: row.parent_title, doneSectionId: row.done_section }));
+    due({ userId, before, starts = false, limit = 500 }) {
+      return dueStmt.all({ userId, before, starts: starts ? 1 : 0, limit }).map(mapAnywhere);
+    },
+    /** Open tasks and subtasks of any list the person can see that match all that is asked: "", 0, "any" and false ask nothing. */
+    find({ userId, text = "", tag = "", listId = "", priority = 0, flagged = false, assigned = "any", before = null, undated = false, limit = 500 }) {
+      return findStmt.all({ userId, text, tag, listId, priority, flagged: flagged ? 1 : 0, assigned, before, undated: undated ? 1 : 0, limit }).map(mapAnywhere);
+    },
+    /** The list's section for finished tasks, or null. */
+    doneSection(listId) {
+      return doneSectionStmt.get(listId)?.id ?? null;
     },
     applySync({ userId, record, deviceId }) {
       if (!record?.id) {
@@ -513,6 +548,8 @@ export function createTasksRepository(db) {
 
         const existing = mapRow(existingWithAccess);
         const listPermission = existingWithAccess.list_permission;
+        // An app from before start dates sends none: it stays.
+        if (record.startAt === undefined) raw.start_at = existing.startAt;
 
         // If user is accessing via shared list, preserve the original userId
         if (listPermission) {
@@ -562,7 +599,7 @@ export function createTasksRepository(db) {
     listFromSharedLists({ userId, since }) {
       const stmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by
         FROM tasks t
         JOIN task_list_shares tls ON t.list_id = tls.list_id
@@ -578,7 +615,7 @@ export function createTasksRepository(db) {
       // Get tasks created by other users in lists owned by this user (via list shares)
       const stmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by
         FROM tasks t
         JOIN task_list_shares tls ON t.list_id = tls.list_id

@@ -11,7 +11,7 @@ import { WebSocketServer } from "ws";
 
 const TTL_MS = 60_000;
 const WRITES = new Set(["POST", "PATCH", "PUT", "DELETE"]);
-const WATCHED = /^\/(tasks|task-sections|task-lists|task-list-shares|task-attachments|notes|note-shares|calendars)(\/|$)/;
+const WATCHED = /^\/(tasks|task-filters|task-sections|task-lists|task-list-shares|task-attachments|notes|note-shares|calendars)(\/|$)/;
 
 export function createLiveHub({ repos, logger }) {
   const tickets = new Map();

@@ -102,6 +102,11 @@ import {
   liveTicketSource,
   loadRecentTasksSource,
   loadDueSource,
+  loadTaskFiltersSource,
+  loadFilterTasksSource,
+  saveTaskFilterSource,
+  deleteTaskFilterSource,
+  changeTasksSource,
   loadArchivedSource,
   archiveTaskSource,
   archiveListSource,
@@ -274,11 +279,11 @@ export function loadTasks(listId: string): Promise<Result<'loadTasks'>> {
 export function createTask(listId: string, sectionId: string, title: string): Promise<Result<'createTask'>> {
   return run(createTaskSource, [listId, sectionId, title]);
 }
-export function createTaskFull(listId: string, sectionId: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[]): Promise<Result<'createTaskFull'>> {
-  return run(createTaskFullSource, [listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags]);
+export function createTaskFull(listId: string, sectionId: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[]): Promise<Result<'createTaskFull'>> {
+  return run(createTaskFullSource, [listId, sectionId, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags]);
 }
-export function updateTask(id: string, title: string, notes: string, url: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[], listId: string, sectionId: string): Promise<Result<'updateTask'>> {
-  return run(updateTaskSource, [id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId]);
+export function updateTask(id: string, title: string, notes: string, url: string, startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string, flagged: boolean, priority: number, tags: string[], listId: string, sectionId: string): Promise<Result<'updateTask'>> {
+  return run(updateTaskSource, [id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId]);
 }
 export function setTaskDoneIn(id: string, done: boolean, doneSection: string): Promise<Result<'setTaskDoneIn'>> {
   return run(setTaskDoneInSource, [id, done, doneSection]);
@@ -435,6 +440,21 @@ export function liveTicket(attempt: number): Promise<Result<'liveTicket'>> {
 }
 export function loadDue(today: string): Promise<Result<'loadDue'>> {
   return run(loadDueSource, [today]);
+}
+export function loadTaskFilters(): Promise<Result<'loadTaskFilters'>> {
+  return run(loadTaskFiltersSource, []);
+}
+export function loadFilterTasks(id: string, text: string, tag: string, listId: string, priority: number, flagged: boolean, assigned: string, due: string, today: string): Promise<Result<'loadFilterTasks'>> {
+  return run(loadFilterTasksSource, [id, text, tag, listId, priority, flagged, assigned, due, today]);
+}
+export function saveTaskFilter(id: string, name: string, text: string, tag: string, listId: string, priority: number, flagged: boolean, assigned: string, due: string): Promise<Result<'saveTaskFilter'>> {
+  return run(saveTaskFilterSource, [id, name, text, tag, listId, priority, flagged, assigned, due]);
+}
+export function deleteTaskFilter(id: string): Promise<Result<'deleteTaskFilter'>> {
+  return run(deleteTaskFilterSource, [id]);
+}
+export function changeTasks(ids: string[], asked: string[]): Promise<Result<'changeTasks'>> {
+  return run(changeTasksSource, [ids, asked]);
 }
 export function loadArchived(open: boolean): Promise<Result<'loadArchived'>> {
   return run(loadArchivedSource, [open]);

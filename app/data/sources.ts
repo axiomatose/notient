@@ -173,7 +173,7 @@ const iconOf = (l: { icon?: unknown; provider?: unknown }): string => (typeof l.
 const isListBody = (v: unknown): v is ListBody =>
   typeof v === 'object' && v !== null && typeof (v as ListBody).id === 'string' && typeof (v as ListBody).name === 'string';
 
-type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null; assigneeIds?: string[]; issueNumber?: number; pulls?: Pull[]; blockedBy?: Partial<Blocker>[]; blocks?: Partial<Blocker>[] };
+type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; startAt?: number | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null; assigneeIds?: string[]; issueNumber?: number; pulls?: Pull[]; blockedBy?: Partial<Blocker>[]; blocks?: Partial<Blocker>[] };
 // A server from before them sends none.
 const blockerOf = (b: Partial<Blocker>): Blocker => ({ repo: b.repo ?? '', number: b.number ?? 0, title: b.title ?? '', url: b.url ?? '', open: b.open === true, taskId: b.taskId ?? '' });
 const isTaskBody = (v: unknown): v is TaskBody =>
@@ -182,23 +182,28 @@ const isTaskBody = (v: unknown): v is TaskBody =>
 // One task as the views read it. Times the person sees are cut here, in the device zone the
 // editor parses them back in: dueDay "2026-11-20", dueTime "09:00" ("" when all-day), 0 for none.
 const clockOf = (ms: number): string => labelClock(new Date(ms));
+// Minutes from UTC here at that moment: a repeating task's next day is worked out in the person's own days.
+const utcOffset = (ms: number): number => Math.round((Date.parse(`${dayKey(ms)}T${clockOf(ms)}:00Z`) - Math.floor(ms / 60000) * 60000) / 60000);
 const taskRecord = (t: TaskBody) => {
   const due = typeof t.dueAt === 'number' ? t.dueAt : 0;
   const timed = t.dueHasTime !== false;
-  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: firstWords(t.latestNote?.body ?? ''), latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
+  const start = typeof t.startAt === 'number' ? t.startAt : 0;
+  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', startAt: start, startDay: start === 0 ? '' : dayKey(start), dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: firstWords(t.latestNote?.body ?? ''), latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
 };
 
 // A task's due date, time, reminder and repeat as the API takes them (create and update share it).
 // Reminder: none, at the due time, or an hour / a day before it. 'keep' (a custom time) leaves remindAt as it is (undefined).
-const dueBody = (dueDay: string, dueTime: string, reminder: string, recurrence: string): { error: string } | { dueAt: number | null; dueHasTime: boolean; remindAt?: number | null; recurrence: string | null } => {
+const dueBody = (startDay: string, dueDay: string, dueTime: string, reminder: string, recurrence: string): { error: string } | { startAt: number | null; dueAt: number | null; dueHasTime: boolean; remindAt?: number | null; recurrence: string | null } => {
   const day = dueDay.trim();
   const clock = dueTime.trim();
   const dueAt = day === '' ? 0 : Date.parse(`${day}T${clock === '' ? '09:00' : clock}:00`);
   if (day !== '' && !Number.isFinite(dueAt)) return { error: 'Enter the due date as YYYY-MM-DD.' };
+  const startAt = startDay.trim() === '' ? null : Date.parse(`${startDay.trim()}T09:00:00`);
+  if (startAt !== null && !Number.isFinite(startAt)) return { error: 'Enter the start date as YYYY-MM-DD.' };
   const due = dueAt === 0 ? null : dueAt;
   const before = reminder === '1h' ? 3600000 : reminder === '1d' ? 86400000 : 0;
   const remindAt = reminder === 'keep' ? undefined : due === null || reminder === 'none' ? null : due - before;
-  return { dueAt: due, dueHasTime: clock !== '' && due !== null, remindAt, recurrence: due === null || recurrence === 'none' ? null : recurrence };
+  return { startAt, dueAt: due, dueHasTime: clock !== '' && due !== null, remindAt, recurrence: due === null || recurrence === 'none' ? null : recurrence };
 };
 
 type EventBody = { id: string; title: string; startTime: number; endTime: number; allDay: boolean; location: string | null; description?: string | null; calendarId?: string; recurrence?: string | null; alertMinutes?: number | null; url?: string | null; attendees?: unknown };
@@ -845,16 +850,16 @@ export const createTaskSource: Sources['createTask'] = async ([listId, sectionId
   if (sectionId !== '') body.sectionId = sectionId;
   return reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify(body) }));
 };
-export const createTaskFullSource: Sources['createTaskFull'] = async ([listId, sectionId, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags], store) => {
-  const due = dueBody(dueDay, dueTime, reminder, recurrence);
+export const createTaskFullSource: Sources['createTaskFull'] = async ([listId, sectionId, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags], store) => {
+  const due = dueBody(startDay, dueDay, dueTime, reminder, recurrence);
   if ('error' in due) return { ok: false, error: due.error };
   return reply(await callWith(store, '/tasks', {
     method: 'POST',
     body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId, title, notes, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags }),
   }));
 };
-export const updateTaskSource: Sources['updateTask'] = async ([id, title, notes, url, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId], store) => {
-  const due = dueBody(dueDay, dueTime, reminder, recurrence);
+export const updateTaskSource: Sources['updateTask'] = async ([id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId], store) => {
+  const due = dueBody(startDay, dueDay, dueTime, reminder, recurrence);
   if ('error' in due) return { ok: false, error: due.error };
   // A task's notes are its own thread (loadTaskNotes), not part of this save.
   return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, {
@@ -865,13 +870,13 @@ export const updateTaskSource: Sources['updateTask'] = async ([id, title, notes,
 // Finishing a task in a list with a Done section moves it there (`doneSection` "" leaves it where it is); unchecking a task
 // that sits in Done (`doneSection` "-") puts it back in Uncategorized.
 export const setTaskDoneInSource: Sources['setTaskDoneIn'] = async ([id, done, doneSection], store) => {
-  const body: Record<string, unknown> = { isDone: String(done) === 'true' };
+  const body: Record<string, unknown> = { isDone: String(done) === 'true', utcOffset: utcOffset(Date.now()) };
   if (doneSection === '-') body.sectionId = null;
   else if (doneSection !== '') body.sectionId = doneSection;
   return reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }));
 };
 export const setTaskDoneSource: Sources['setTaskDone'] = async ([id, done], store) =>
-  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isDone: done }) }));
+  reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isDone: done, utcOffset: utcOffset(Date.now()) }) }));
 // Flag and priority alone (0 clears the priority), for the task context menu.
 export const patchTaskSource: Sources['patchTask'] = async ([id, flagged, priority], store) =>
   reply(await callWith(store, `/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ flagged, priority: priority === 0 ? null : priority }) }));
@@ -1280,32 +1285,98 @@ export const loadRecentTasksSource: Sources['loadRecentTasks'] = async (_args, s
   return { owner, tasks: recent.map((t) => ({ id: t.id, title: t.title, listId: t.listId })) };
 };
 type DueBody = TaskBody & { listId: string; listName?: string | null; listColor?: string | null; parentId?: string | null; parentTitle?: string | null; doneSectionId?: string | null };
-// Today and Upcoming: open tasks of every list, overdue ones first, then a group for each day of the next 30.
+// A task or subtask on a page of its own, away from its list. `shown` is the day it stands under there ("": none), and `when`
+// tells the rest: its time, when it starts or is due, and that it repeats.
+const dueRow = (t: DueBody, today: string, shown: string): Result<'loadFilterTasks'>['tasks'][number] => {
+  const task = taskRecord(t);
+  const late = task.dueDay !== '' && task.dueDay < today;
+  const short = (ms: number) => labelLong(new Date(ms)).split(', ').at(-1) ?? '';
+  const day = task.dueDay === '' || task.dueDay === shown ? '' : late ? short(task.dueAt) : task.dueDay === today ? 'Today' : `due ${short(task.dueAt)}`;
+  const start = task.startDay === '' || task.startDay < today ? '' : task.startDay === shown ? 'starts' : task.startDay === today ? 'starts today' : `starts ${short(task.startAt)}`;
+  return {
+    id: t.id, title: t.title, listId: t.listId, listName: t.listName ?? '', listColor: t.listColor ?? '', late,
+    when: [start, day, task.dueTime, task.recurrence === 'none' ? '' : 'repeats'].filter((x) => x !== '').join(' · '),
+    priority: task.priority, flagged: task.flagged, parentId: t.parentId ?? '', parentTitle: t.parentTitle ?? '', doneSection: t.parentId ? '' : (t.doneSectionId ?? ''),
+  };
+};
+const midnightIn = (today: string, days: number) => {
+  const d = new Date(`${today}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d;
+};
+// Today and Upcoming: open tasks of every list. Overdue ones first, then those due or starting today, then a group for each of
+// the next 30 days, and last what was started and is due later or never. A task shows once.
 export const loadDueSource: Sources['loadDue'] = async ([today], store): Promise<Result<'loadDue'>> => {
   const owner = who(store);
   if (owner === '' || today === '') return { owner, days: [] };
-  const end = new Date(`${today}T00:00:00`);
-  end.setDate(end.getDate() + 31);
-  const r = await callWith(store, `/tasks/due?before=${end.getTime()}`);
+  const r = await callWith(store, `/tasks/due?before=${midnightIn(today, 31).getTime()}&starts=1`);
   if (!r.ok && r.status === 404) return { owner, days: [] }; // a server from before this
   if (!r.ok) throw new Error(r.error);
   const rows = (r.body as { tasks?: unknown }).tasks;
   if (!Array.isArray(rows) || !rows.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
-  const next = new Date(`${today}T00:00:00`);
-  next.setDate(next.getDate() + 1);
-  const tomorrow = labelDay(next);
-  const days: Result<'loadDue'>['days'] = [];
+  const [tomorrow, last] = [labelDay(midnightIn(today, 1)), labelDay(midnightIn(today, 30))];
+  const found = new Map<string, DueBody[]>();
   for (const t of rows as DueBody[]) {
-    const task = taskRecord(t);
-    const key = task.dueDay < today ? 'overdue' : task.dueDay;
-    const label = key === 'overdue' ? 'Overdue' : key === today ? 'Today' : key === tomorrow ? 'Tomorrow' : labelLong(new Date(`${key}T00:00:00`));
-    if (days.at(-1)?.key !== key) days.push({ key, label, tasks: [] });
-    days.at(-1)?.tasks.push({
-      id: t.id, title: t.title, listId: t.listId, listName: t.listName ?? '', listColor: t.listColor ?? '', day: labelLong(new Date(task.dueAt)).split(', ').at(-1) ?? '', time: task.dueTime, priority: task.priority, flagged: task.flagged,
-      parentId: t.parentId ?? '', parentTitle: t.parentTitle ?? '', repeats: task.recurrence !== 'none', doneSection: t.parentId ? '' : (t.doneSectionId ?? ''),
-    });
+    const { dueDay, startDay } = taskRecord(t);
+    const key = dueDay !== '' && dueDay < today ? 'overdue' : dueDay === today || startDay === today ? today : startDay > today ? startDay : dueDay !== '' && dueDay <= last ? dueDay : 'started';
+    found.set(key, [...(found.get(key) ?? []), t]);
   }
-  return { owner, days };
+  const label = (key: string) => (key === 'overdue' ? 'Overdue' : key === 'started' ? 'Started' : key === today ? 'Today' : key === tomorrow ? 'Tomorrow' : labelLong(new Date(`${key}T00:00:00`)));
+  const place = (key: string) => (key === 'overdue' ? '0' : key === 'started' ? '9999' : key);
+  return {
+    owner,
+    days: [...found.keys()].sort((a, b) => (place(a) < place(b) ? -1 : 1)).map((key) => ({ key, label: label(key), tasks: (found.get(key) ?? []).map((t) => dueRow(t, today, key)) })),
+  };
+};
+// Saved filters: what their tasks have in common, in words ("week"). `supported` is false with a server from before them.
+export const loadTaskFiltersSource: Sources['loadTaskFilters'] = async (_args, store): Promise<Result<'loadTaskFilters'>> => {
+  const owner = who(store);
+  if (owner === '') return { owner, supported: false, filters: [] };
+  const r = await callWith(store, '/task-filters');
+  if (!r.ok && r.status === 404) return { owner, supported: false, filters: [] };
+  if (!r.ok) throw new Error(r.error);
+  const rows = (r.body as { filters?: { id: string; name: string; query: Omit<Result<'loadTaskFilters'>['filters'][number], 'id' | 'name'> }[] }).filters;
+  if (!Array.isArray(rows)) throw new Error('The server returned an invalid list of filters.');
+  return { owner, supported: true, filters: rows.map((f) => ({ id: f.id, name: f.name, text: f.query.text, tag: f.query.tag, listId: f.query.listId, priority: f.query.priority, flagged: f.query.flagged, assigned: f.query.assigned, due: f.query.due })) };
+};
+// The open tasks a filter finds. Overdue ones belong to "today", "week" and "month" too: they still have to be done.
+export const loadFilterTasksSource: Sources['loadFilterTasks'] = async ([id, text, tag, listId, priority, flagged, assigned, due, today], store): Promise<Result<'loadFilterTasks'>> => {
+  const owner = who(store);
+  if (owner === '' || id === '' || today === '') return { owner, id, tasks: [] };
+  const days = new Map([['overdue', 0], ['today', 1], ['week', 7], ['month', 30]]).get(due);
+  const ask = [
+    text === '' ? '' : `text=${encodeURIComponent(text)}`, tag === '' ? '' : `tag=${encodeURIComponent(tag)}`, listId === '' ? '' : `listId=${encodeURIComponent(listId)}`,
+    `priority=${priority}`, flagged ? 'flagged=1' : '', `assigned=${assigned}`, due === 'none' ? 'undated=1' : '', days === undefined ? '' : `before=${midnightIn(today, days).getTime()}`,
+  ].filter((x) => x !== '').join('&');
+  const r = await callWith(store, `/tasks/find?${ask}`);
+  if (!r.ok) throw new Error(r.error);
+  const rows = (r.body as { tasks?: unknown }).tasks;
+  if (!Array.isArray(rows) || !rows.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
+  return { owner, id, tasks: (rows as DueBody[]).map((t) => dueRow(t, today, '')) };
+};
+export const saveTaskFilterSource: Sources['saveTaskFilter'] = async ([id, name, text, tag, listId, priority, flagged, assigned, due], store) => {
+  const body = JSON.stringify({ name, query: { text, tag, listId, priority, flagged, assigned, due } });
+  const r = await callWith(store, id === '' ? '/task-filters' : `/task-filters/${encodeURIComponent(id)}`, { method: id === '' ? 'POST' : 'PUT', body });
+  return { ...reply(r), id: r.ok ? ((r.body as { filter?: { id?: string } }).filter?.id ?? '') : '' };
+};
+export const deleteTaskFilterSource: Sources['deleteTaskFilter'] = async ([id], store) =>
+  reply(await callWith(store, `/task-filters/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+// The same changes to several tasks, one after the other: each is done, archive or delete, or with a tab and its value day, tags,
+// section or list. A task that refuses one keeps the others.
+export const changeTasksSource: Sources['changeTasks'] = async ([ids, asked], store) => {
+  const errors = new Map<string, string>();
+  for (const one of asked) {
+    const [what, value = ''] = one.split('\t');
+    const day = what === 'day' && value !== '' ? Date.parse(`${value}T09:00:00`) : null;
+    if (day !== null && !Number.isFinite(day)) return { ok: false, error: 'Enter the date as YYYY-MM-DD.' };
+    const change = what === 'done' ? { isDone: true } : what === 'section' ? { sectionId: value === '' ? null : value } : what === 'list' ? { listId: value }
+      : what === 'day' ? { dueAt: day } : what === 'tags' ? { addTags: value.split(',').map((t) => t.trim().replace(/^#/, '')).filter((t) => t !== '') } : what === 'archive' ? { archived: true } : { deleted: true };
+    const r = await callWith(store, '/tasks/bulk', { method: 'POST', body: JSON.stringify({ ids, change, utcOffset: utcOffset(day ?? Date.now()) }) });
+    if (!r.ok) return { ok: false, error: r.status === 404 ? 'Update the Notient server to change several tasks at once.' : r.error };
+    for (const f of (r.body as { failed?: { id: string; error: string }[] }).failed ?? []) errors.set(f.id, f.error);
+  }
+  const first = [...errors.values()].at(0);
+  return first === undefined ? { ok: true, error: '' } : { ok: false, error: `${errors.size} of ${ids.length} tasks could not be changed: ${first}` };
 };
 // What was put away, while its page is open.
 export const loadArchivedSource: Sources['loadArchived'] = async ([open], store): Promise<Result<'loadArchived'>> => {
@@ -1407,7 +1478,7 @@ export const placeTaskSource: Sources['placeTask'] = async ([listId, taskId, sec
   if (!Array.isArray(body.tasks) || !body.tasks.every(isTaskBody)) throw new Error('The server returned an invalid task list.');
   const column = body.tasks.filter((t) => (doneFlag === 'done' ? t.isDone : !t.isDone) && (t.sectionId ?? '') === sectionId);
   const extra: Record<string, unknown> = { sectionId: sectionId === '' ? null : sectionId };
-  if (doneFlag === 'done') extra.isDone = true;
+  if (doneFlag === 'done') Object.assign(extra, { isDone: true, utcOffset: utcOffset(Date.now()) });
   else if (doneFlag === 'open') extra.isDone = false;
   return placeRow(store, '/tasks', column, taskId, before, extra);
 };
