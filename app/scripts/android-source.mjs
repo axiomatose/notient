@@ -37,6 +37,8 @@ export function androidSource(source) {
   set(settled(done(), true, true));
   // Exact tells no width here; the module does.
   swap(/^ +resize=onWinResize\n/gm, '');
+  // No scrollBy there; no card drag either (exact3-data.md).
+  swap(/      if [^\n]*:\n        scrollBy\([^\n]*\n      else:\n        scrollBy\([^\n]*\n/g, '      boardEdge = 0\n');
   swap('  state winW = 0\n', '  derive winW = screen.width\n');
   swap('  state winH = 0\n', '  derive winH = screen.height\n  state nothing = 0\n');
   swap('    winW = w\n    winH = h\n', '    nothing = 0\n');
