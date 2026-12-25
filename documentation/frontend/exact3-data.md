@@ -81,7 +81,8 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 ## Android
 - **Build:** `EXACT_ROOT=<exact> ANDROID_HOME=<sdk> KOTLIN_HOME=<Android Studio>/Contents/plugins/Kotlin/kotlinc node app/scripts/build-android.mjs <out.apk> [--id <application id>] [--name <name>] [--build <number>] [--server <address>] [--quick] [--check]`. Needs JDK 17, NDK 27.1.12297006, `rustup target add --toolchain <Exact's> aarch64-linux-android`, and `exact-ts-build` (Exact's docs/site/pages/start.md, TypeScript tools). Signed with a local test key.
-- **Icon and version:** Exact's local build has neither and its check refuses both; `build-android.mjs` adds them after the check (`dress`: a second `aapt2 link`, zipalign, signed with `target/android/debug.keystore`). Art: `app/scripts/android-icon/`, from `app/assets/android-*-notient-logo.svg`.
+- **Version:** `--build <n>` = `EXACT_BUILD_NUMBER` n and `EXACT_VERSION` 3.0.n.
+- **Icon:** Exact makes one flat picture from `icons` in `app.json`; ours has layers and a theme-colour version, so `build-android.mjs` takes `icons` out of the copy and adds ours after Exact's check (`dress`: a second `aapt2 link`, zipalign, signed with `target/android/debug.keystore`). Art: `app/scripts/android-icon/`, from `app/assets/android-*-notient-logo.svg`.
 - **Keep `<exact>/target/android/debug.keystore`:** an app signed with another key cannot replace the installed one.
 - **`--quick`** = `host-dev`; else `release`. The builder's own default (`--profile web`) crashed at launch in the JavaScript engine (Exact `3f8939b6cc`; not tried since).
 - **Tests:** always `--id` and `--server http://127.0.0.1:<port>` with `adb reverse`; plain http is allowed in such a build only.
