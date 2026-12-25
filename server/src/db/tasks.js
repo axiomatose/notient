@@ -10,7 +10,7 @@ import { normalizeRecurrence } from "../lib/recurrence.js";
 
 const TASK_COLUMNS = `
   id, user_id, list_id, parent_id, section_id, title, notes, is_done,
-  start_at, due_at, due_has_time, remind_at, priority, tags, sort_order,
+  note_id, start_at, due_at, due_has_time, remind_at, priority, tags, sort_order,
   flagged, recurrence, url, assignee_id, assignee_ids, completed_at,
   created_at, updated_at, deleted_at, archived_at, version, updated_by
 `;
@@ -28,6 +28,8 @@ const FIELD_MAP = new Map([
   ["isDone", "is_done"],
   ["start_at", "start_at"],
   ["startAt", "start_at"],
+  ["note_id", "note_id"],
+  ["noteId", "note_id"],
   ["due_at", "due_at"],
   ["dueAt", "due_at"],
   ["due_has_time", "due_has_time"],
@@ -70,6 +72,7 @@ function mapRow(row) {
     title: row.title,
     notes: row.notes ?? "",
     isDone: integerToBoolean(row.is_done),
+    noteId: row.note_id ?? null,
     startAt: coerceNullableNumber(row.start_at ?? null),
     dueAt: coerceNullableNumber(row.due_at),
     dueHasTime: integerToBoolean(row.due_has_time ?? 1),
@@ -120,6 +123,7 @@ function normalizeIncoming(payload, { userId, deviceId }) {
           ? String(payload.notes)
           : "",
       is_done: booleanToInteger(Boolean(payload.isDone)),
+      note_id: payload.noteId || null,
       start_at: coerceNullableNumber(payload.startAt),
       due_at: coerceNullableNumber(payload.dueAt),
       due_has_time: booleanToInteger(payload.dueHasTime !== false), // Default to true
@@ -208,7 +212,7 @@ export function createTasksRepository(db) {
 
       const findByIdOrSharedStmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.note_id, t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by,
           tls.permission as list_permission, tls.shared_with_user_id as shared_with_user_id
         FROM tasks t
@@ -234,11 +238,11 @@ export function createTasksRepository(db) {
   const insertStmt = db.prepare(`
     INSERT INTO tasks (
       id, user_id, list_id, parent_id, section_id, title, notes, is_done,
-      start_at, due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, assignee_ids, completed_at, priority, tags, sort_order,
+      note_id, start_at, due_at, due_has_time, remind_at, flagged, recurrence, url, assignee_id, assignee_ids, completed_at, priority, tags, sort_order,
       created_at, updated_at, deleted_at, version, updated_by
     ) VALUES (
       @id, @user_id, @list_id, @parent_id, @section_id, @title, @notes, @is_done,
-      @start_at, @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @assignee_ids, @completed_at, @priority, @tags, @sort_order,
+      @note_id, @start_at, @due_at, @due_has_time, @remind_at, @flagged, @recurrence, @url, @assignee_id, @assignee_ids, @completed_at, @priority, @tags, @sort_order,
       @created_at, @updated_at, @deleted_at, @version, @updated_by
     )
   `);
@@ -252,6 +256,7 @@ export function createTasksRepository(db) {
       title = @title,
       notes = @notes,
       is_done = @is_done,
+      note_id = @note_id,
       start_at = @start_at,
       due_at = @due_at,
       due_has_time = @due_has_time,
@@ -411,6 +416,7 @@ export function createTasksRepository(db) {
           data.isDone !== undefined
             ? booleanToInteger(Boolean(data.isDone))
             : current.is_done,
+        note_id: data.noteId !== undefined ? data.noteId || null : current.note_id,
         start_at:
           data.startAt !== undefined
             ? coerceNullableNumber(data.startAt)
@@ -550,6 +556,7 @@ export function createTasksRepository(db) {
         const listPermission = existingWithAccess.list_permission;
         // An app from before start dates sends none: it stays.
         if (record.startAt === undefined) raw.start_at = existing.startAt;
+        if (record.noteId === undefined) raw.note_id = existing.noteId;
 
         // If user is accessing via shared list, preserve the original userId
         if (listPermission) {
@@ -599,7 +606,7 @@ export function createTasksRepository(db) {
     listFromSharedLists({ userId, since }) {
       const stmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.note_id, t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by
         FROM tasks t
         JOIN task_list_shares tls ON t.list_id = tls.list_id
@@ -615,7 +622,7 @@ export function createTasksRepository(db) {
       // Get tasks created by other users in lists owned by this user (via list shares)
       const stmt = db.prepare(`
         SELECT t.id, t.user_id, t.list_id, t.parent_id, t.section_id, t.title, t.notes, t.is_done,
-          t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
+          t.note_id, t.start_at, t.due_at, t.due_has_time, t.remind_at, t.flagged, t.recurrence, t.url, t.priority, t.tags, t.sort_order,
           t.created_at, t.updated_at, t.deleted_at, t.version, t.updated_by
         FROM tasks t
         JOIN task_list_shares tls ON t.list_id = tls.list_id

@@ -104,7 +104,7 @@ Response: { taskList }
 
 ```
 POST /api/tasks
-Body: { listId, title, sectionId?, parentId?, notes?, startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url?, priority?, tags?, sortOrder? }
+Body: { listId, title, sectionId?, parentId?, notes?, noteId? (the note it was made from), startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url?, priority?, tags?, sortOrder? }
 Response: { task }
 ```
 
@@ -112,7 +112,7 @@ Response: { task }
 
 ```
 PATCH /api/tasks/:id
-Body: { title?, notes? (legacy column; the app uses the notes thread), listId?, sectionId? (null = Uncategorized), parentId?, isDone?, utcOffset? (minutes, with isDone), startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url? ("" or null clears), priority?, tags?, sortOrder?, deletedAt? }
+Body: { title?, notes? (legacy column; the app uses the notes thread), listId?, sectionId? (null = Uncategorized), parentId?, isDone?, utcOffset? (minutes, with isDone), noteId?, startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url? ("" or null clears), priority?, tags?, sortOrder?, deletedAt? }
 Validation: `isRecurrence` (else 400 invalid_body). listId: only a list of the same owner (400 invalid_list).
 Recurrence advance: see Recurrence Rule below.
 Response: { task }

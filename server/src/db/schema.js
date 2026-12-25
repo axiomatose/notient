@@ -845,4 +845,28 @@ export const MIGRATIONS = [
       CREATE INDEX idx_task_filters_user ON task_filters(user_id);
     `,
   },
+  {
+    id: 46,
+    name: "add_note_versions_daily_notes_and_task_notes_links",
+    up: `
+      -- What a note said before it was changed (db/noteVersions.js). \`saved_at\` is when that text was written, \`made_at\`
+      -- when it was put here.
+      CREATE TABLE note_versions (
+        id TEXT PRIMARY KEY,
+        note_id TEXT NOT NULL,
+        user_id TEXT,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        saved_at INTEGER NOT NULL,
+        made_at INTEGER NOT NULL,
+        FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_note_versions_note ON note_versions(note_id, made_at);
+      -- A person's note of a day (yyyy-mm-dd): one each.
+      ALTER TABLE notes ADD COLUMN day TEXT;
+      CREATE UNIQUE INDEX idx_notes_day ON notes(user_id, day) WHERE day IS NOT NULL;
+      -- The note a task was made from.
+      ALTER TABLE tasks ADD COLUMN note_id TEXT;
+    `,
+  },
 ];

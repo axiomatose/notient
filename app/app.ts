@@ -34,7 +34,15 @@ import {
   importNotesSource,
   exportNotesSource,
   loadListsSource,
-  highlightCodeSource,
+  readNoteSource,
+  openDailySource,
+  renameNoteLinksSource,
+  loadVersionsSource,
+  loadVersionSource,
+  restoreVersionSource,
+  clearVersionsSource,
+  findTaskSource,
+  makeNoteTaskSource,
   createListSource,
   loadTemplatesSource,
   searchAllSource,
@@ -240,8 +248,32 @@ export function exportNotes(kind: string, id: string, folder: string, name: stri
 export function loadLists(): Promise<Result<'loadLists'>> {
   return run(loadListsSource, []);
 }
-export function highlightCode(body: string): Promise<Result<'highlightCode'>> {
-  return run(highlightCodeSource, [body]);
+export function readNote(id: string, body: string): Promise<Result<'readNote'>> {
+  return run(readNoteSource, [id, body]);
+}
+export function openDaily(day: string, title: string, folder: string): Promise<Result<'openDaily'>> {
+  return run(openDailySource, [day, title, folder]);
+}
+export function renameNoteLinks(id: string, from: string, to: string): Promise<Result<'renameNoteLinks'>> {
+  return run(renameNoteLinksSource, [id, from, to]);
+}
+export function loadVersions(noteId: string): Promise<Result<'loadVersions'>> {
+  return run(loadVersionsSource, [noteId]);
+}
+export function loadVersion(noteId: string, id: string): Promise<Result<'loadVersion'>> {
+  return run(loadVersionSource, [noteId, id]);
+}
+export function restoreVersion(noteId: string, id: string): Promise<Result<'restoreVersion'>> {
+  return run(restoreVersionSource, [noteId, id]);
+}
+export function clearVersions(noteId: string): Promise<Result<'clearVersions'>> {
+  return run(clearVersionsSource, [noteId]);
+}
+export function findTask(id: string): Promise<Result<'findTask'>> {
+  return run(findTaskSource, [id]);
+}
+export function makeNoteTask(listId: string, title: string, noteId: string): Promise<Result<'makeNoteTask'>> {
+  return run(makeNoteTaskSource, [listId, title, noteId]);
 }
 export function createList(name: string, folderId: string, icon: string, color: string, grocery: boolean): Promise<Result<'createList'>> {
   return run(createListSource, [name, folderId, icon, color, grocery]);

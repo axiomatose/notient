@@ -61,6 +61,35 @@ GET /api/notes?folder=x&sort=updated
 Response: { notes: [] }
 ```
 
+**Today's note**
+
+```
+POST /api/notes/daily {day: "yyyy-mm-dd", title, bodyMarkdown?, folder?} → {note, made}   // 201 made, 200 there already
+```
+- `notes.day`, unique per person. The day comes from the request (the person's own). One in the trash comes back; renamed or moved, it is still that day's.
+- App: `openDaily` (title = the day, folder `Daily`), text from the newest saved template named "Daily note", else the built-in journal. "Use for Daily Notes" in a note's menu saves that template.
+
+**Links between notes**
+
+- `[[Title]]` or `[[Title|words]]` in the Markdown, by title (case ignored); titles with `[ ] |` cannot be linked to.
+- `loadNotes` gives each note `links` (titles it links to, lower case); "Linked from" is worked out in the app.
+- `POST /api/notes/rename-links {id, from, to}` → `{changed, notes: [{id, bodyMarkdown}]}`: rewrites links in the person's other notes, code left alone; nothing when another note still has the old title. The app sends it when a renamed note is saved or left (`relink`), not on autosave (half-typed titles).
+
+**Earlier versions** (whoever may change the note; the owner alone deletes them)
+
+```
+GET    /api/notes/:id/versions                      → {versions: [{id, title, savedAt, userId, byName, words}]}  newest first
+GET    /api/notes/:id/versions/:versionId           → {version: {…, body}}
+POST   /api/notes/:id/versions/:versionId/restore   → {note}   // the text of now becomes a version first
+DELETE /api/notes/:id/versions                      → {deleted}
+```
+- `server/src/db/noteVersions.js`: kept in `writeMarkdown` before the file is overwritten. One person's changes within 10 minutes of the last version count as one; somebody else's text is always kept; newest 100 a note. Not in lists or sync.
+- A secret taken out of a note stays in its versions until those are deleted, and anyone given edit access can read them, also from before the note was shared.
+
+**A task from a line**
+
+- `tasks.note_id` (`noteId` in the API). The line becomes `[title](task:<id>)`; the task shows its note. No syncing of done or titles between them. `GET /api/tasks/:id` finds the task's list.
+
 ### Note Features
 
 - Rich text with Markdown
@@ -69,7 +98,7 @@ Response: { notes: [] }
 - Pin important notes
 - Custom sort order
 - Soft delete (deletedAt)
-- Version tracking
+- Version tracking (sync), earlier versions (above)
 - **Lists:** Bulleted, ordered, and task lists with nesting support (Indent/Outdent)
 - **Slash Menu:** Type `/` to access formatting commands
 - **Toolbar Toggle:** Show/hide toolbar in Settings

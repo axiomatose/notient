@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, renameSync, rmdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { nanoid } from "nanoid";
 import TurndownService from "turndown";
 import { marked } from "marked";
+import { createNoteVersionsRepository } from "./noteVersions.js";
 import { stringifyJsonArray, parseJsonArray, integerToBoolean, booleanToInteger, coerceNullableNumber } from "./utils.js";
 
 const turndownService = new TurndownService({
@@ -118,6 +120,7 @@ function comparePriority(existingRow, incomingRow, incomingDeviceId) {
 }
 
 export function createNotesRepository(db, config) {
+  const versions = createNoteVersionsRepository(db);
   const listStmt = db.prepare(`
     SELECT ${NOTE_COLUMNS}
     FROM notes
@@ -245,11 +248,14 @@ export function createNotesRepository(db, config) {
     return "";
   }
 
-  // Verbatim write: the file is the source of truth for `bodyMarkdown`.
-  function writeMarkdown(userId, noteId, md, folder) {
+  // Verbatim write: the file is the source of truth for `bodyMarkdown`. What it said before becomes a version (`by`: who writes).
+  function writeMarkdown(userId, noteId, md, folder, by = userId, always = false) {
     try {
       const p = getNotePath(userId, noteId, folder);
       if (!p) return;
+      const before = readMarkdown(userId, noteId, folder);
+      const row = before !== "" && before !== md ? findByIdOnlyStmt.get(noteId) : null;
+      if (row && row.user_id === userId) versions.keep(row, before, by, always);
       mkdirSync(dirname(p), { recursive: true });
       writeFileSync(p, md, "utf8");
       const legacy = legacyNotePath(userId, noteId);
@@ -274,7 +280,7 @@ export function createNotesRepository(db, config) {
   }
 
   // Legacy HTML body -> Markdown file (turndown).
-  function writeContent(userId, noteId, html, folder) {
+  function writeContent(userId, noteId, html, folder, by = userId) {
     let md;
     try {
       md = turndownService.turndown(html || "");
@@ -282,7 +288,31 @@ export function createNotesRepository(db, config) {
       console.error("Write error", e);
       return;
     }
-    writeMarkdown(userId, noteId, md, folder);
+    writeMarkdown(userId, noteId, md, folder, by);
+  }
+
+  // A link to a note by its title, [[Title]] or [[Title|words]], in text that is not code.
+  function relink(md, from, to) {
+    const wanted = from.trim().toLowerCase();
+    let fence = "";
+    return md
+      .split("\n")
+      .map((line) => {
+        const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+        if (fence !== "") {
+          if (mark.startsWith(fence)) fence = "";
+          return line;
+        }
+        if (mark !== "") {
+          fence = mark;
+          return line;
+        }
+        return line
+          .split(/(`+[^`]*`+)/)
+          .map((part, i) => (i % 2 === 1 ? part : part.replace(/(\\?\[\\?\[)([^[\]|\\]+)((?:\|[^[\]]*)?\\?\]\\?\])/g, (all, open, title, close) => (title.trim().toLowerCase() === wanted ? `${open}${to}${close}` : all))))
+          .join("");
+      })
+      .join("\n");
   }
 
   // Attaches `bodyMarkdown` (raw file) and `body` (HTML via marked, legacy web client).
@@ -294,6 +324,38 @@ export function createNotesRepository(db, config) {
   }
 
   return {
+    /** A note this person may change, without its text; null for one they may only read. */
+    editable({ userId, id }) {
+      return mapRow(findEditableStmt.get(id, userId, userId));
+    },
+    versions,
+    /** The person's note of `day`, made with `title` and `bodyMarkdown` the first time. One in the trash comes back. */
+    daily({ userId, deviceId, day, title, bodyMarkdown, folder }) {
+      const row = db.prepare("SELECT id, deleted_at FROM notes WHERE user_id = ? AND day = ?").get(userId, day);
+      if (row) {
+        const note = row.deleted_at ? this.update({ userId, id: row.id, deviceId, data: { deletedAt: null } }) : this.findById({ userId, id: row.id });
+        return { note, made: false };
+      }
+      const id = nanoid();
+      const note = this.create({ userId, deviceId, data: { id, title, bodyMarkdown, folder } });
+      db.prepare("UPDATE notes SET day = ? WHERE id = ?").run(day, id);
+      return { note, made: true };
+    },
+    /** Note `id` was renamed: links to it in the person's other notes follow, unless one of those has the old title. */
+    renameLinks({ userId, deviceId, id, from, to }) {
+      const rows = listStmt.all({ userId, includeDeleted: 0 }).filter((r) => r.id !== id);
+      const old = from.trim().toLowerCase();
+      if (old === "" || old === to.trim().toLowerCase() || rows.some((r) => r.title.trim().toLowerCase() === old)) return [];
+      const changed = [];
+      for (const r of rows) {
+        const before = readMarkdown(userId, r.id, r.folder);
+        const after = relink(before, from, to.trim());
+        if (after === before) continue;
+        this.update({ userId, id: r.id, deviceId, data: { bodyMarkdown: after } });
+        changed.push({ id: r.id, bodyMarkdown: after });
+      }
+      return changed;
+    },
     // Moves every note still in the old flat layout into its folder directory (idempotent; returns how many moved).
     migrateLayout() {
       let moved = 0;
@@ -406,9 +468,9 @@ export function createNotesRepository(db, config) {
       // The file follows a folder change first; a body in the same request then lands in its new place.
       if (current.folder !== newRow.folder) moveMarkdown(owner, id, current.folder, newRow.folder);
       if (typeof data.bodyMarkdown === "string") {
-        writeMarkdown(owner, id, data.bodyMarkdown, newRow.folder);
+        writeMarkdown(owner, id, data.bodyMarkdown, newRow.folder, userId, data.keepVersion === true);
       } else if (data.body !== undefined) {
-        writeContent(owner, id, data.body, newRow.folder);
+        writeContent(owner, id, data.body, newRow.folder, userId);
       }
 
       updateStmt.run(newRow);

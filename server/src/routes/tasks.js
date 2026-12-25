@@ -33,6 +33,7 @@ const createSchema = z.object({
   title: z.string().trim().min(1),
   notes: z.string().optional(),
   isDone: z.boolean().optional(),
+  noteId: z.string().trim().max(64).nullable().optional(),
   startAt: z.number().finite().nullable().optional(),
   dueAt: z.number().finite().nullable().optional(),
   dueHasTime: z.boolean().optional(),
@@ -55,6 +56,7 @@ const updateSchema = z
     title: z.string().optional(),
     notes: z.string().optional(),
     isDone: z.boolean().optional(),
+    noteId: z.string().trim().max(64).nullable().optional(),
     startAt: z.number().finite().nullable().optional(),
     dueAt: z.number().finite().nullable().optional(),
     dueHasTime: z.boolean().optional(),
@@ -393,6 +395,17 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     if (!task || (!shared && task.userId !== me)) throw new HttpError(404, "Task not found", "task_not_found");
     return writing ? access.writeAs(shared, me) : access.readAs(shared, me);
   }
+
+  router.get("/:id", (req, res, next) => {
+    try {
+      noteAccess(req.params.id, req.auth.userId, false);
+      const task = repos.tasks.findAnyById(req.params.id);
+      if (task.deletedAt) throw new HttpError(404, "Task not found", "task_not_found");
+      res.json({ task });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get("/:id/notes", (req, res, next) => {
     try {

@@ -15,7 +15,18 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
 - Browser rich-text libs (TipTap/ProseMirror/Lexical) are not usable: exact contracts render through host views, no DOM access.
 - Decision: extend in-app, file upstream feedback (`bun exact.mjs feedback note`) for reader task/code events.
 
-## Design
+## Reader (current)
+- `readNote(id, body)` (`app/data/noteText.ts` `noteBlocks`; resource `noteText` in `App`) cuts a note into blocks; `NoteBlocks` draws them. Tests: `node app/scripts/test-note-text.mjs` (also in CI's app job). In TypeScript because Contract stops at 65,536 list steps.
+- `NoteBlock.index` = the line in the note itself, for ticking a box (`toggleTaskLine`, `toggleBox` also behind a `> `).
+- Kinds: `md` (Exact's Markdown reader), `inline`, `task`, `head`, `callout` (`parts`), `foot`, `code`, `table`, `image`, `gallery`, `rule`.
+- **Pieces** (`NotePieces`): a line with code, `[[links]]`, `(task:…)` links or footnote marks is a wrapping row with a piece for each word (macOS and iOS take no loop of spans in one text). `live=false` (shared, public, old versions): links to notes and tasks are plain words.
+- **Folds:** headings (what is under them, `within`) and `> [!note]-` / `+` callouts. State `noteFolds` in `App`, keys `<note>/<block>` (`isOpen`); a key that ends in `-` starts folded. The editor remounts on each save, so it holds no fold state.
+- **Callouts:** `> [!type] Title`; colour by type (`tones`), as Obsidian and GitHub write them. **Footnotes:** `[^x]` and `[^x]: text`, numbered as met, texts at the end.
+- **Outline:** `heads` → menu `note-outline`; `jumpTo(line)` unfolds, then `scrollIntoView("note-line-<line>")`.
+- **Editor:** typing `[[` offers titles (`linkHits`, `link-suggest-<i>`); format bar `fmt-notelink`, `fmt-totask` (sheet `NoteTaskSheet`).
+- `app.ts`/`data/` rules met here: no top-level `Map`, `Set` or `RegExp` object (`new RegExp`), no `x[key]`.
+
+## Design (older notes)
 ### View mode = block reader
 - Split `editorBody` into blocks: `fence` (``` … ```), `task` (`- [ ]`/`- [x]` line, keeps indent), `md` (any other run of lines).
 - Render per block:
@@ -115,7 +126,7 @@ Notes are Markdown strings. Edit mode uses exact's WYSIWYG `textarea markup="mar
 - Task and event Notes fields use the same native bar (`hatch="formatbar"`, `data-images="0"` hides the image tool; bridge `task-notes-bridge`/`event-notes-bridge` inside the title row) and hide their in-page `MarkdownToolbar` when `nativeBar`. The notes row has `press=focusNotes` (focus + caret at end): inside a native list cell the field-sized-to-content UITextView was not tappable in its empty area.
 
 ## Code block colouring (view mode)
-- Data source `highlightCode(body)` (`app.ts`, `tokenizeCode`): language-agnostic scanner (comments `//`, `#`, `/* */`; strings; numbers; keywords; calls; Capitalized types). Root resource `codeHl` (`hlBody`: the open note when viewing, shared or public body); `NoteBlocks` prop `hl` finds its block by exact text and draws token `text`s coloured by `tokenColor` (Xcode-like light/dark pairs); plain text while loading. The language after the fence is ignored. Tests: `codeHl.blocks.0 .tokens.0 .k == "kw"`.
+- `data/code.ts` (`tokenizeCode`, `linesOf`), called by `noteBlocks` (`lines` of a `code` block): language-agnostic scanner (comments `//`, `#`, `/* */`; strings; numbers; keywords; calls; Capitalized types). `NoteBlocks` draws token `text`s coloured by `tokenColor` (Xcode-like light/dark pairs). The language after the fence is ignored.
 
 ## Escaped characters in app-drawn lines
 The editor stores markdown escapes (`GH\_COM\_TOKEN`). Inline-code lines and link lines are drawn app-side, so their plain spans pass through `unescapeMd` (`app.contract`); code spans are untouched.

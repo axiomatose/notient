@@ -84,7 +84,7 @@ jobs:
           cache-dependency-path: notient/server/package-lock.json
       - name: Test how task notes read Markdown
         working-directory: notient/app
-        run: node scripts/test-task-text.mjs
+        run: node scripts/test-task-text.mjs && node scripts/test-note-text.mjs
       - run: npm install -g npm@11
       - name: Install the API's packages and a browser
         working-directory: notient/server
