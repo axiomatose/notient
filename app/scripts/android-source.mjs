@@ -74,6 +74,8 @@ export function androidSource(source) {
   swap(/ rotate="90deg"( aria-hidden=true:\n +text [^\n]*?)( line-clamp=1)/g, '$1 rotate="90deg"$2');
   // A symbol without a box of its own is not drawn.
   swap(/^( *image (?:"symbol:|\(.*"symbol:|symbol ).*?) (?:object-fit="none" font-size=(\d+)|font-size=(\d+) object-fit="none")(.*)$/gm, (_, a, one, other, rest) => `${a} width=${one ?? other} height=${one ?? other}${rest.replace(/ (?:width|font-weight)=\d+/g, '')}`);
+  // Nor the bare cross of a sheet in the wide layout.
+  swap(/^( *image "symbol:close")((?: alt="")?)$/gm, '$1$2 width=18 height=18');
   swap('border="3px dashed AccentColor"', 'border="3px solid AccentColor"');
 
   // --- The iPhone's module puts the count on its bell; here it is drawn.

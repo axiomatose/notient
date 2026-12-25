@@ -6,6 +6,7 @@ import type { Store } from './platform';
 
 type ForgejoPerson = { login: string; name: string; photo: string; isBot: boolean; onBoard: boolean };
 
+import type { NoteBlock } from './noteText';
 import type { TextBlock } from './taskText';
 
 export type EventLabel = { scope: string; name: string; color: string; dark: boolean };
@@ -42,7 +43,7 @@ export type SourceMap = {
   loadServer: { args: []; result: { server: string; fallback: string; saved: string[] } };
   saveServer: { args: [string]; result: { ok: boolean; error: string } };
   signOut: { args: []; result: { ok: boolean; error: string } };
-  loadNotes: { args: []; result: { owner: string; notes: { id: string; title: string; body: string; isPinned: boolean; tags: string[]; folder: string; updatedAt: number; deletedAt: number; version: number }[]; folders: string[]; tags: string[]; stale: boolean } };
+  loadNotes: { args: []; result: { owner: string; notes: { id: string; title: string; body: string; isPinned: boolean; tags: string[]; folder: string; updatedAt: number; deletedAt: number; version: number; links: string[]; preview: string }[]; folders: string[]; tags: string[]; stale: boolean } };
   createNoteDraft: { args: [string, string, string, string[], boolean]; result: { ok: boolean; error: string; id: string; title: string; body: string } };
   updateNote: { args: [string, string, string, boolean, string[], string]; result: { ok: boolean; error: string } };
   patchNote: { args: [string, boolean, string[], string]; result: { ok: boolean; error: string } };
@@ -61,7 +62,15 @@ export type SourceMap = {
   importNotes: { args: [string]; result: { ok: boolean; imported: number; skipped: number; error: string } };
   exportNotes: { args: [string, string, string, string, boolean]; result: { ok: boolean; error: string; count: number; skipped: number } };
   loadLists: { args: []; result: { owner: string; lists: { id: string; name: string; folderId: string; icon: string; color: string; uncategorizedName: string; grocery: boolean; viewMode: string }[] } };
-  highlightCode: { args: [string]; result: { blocks: { text: string; lines: { i: number; tokens: { i: number; t: string; k: string }[] }[] }[] } };
+  readNote: { args: [string, string]; result: { id: string; blocks: NoteBlock[] } };
+  openDaily: { args: [string, string, string]; result: { ok: boolean; error: string; id: string } };
+  renameNoteLinks: { args: [string, string, string]; result: { ok: boolean; error: string; notes: { id: string; body: string }[] } };
+  loadVersions: { args: [string]; result: { noteId: string; versions: { id: string; when: string; by: string; title: string; words: number }[]; error: string } };
+  loadVersion: { args: [string, string]; result: { id: string; title: string; body: string; blocks: NoteBlock[]; error: string } };
+  restoreVersion: { args: [string, string]; result: { ok: boolean; error: string; id: string; title: string; body: string } };
+  clearVersions: { args: [string]; result: { ok: boolean; error: string } };
+  findTask: { args: [string]; result: { ok: boolean; error: string; id: string; listId: string } };
+  makeNoteTask: { args: [string, string, string]; result: { ok: boolean; error: string; id: string } };
   createList: { args: [string, string, string, string, boolean]; result: { ok: boolean; error: string } };
   loadTemplates: { args: []; result: { owner: string; notes: { id: string; name: string; blurb: string; builtin: boolean; title: string; body: string; json: string }[]; lists: { id: string; name: string; blurb: string; builtin: boolean; title: string; body: string; json: string }[] } };
   searchAll: { args: [string]; result: { q: string; notes: { id: string; title: string; sub: string }[]; tasks: { id: string; title: string; listId: string; sub: string; done: boolean }[]; events: { id: string; title: string; sub: string }[]; folders: { id: string; title: string; sub: string }[]; lists: { id: string; title: string; sub: string }[] } };
@@ -72,7 +81,7 @@ export type SourceMap = {
   deleteTemplate: { args: [string]; result: { ok: boolean; error: string } };
   makeListFromTemplate: { args: [string, string]; result: { ok: boolean; error: string; id: string } };
   renameUncategorized: { args: [string, string]; result: { ok: boolean; error: string } };
-  loadTasks: { args: [string]; result: { owner: string; listId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
+  loadTasks: { args: [string]; result: { owner: string; listId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; noteId: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
   createTask: { args: [string, string, string]; result: { ok: boolean; error: string } };
   createTaskFull: { args: [string, string, string, string, string, string, string, string, string, string, boolean, number, string[]]; result: { ok: boolean; error: string } };
   updateTask: { args: [string, string, string, string, string, string, string, string, string, boolean, number, string[], string, string]; result: { ok: boolean; error: string } };
@@ -82,16 +91,16 @@ export type SourceMap = {
   moveTask: { args: [string, string, string]; result: { ok: boolean; error: string } };
   deleteTask: { args: [string]; result: { ok: boolean; error: string } };
   reorderTasks: { args: [string, string, string]; result: { owner: string; listId: string; order: string[] } };
-  loadSubtasks: { args: [string]; result: { owner: string; parentId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
+  loadSubtasks: { args: [string]; result: { owner: string; parentId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; noteId: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
   loadMembers: { args: [string]; result: { owner: string; listId: string; members: { id: string; role: string; name: string; email: string; icon: string; color: string; photo: string }[] } };
   addBlocker: { args: [string, string]; result: { ok: boolean; error: string } };
   removeBlocker: { args: [string, string, number]; result: { ok: boolean; error: string } };
   assignTask: { args: [string, string]; result: { ok: boolean; error: string } };
   loadNotifications: { args: []; result: { owner: string; items: { id: string; type: string; title: string; message: string; isRead: boolean; createdAt: number; resourceId: string; resourceType: string; listId: string }[] } };
   markNotificationsRead: { args: []; result: { ok: boolean; error: string } };
-  loadBoardSubtasks: { args: [string]; result: { owner: string; listId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
+  loadBoardSubtasks: { args: [string]; result: { owner: string; listId: string; tasks: { id: string; title: string; isDone: boolean; notes: string; noteId: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] } };
   createSubtask: { args: [string, string, string]; result: { ok: boolean; error: string } };
-  loadSections: { args: [string]; result: { owner: string; listId: string; sections: { id: string; name: string; icon: string; color: string; tasks: { id: string; title: string; isDone: boolean; notes: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] }[] } };
+  loadSections: { args: [string]; result: { owner: string; listId: string; sections: { id: string; name: string; icon: string; color: string; tasks: { id: string; title: string; isDone: boolean; notes: string; noteId: string; startAt: number; startDay: string; dueAt: number; dueDay: string; dueTime: string; dueHasTime: boolean; remindAt: number; flagged: boolean; recurrence: string; url: string; priority: number; tags: string[]; sectionId: string; version: number; sortOrder: number; subtaskCount: number; latestBody: string; latestBy: string; latestAt: number; parentId: string; assigneeId: string; completedAt: number; assigneeIds: string[]; issueNumber: number; pulls: Pull[]; blockedBy: Blocker[]; blocks: Blocker[] }[] }[] } };
   createSection: { args: [string, string, string, string]; result: { ok: boolean; error: string } };
   renameSection: { args: [string, string, string]; result: { ok: boolean; error: string } };
   updateSection: { args: [string, string, string, string]; result: { ok: boolean; error: string } };

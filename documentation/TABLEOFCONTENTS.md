@@ -35,6 +35,8 @@
 - **Note sharing, shareable links** → [frontend/pages/notes/notes.md](frontend/pages/notes/notes.md)
 - **Import/Export notes** → [frontend/pages/notes/notes.md](frontend/pages/notes/notes.md)
 - **Rich text editor/reader, markdown view, task toggles, code copy, iOS keyboard shim, native iOS format bar (hatch)** → [frontend/pages/notes/rich-text.md](frontend/pages/notes/rich-text.md)
+- **Links between notes, today's note, earlier versions, a task from a line** → [frontend/pages/notes/notes.md](frontend/pages/notes/notes.md)
+- **Callouts, folds, footnotes, outline, how a note is cut into blocks** → [frontend/pages/notes/rich-text.md](frontend/pages/notes/rich-text.md)
 - **Notes table schema** → [backend/database.md](backend/database.md)
 
 ## Task Management

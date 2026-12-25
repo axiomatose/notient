@@ -5,8 +5,9 @@
  * usage: node scripts/test-web.mjs <built web app> [server folder]
  *
  * Runs the built app in headless Chromium against the real API on an empty database: every page draws, a note saves, a card and
- * a note drag, a change made elsewhere shows by itself, tasks are planned, filtered and changed together. Needs
- * playwright-core in the server folder, and its Chromium (CHROMIUM names another).
+ * a note drag, a change made elsewhere shows by itself, tasks are planned, filtered and changed together, notes link to each other. With
+ * SHOTS=<folder> it takes pictures of the notes' pages. Needs playwright-core in the server folder, and its Chromium
+ * (CHROMIUM names another).
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -175,6 +176,111 @@ try {
   await page.click(id('select-delete'));
   await page.click(id('delete-tasks-confirm'));
   check('selected tasks are deleted', await until(async () => (await rows()).length === 1), await rows());
+
+  // Notes that know each other: links, footnotes, callouts and folds, the outline, versions, today's note, a task from a line.
+  const shot = async (name) => process.env.SHOTS && (await page.waitForTimeout(400)) === undefined && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
+  const write = async (title, bodyMarkdown) => (await call('POST', '/notes', { title, bodyMarkdown })).note;
+  const text = async (n) => (await call('GET', `/notes/${n.id}`)).note.bodyMarkdown;
+  const seen = (what) => until(() => page.locator(id(what)).first().isVisible());
+  const gone = (what) => until(async () => (await page.locator(id(what)).count()) === 0);
+  const shed = await write('The shed', 'Old and green.');
+  const source = [
+    '# Spring', 'Paint **the** [[The shed]], says [[the shed|the old plan]].[^why] And [[Fence]].', '', '- [ ] ask [[The shed]]', '',
+    '> [!warning]- Mind the bees', '>   - [ ] Call the keeper', '> They sleep in `box 3`.', '',
+    '## Tools', 'A brush.', '', '## Paint', 'Green, two tins.', '', '# Autumn', ...Array.from({ length: 40 }, (_, i) => `Line ${i}\n`), '## Leaves', 'Rake them.', '', '[^why]: It peels.',
+  ].join('\n');
+  const garden = await write('Garden year', source);
+  await page.goto(`${base}/note/${garden.id}`);
+  check('a note draws its links, callout and footnote', (await seen('view-note-link-1-p2')) && (await seen('view-callout-5')) && (await seen('view-footnote-1')));
+  await shot('note');
+  await page.click(id('view-fold-5'));
+  await page.click(id('view-task-6'));
+  check('a box in a folded callout is ticked in its own line', await until(async () => (await text(garden)).split('\n')[6] === '>   - [x] Call the keeper'), await text(garden));
+  await shot('callout');
+  await page.click(id('view-fold-0'));
+  check('a heading folds what is under it', (await gone('view-head-9')) && (await page.locator(id('view-head-15')).isVisible()));
+  await page.click(id('note-outline-open'));
+  await shot('outline');
+  await page.click(id('outline-12'));
+  check('the outline unfolds and goes to a heading', await seen('view-head-12'));
+  await page.click(id('note-outline-open'));
+  await page.click(`${id('note-outline')} >> text="Leaves"`);
+  check('and scrolls to one further down', await until(async () => { const box = await page.locator(id('note-body-view')).getByText('Leaves').boundingBox(); return box && box.y > 0 && box.y < 800; }));
+  await page.locator(id('view-note-link-1-p2')).click();
+  check('a link opens the other note', await until(() => page.url().endsWith(`/note/${shed.id}`)));
+  check('which says what links to it', await seen(`note-backlink-${garden.id}`));
+  await shot('backlinks');
+
+  await page.click(id('note-edit'));
+  await page.click(id('note-title-display'));
+  await page.fill(id('note-title'), 'The barn');
+  await page.click(id('note-save'));
+  check('links follow a new title', await until(async () => (await text(garden)).includes('Paint **the** [[The barn]], says [[The barn|the old plan]].')), await text(garden));
+
+  await page.click(id('note-edit'));
+  await page.click(id('note-body'));
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n\nSee [[gard');
+  await seen('link-suggest-0');
+  await shot('suggest');
+  await page.click(id('link-suggest-0'));
+  await page.keyboard.type(' too\n\n- [ ] Buy nails');
+  check('a title is offered while a link is typed', await until(async () => (await text(shed)).includes('See [[Garden year]] too')), await text(shed));
+  await page.click(id('fmt-totask'));
+  await page.selectOption(id('note-task-list'), plan.id);
+  await shot('make-task');
+  await page.click(id('note-task-make'));
+  const nails = await until(async () => (await row('Buy nails')));
+  check('a line becomes a task and a link to it', nails?.noteId === shed.id && (await until(async () => (await text(shed)).endsWith(`- [Buy nails](task:${nails.id})`))), await text(shed));
+  await page.click(id('note-save'));
+  await page.click('[data-testid^="view-task-link-"]');
+  check('the link opens the task, which names its note', await until(() => page.locator(id('task-from-note')).getByText('The barn').isVisible()));
+  await shot('task');
+  await page.click(id('task-from-note'));
+  await until(() => page.url().endsWith(`/note/${shed.id}`));
+
+  await page.click(id('note-more'));
+  await page.click(id('note-history-open'));
+  const versions = page.locator('[data-testid^="history-"]').filter({ hasText: / words? · / });
+  await versions.last().waitFor();
+  await shot('history');
+  await versions.last().click();
+  check('an earlier version is shown', await until(() => page.locator(id('history-text')).getByText('Old and green.').isVisible()));
+  await shot('version');
+  await page.click(id('history-restore'));
+  check('and brought back', await until(async () => (await text(shed)) === 'Old and green.'), await text(shed));
+  check('on the page too', await until(async () => (await page.locator(id('note-body-view')).innerText()).trim() === 'Old and green.'));
+
+  await page.click(id('note-more'));
+  await page.click(id('note-history-open'));
+  await versions.first().waitFor();
+  await page.click(id(`side-note-${garden.id}`));
+  check('another note does not keep the versions of the one before', (await until(() => page.url().endsWith(`/note/${garden.id}`))) && (await gone('history-back')));
+
+  // A new title that only autosave wrote, and links that follow into the note opened next.
+  const retitle = async (n, title) => {
+    await page.click(id(`side-note-${n.id}`));
+    await page.click(id('note-edit'));
+    await page.click(id('note-title-display'));
+    await page.fill(id('note-title'), title);
+  };
+  await retitle(shed, 'The hut');
+  await until(async () => (await call('GET', `/notes/${shed.id}`)).note.title === 'The hut');
+  await page.click(id(`side-note-${shed.id}`));
+  check('links follow a title that was only autosaved', await until(async () => (await text(garden)).includes('[[The hut]]')), await text(garden));
+  await retitle(shed, 'The den');
+  await page.click(id(`side-note-${garden.id}`));
+  check('and one left at once, which is saved', (await until(async () => (await text(garden)).includes('[[The den]]'))) && (await call('GET', `/notes/${shed.id}`)).note.title === 'The den', await text(garden));
+  await page.click(id('view-task-3'));
+  check('a box ticked there keeps the new links', await until(async () => (await text(garden)).split('\n')[3] === '- [x] ask [[The den]]'), await text(garden));
+
+  await page.click(id('side-daily'));
+  const daily = await until(async () => (await call('GET', '/notes')).notes.find((n) => n.folder === 'Daily'));
+  check("today's note is made and opened", daily?.title === iso(0) && (await until(() => page.url().endsWith(`/note/${daily.id}`))) && (await until(() => page.getByText('Grateful for').first().isVisible())), daily);
+  await shot('daily');
+  await page.goto(base);
+  await page.click(id('side-daily'));
+  check('and opened again, not made twice', (await until(() => page.url().endsWith(`/note/${daily.id}`))) && (await call('GET', '/notes')).notes.filter((n) => n.folder === 'Daily').length === 1);
 
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {

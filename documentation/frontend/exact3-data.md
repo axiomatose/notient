@@ -124,6 +124,8 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - A route without `navigationBar="none"` loses its `header` from the page.
 
 - `reorderGroup` (dragging between lists) does nothing on macOS. Cards, task rows and sidebar notes are instead `link draggable=true dataTransfer=DataTransfer(type="x-exact/notient-…", data=<id>)`, dropped on elements with `dropAccept` + `drop`. `dropAt` marks where it lands. Section order still uses `reorderdrop` (one list).
+- iOS ignores the `padding` of a `text` with `user-select="text"` (Exact `3021a8dd86`): put it on a box around it. A menu there trims the spaces before a row's words, and its button may not stand in an `if` (disable it instead).
+- Android does not draw `image (a ? "symbol:…" : "symbol:…")` in a sheet's header: use an `if` with two images.
 - `image` with `width` and `height` stretches a symbol to them: use `object-fit="none"` and `font-size` (`Chevron`, `SideIcon`).
 
 ## To Do

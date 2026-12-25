@@ -59,6 +59,15 @@ const updateSchema = z
     },
   );
 
+// What can stand between [[ and ]].
+const linkTitle = z.string().trim().min(1).max(500).regex(/^[^[\]|\\\n]+$/);
+const dailySchema = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d)),
+  title: z.string().trim().min(1).max(500),
+  bodyMarkdown: z.string().max(200000).default(""),
+  folder: folderSchema,
+});
+
 // Export: a note as "# Title" plus its body, so the title survives a round trip through import.
 const safeName = (value, fallback) => {
   const n = String(value ?? "")
@@ -156,6 +165,62 @@ export function createNotesRouter({ repos, requireAuth }) {
       next(error);
     }
   });
+
+  // The note of a day, made the first time it is asked for. The day is the person's own, so it comes with the request.
+  router.post("/daily", (req, res, next) => {
+    try {
+      const { userId, deviceId } = req.auth;
+      const input = dailySchema.parse(req.body ?? {});
+      const { note, made } = repos.notes.daily({ userId, deviceId, ...input, folder: normalizeFolder(input.folder) });
+      res.status(made ? 201 : 200).json({ note, made });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "That day is not valid", "invalid_body") : error);
+    }
+  });
+
+  router.post("/rename-links", (req, res, next) => {
+    try {
+      const { userId, deviceId } = req.auth;
+      const input = z.object({ id: z.string().max(64).default(""), from: z.string().trim().min(1).max(500), to: linkTitle }).parse(req.body ?? {});
+      const notes = repos.notes.renameLinks({ userId, deviceId, ...input });
+      res.json({ changed: notes.length, notes });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "That title cannot be linked to", "invalid_body") : error);
+    }
+  });
+
+  // Earlier versions: for whoever may change the note.
+  const versioned = (req) => {
+    const note = repos.notes.editable({ userId: req.auth.userId, id: req.params.id });
+    if (!note) throw new HttpError(404, "Note not found", "note_not_found");
+    return note;
+  };
+  const versionOf = (req) => {
+    const version = repos.notes.versions.find(versioned(req).id, req.params.versionId);
+    if (!version) throw new HttpError(404, "Version not found", "version_not_found");
+    return version;
+  };
+  const answer = (made) => (req, res, next) => {
+    try {
+      res.json(made(req));
+    } catch (error) {
+      next(error);
+    }
+  };
+  router.get("/:id/versions", answer((req) => ({ versions: repos.notes.versions.list(versioned(req).id) })));
+  router.get("/:id/versions/:versionId", answer((req) => ({ version: versionOf(req) })));
+  // The text of now becomes a version first, so this can be undone.
+  router.post("/:id/versions/:versionId/restore", answer((req) => {
+    const { title, body } = versionOf(req);
+    const { userId, deviceId } = req.auth;
+    return { note: repos.notes.update({ userId, id: req.params.id, deviceId, data: { title, bodyMarkdown: body, keepVersion: true } }) };
+  }));
+  // Such as after taking a password out of a note. Its owner's to do.
+  router.delete("/:id/versions", answer((req) => {
+    const note = versioned(req);
+    if (note.userId !== req.auth.userId) throw new HttpError(403, "Only the note's owner can do that", "forbidden");
+    return { deleted: repos.notes.versions.clear(note.id) };
+  }));
 
   router.get("/:id/export", (req, res, next) => {
     try {

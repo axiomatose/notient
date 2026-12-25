@@ -4,6 +4,7 @@
  */
 import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, setBadge, softenBlur, upload } from './platform';
 import type { Store } from './platform';
+import { linkedTitles, noteBlocks, previewText } from './noteText';
 import { firstWords, textBlocks } from './taskText';
 import type { AgentMade, Blocker, EventLabel, Pull, Result, Sources } from './types';
 
@@ -173,7 +174,7 @@ const iconOf = (l: { icon?: unknown; provider?: unknown }): string => (typeof l.
 const isListBody = (v: unknown): v is ListBody =>
   typeof v === 'object' && v !== null && typeof (v as ListBody).id === 'string' && typeof (v as ListBody).name === 'string';
 
-type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; startAt?: number | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null; assigneeIds?: string[]; issueNumber?: number; pulls?: Pull[]; blockedBy?: Partial<Blocker>[]; blocks?: Partial<Blocker>[] };
+type TaskBody = { id: string; title: string; isDone: boolean; notes?: string | null; noteId?: string | null; startAt?: number | null; dueAt?: number | null; dueHasTime?: boolean; remindAt?: number | null; flagged?: boolean; recurrence?: string | null; url?: string | null; priority?: number | null; sectionId?: string | null; tags?: unknown; version?: number; sortOrder?: number | null; subtaskCount?: number; latestNote?: { body: string; userId: string | null; createdAt: number } | null; parentId?: string | null; assigneeId?: string | null; completedAt?: number | null; assigneeIds?: string[]; issueNumber?: number; pulls?: Pull[]; blockedBy?: Partial<Blocker>[]; blocks?: Partial<Blocker>[] };
 // A server from before them sends none.
 const blockerOf = (b: Partial<Blocker>): Blocker => ({ repo: b.repo ?? '', number: b.number ?? 0, title: b.title ?? '', url: b.url ?? '', open: b.open === true, taskId: b.taskId ?? '' });
 const isTaskBody = (v: unknown): v is TaskBody =>
@@ -188,7 +189,7 @@ const taskRecord = (t: TaskBody) => {
   const due = typeof t.dueAt === 'number' ? t.dueAt : 0;
   const timed = t.dueHasTime !== false;
   const start = typeof t.startAt === 'number' ? t.startAt : 0;
-  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', startAt: start, startDay: start === 0 ? '' : dayKey(start), dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: firstWords(t.latestNote?.body ?? ''), latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
+  return { id: t.id, title: t.title, isDone: t.isDone, notes: t.notes ?? '', noteId: t.noteId ?? '', startAt: start, startDay: start === 0 ? '' : dayKey(start), dueAt: due, dueDay: due === 0 ? '' : dayKey(due), dueTime: due !== 0 && timed ? clockOf(due) : '', dueHasTime: timed, remindAt: t.remindAt ?? 0, flagged: t.flagged === true, recurrence: t.recurrence ?? 'none', url: t.url ?? '', priority: t.priority ?? 0, tags: tagsOf(t.tags), sectionId: t.sectionId ?? '', version: typeof t.version === 'number' ? t.version : 0, sortOrder: t.sortOrder ?? 0, subtaskCount: t.subtaskCount ?? 0, latestBody: firstWords(t.latestNote?.body ?? ''), latestBy: t.latestNote?.userId ?? '', latestAt: t.latestNote?.createdAt ?? 0, parentId: t.parentId ?? '', assigneeId: t.assigneeId ?? '', completedAt: t.completedAt ?? 0, assigneeIds: t.assigneeIds ?? (t.assigneeId ? [t.assigneeId] : []), issueNumber: t.issueNumber ?? 0, pulls: t.pulls ?? [], blockedBy: (t.blockedBy ?? []).map(blockerOf), blocks: (t.blocks ?? []).map(blockerOf) };
 };
 
 // A task's due date, time, reminder and repeat as the API takes them (create and update share it).
@@ -297,95 +298,6 @@ async function callWith(store: Store, path: string, init?: { method?: string; bo
 // Drag & drop placement: the moved row lands before `before` (or at the end). Its sortOrder is the
 // midpoint of its new neighbours when that fits strictly between them; otherwise every row in the
 // group is renumbered by STEP. The moved row always gets `extra` too (e.g. its section).
-// Syntax colouring for fenced code blocks (language-agnostic: comments, strings, numbers, keywords, calls, types).
-const keywords = (): Set<string> => new Set(('let const var function return if else for while do switch case break continue class extends implements interface type enum import export from as default new this super async await try catch finally throw typeof instanceof in of void null undefined true false def lambda None True False self elif except pass with yield not and or is fn mut pub struct impl trait use mod match loop func package go defer chan range static public private protected final abstract guard where some any init deinit override extension protocol typealias throws rethrows inout fi then done echo local readonly').split(' '));
-const sqlWords = (): Set<string> => new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE DELETE CREATE TABLE ALTER DROP JOIN LEFT RIGHT INNER OUTER ON GROUP BY ORDER LIMIT AND OR NOT NULL AS SET PRIMARY KEY DEFAULT INDEX UNIQUE'.split(' '));
-type CodeTok = { i: number; t: string; k: string };
-function tokenizeCode(code: string): CodeTok[] {
-  const src = code.slice(0, 20000);
-  const out: CodeTok[] = [];
-  const [words, sql] = [keywords(), sqlWords()];
-  const push = (t: string, k: string) => {
-    const last = out.at(-1);
-    if (last && last.k === k && (k === 'plain' || k === 'com')) last.t += t;
-    else out.push({ i: out.length, t, k });
-  };
-  const isIdent = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_$]/.test(c);
-  let i = 0;
-  while (i < src.length) {
-    const c = src.charAt(i);
-    const prev = i === 0 ? undefined : src.charAt(i - 1);
-    if (src.startsWith('//', i) || (c === '#' && (i === 0 || prev === '\n' || prev === ' ' || prev === '\t'))) {
-      let j = src.indexOf('\n', i);
-      if (j < 0) j = src.length;
-      push(src.slice(i, j), 'com');
-      i = j;
-    } else if (src.startsWith('/*', i)) {
-      let j = src.indexOf('*/', i + 2);
-      j = j < 0 ? src.length : j + 2;
-      push(src.slice(i, j), 'com');
-      i = j;
-    } else if (c === '"' || c === "'" || c === '`') {
-      let j = i + 1;
-      while (j < src.length && src.charAt(j) !== c && (c === '`' || src.charAt(j) !== '\n')) j += src.charAt(j) === '\\' ? 2 : 1;
-      j = Math.min(src.length, j + 1);
-      push(src.slice(i, j), 'str');
-      i = j;
-    } else if (/[0-9]/.test(c) && !isIdent(prev)) {
-      let j = i + 1;
-      while (j < src.length && /[0-9a-fA-FxX._]/.test(src.charAt(j))) j += 1;
-      push(src.slice(i, j), 'num');
-      i = j;
-    } else if (/[A-Za-z_$]/.test(c)) {
-      let j = i + 1;
-      while (j < src.length && isIdent(src.charAt(j))) j += 1;
-      const word = src.slice(i, j);
-      let k = 'plain';
-      if (words.has(word) || sql.has(word)) k = 'kw';
-      else if (/^[ \t]*\(/.test(src.slice(j, j + 8))) k = 'fn';
-      else if (/^[A-Z]/.test(word)) k = 'type';
-      push(word, k);
-      i = j;
-    } else {
-      push(c, 'plain');
-      i += 1;
-    }
-  }
-  return out;
-}
-// The tokens by line, uncoloured text cut before its spaces so a long line can wrap between the pieces.
-type CodeLine = { i: number; tokens: CodeTok[] };
-function linesOf(tokens: CodeTok[]): CodeLine[] {
-  const lines: CodeLine[] = [{ i: 0, tokens: [] }];
-  for (const tok of tokens) {
-    tok.t.split('\n').forEach((part, n) => {
-      if (n > 0) lines.push({ i: lines.length, tokens: [] });
-      const line = lines.at(-1) as CodeLine;
-      for (const t of tok.k === 'plain' || tok.k === 'com' || tok.k === 'str' ? (part.match(/\s*\S+|\s+$/g) ?? []) : part === '' ? [] : [part]) line.tokens.push({ i: line.tokens.length, t, k: tok.k });
-    });
-  }
-  return lines;
-}
-// The fenced blocks of a note body, each with the text NoteBlocks shows for it and its coloured lines.
-function highlightBlocks(body: string): { text: string; lines: CodeLine[] }[] {
-  const lines = body.split('\n');
-  const blocks: { text: string; lines: CodeLine[] }[] = [];
-  const add = (text: string) => {
-    if (!blocks.some((b) => b.text === text)) blocks.push({ text, lines: linesOf(tokenizeCode(text)) });
-  };
-  let open: string[] | null = null;
-  for (const line of lines) {
-    const fence = line.trim().startsWith('```');
-    if (open === null) {
-      if (fence) open = [];
-    } else if (fence) {
-      add(open.join('\n'));
-      open = null;
-    } else open.push(line);
-  }
-  if (open !== null) add(open.join('\n'));
-  return blocks;
-}
 const STEP = 1024;
 type Ordered = { id: string; sortOrder?: number | null };
 async function placeRow(store: Store, base: string, rows: Ordered[], id: string, before: string, extra: Record<string, unknown>): Promise<{ ok: boolean; error: string }> {
@@ -513,7 +425,7 @@ export const loadNotesSource: Sources['loadNotes'] = async (_args, store): Promi
   if (!r.ok) {
     if (r.error === OFFLINE) {
       const cached = await readCache(owner);
-      if (cached) return { ...cached, stale: true };
+      if (cached) return { ...cached, notes: cached.notes.map((n) => ({ ...n, links: linkedTitles(n.body), preview: previewText(n.body) })), stale: true };
     }
     throw new Error(r.error);
   }
@@ -521,7 +433,8 @@ export const loadNotesSource: Sources['loadNotes'] = async (_args, store): Promi
   if (!Array.isArray(body.notes) || !body.notes.every(isNoteBody)) throw new Error('The server returned an invalid note list.');
   // Pinned first, then the most recently updated: the order the list relies on.
   const notes = body.notes
-    .map((n) => ({ id: n.id, title: n.title, body: markdownOf(n.bodyMarkdown, n.body), isPinned: n.isPinned === true, tags: tagsOf(n.tags), folder: n.folder ?? '', updatedAt: n.updatedAt, deletedAt: n.deletedAt ?? 0, version: typeof n.version === 'number' ? n.version : 0 }))
+    .map((n) => ({ id: n.id, title: n.title, body: markdownOf(n.bodyMarkdown, n.body), isPinned: n.isPinned === true, tags: tagsOf(n.tags), folder: n.folder ?? '', updatedAt: n.updatedAt, deletedAt: n.deletedAt ?? 0, version: typeof n.version === 'number' ? n.version : 0, links: [] as string[], preview: '' }))
+    .map((n) => ({ ...n, links: linkedTitles(n.body), preview: previewText(n.body) }))
     .sort((a, b) => (a.isPinned === b.isPinned ? b.updatedAt - a.updatedAt : a.isPinned ? -1 : 1));
   // Folders made on purpose come along (an older server has none: that is no failure).
   const made = await callWith(store, '/note-folders');
@@ -730,7 +643,57 @@ export const loadListsSource: Sources['loadLists'] = async (_args, store): Promi
   return { owner, lists: body.lists.map((l) => ({ id: l.id, name: l.name, folderId: (l as { folderId?: string | null }).folderId ?? '', icon: iconOf(l), color: l.color ?? '', uncategorizedName: (l as { uncategorizedName?: string | null }).uncategorizedName ?? '', grocery: (l as { groceryMode?: boolean }).groceryMode === true, viewMode: (l as { viewMode?: string | null }).viewMode ?? '' })) };
 };
 // New list: the name, its folder ("" or "-" for none), icon and color.
-export const highlightCodeSource: Sources['highlightCode'] = async ([body]): Promise<Result<'highlightCode'>> => ({ blocks: highlightBlocks(body) });
+// `id` comes back with the blocks, so that a note's text is never shown under another one's title.
+export const readNoteSource: Sources['readNote'] = async ([id, body]): Promise<Result<'readNote'>> => ({ id, blocks: noteBlocks(body) });
+// The note of a day (yyyy-mm-dd), made the first time: from the person's own template named "Daily note", or the journal.
+export const openDailySource: Sources['openDaily'] = async ([day, title, folder], store): Promise<Result<'openDaily'>> => {
+  const own = await callWith(store, '/templates');
+  const saved = own.ok ? ((own.body as { templates?: { kind: string; name: string; payload: { body?: string } }[] }).templates ?? []) : [];
+  const mine = saved.filter((t) => t.kind === 'note' && t.name.trim().toLowerCase() === 'daily note').at(-1);
+  const bodyMarkdown = mine ? String(mine.payload.body ?? '') : (builtinNotes().find((t) => t.name === 'Daily journal')?.body ?? '');
+  const r = await callWith(store, '/notes/daily', { method: 'POST', body: JSON.stringify({ day, title, bodyMarkdown, folder }) });
+  const id = r.ok ? String((r.body as { note?: { id?: string } }).note?.id ?? '') : '';
+  return { ok: id !== '', error: r.ok ? '' : r.error, id };
+};
+export const renameNoteLinksSource: Sources['renameNoteLinks'] = async ([id, from, to], store): Promise<Result<'renameNoteLinks'>> => {
+  const r = await callWith(store, '/notes/rename-links', { method: 'POST', body: JSON.stringify({ id, from, to }) });
+  if (!r.ok) return { ok: false, error: r.error, notes: [] };
+  return { ok: true, error: '', notes: ((r.body as { notes?: { id: string; bodyMarkdown: string }[] }).notes ?? []).map((n) => ({ id: n.id, body: n.bodyMarkdown })) };
+};
+export const loadVersionsSource: Sources['loadVersions'] = async ([noteId], store): Promise<Result<'loadVersions'>> => {
+  if (noteId === '') return { noteId, versions: [], error: '' };
+  const r = await callWith(store, `/notes/${encodeURIComponent(noteId)}/versions`);
+  if (!r.ok) return { noteId, versions: [], error: r.error };
+  const rows = (r.body as { versions?: { id: string; savedAt: number; byName: string | null; title: string; words: number }[] }).versions ?? [];
+  return { noteId, versions: rows.map((v) => ({ id: v.id, when: `${labelMonth(new Date(v.savedAt))}${new Date(v.savedAt).getFullYear() === new Date().getFullYear() ? '' : ` ${new Date(v.savedAt).getFullYear()}`}, ${labelTime(new Date(v.savedAt))}`, by: v.byName ?? '', title: v.title, words: v.words })), error: '' };
+};
+export const loadVersionSource: Sources['loadVersion'] = async ([noteId, id], store): Promise<Result<'loadVersion'>> => {
+  if (noteId === '' || id === '') return { id, title: '', body: '', blocks: [], error: '' };
+  const r = await callWith(store, `/notes/${encodeURIComponent(noteId)}/versions/${encodeURIComponent(id)}`);
+  if (!r.ok) return { id, title: '', body: '', blocks: [], error: r.error };
+  const { title, body } = (r.body as { version: { title: string; body: string } }).version;
+  return { id, title, body, blocks: noteBlocks(body), error: '' };
+};
+export const restoreVersionSource: Sources['restoreVersion'] = async ([noteId, id], store): Promise<Result<'restoreVersion'>> => {
+  const r = await callWith(store, `/notes/${encodeURIComponent(noteId)}/versions/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+  if (!r.ok) return { ok: false, error: r.error, id: noteId, title: '', body: '' };
+  const { note } = r.body as { note: { title: string; bodyMarkdown: string } };
+  return { ok: true, error: '', id: noteId, title: note.title, body: note.bodyMarkdown };
+};
+export const clearVersionsSource: Sources['clearVersions'] = async ([noteId], store) =>
+  reply(await callWith(store, `/notes/${encodeURIComponent(noteId)}/versions`, { method: 'DELETE' }));
+// Where a task linked in a note is now.
+export const findTaskSource: Sources['findTask'] = async ([id], store): Promise<Result<'findTask'>> => {
+  const r = await callWith(store, `/tasks/${encodeURIComponent(id)}`);
+  const listId = r.ok ? String((r.body as { task?: { listId?: string } }).task?.listId ?? '') : '';
+  return { ok: listId !== '', error: r.ok || r.error !== OFFLINE ? 'That task is gone, or not shared with you.' : r.error, id, listId };
+};
+// A task from a line of a note, which it stays linked to.
+export const makeNoteTaskSource: Sources['makeNoteTask'] = async ([listId, title, noteId], store): Promise<Result<'makeNoteTask'>> => {
+  const r = await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, title, noteId }) });
+  const id = r.ok ? String((r.body as { task?: { id?: string } }).task?.id ?? '') : '';
+  return { ok: id !== '', error: r.ok ? '' : r.error, id };
+};
 export const createListSource: Sources['createList'] = async ([name, folderId, icon, color, grocery], store) => {
   const body: Record<string, unknown> = { name, groceryMode: String(grocery) === 'true' };
   if (folderId !== '' && folderId !== '-') body.folderId = folderId;

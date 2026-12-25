@@ -1189,8 +1189,8 @@ test "a code block renders with a copy button"
   clock data
   clock settle
   expect tree has "view-code-copy-0"
-  expect state codeHl.blocks.0 .lines.0 .tokens.0 .k == "kw"
-  expect state codeHl.blocks.0 .lines.0 .tokens.0 .t == "const"
+  expect state noteText.blocks.0 .lines.0 .tokens.0 .k == "kw"
+  expect state noteText.blocks.0 .lines.0 .tokens.0 .t == "const"
   tap "view-code-copy-0"
   clock settle
   expect state codeCopied == "note-body-view-0"
