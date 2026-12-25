@@ -289,7 +289,8 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     const shift = utcOffset * 60000;
     const clock = (ms) => (((ms + shift) % DAY_MS) + DAY_MS) % DAY_MS;
     const dueAt = task.dueAt !== null && task.dueHasTime ? wanted.dueAt - clock(wanted.dueAt) + clock(task.dueAt) : wanted.dueAt;
-    if (task.dueAt === null) return { dueAt, dueHasTime: false };
+    // A task never starts after it is due.
+    if (task.dueAt === null) return { dueAt, dueHasTime: false, ...(task.startAt !== null && task.startAt > dueAt ? { startAt: dueAt } : {}) };
     const by = dueAt - task.dueAt;
     return { dueAt, dueHasTime: task.dueHasTime, ...(task.remindAt === null ? {} : { remindAt: task.remindAt + by }), ...(task.startAt === null ? {} : { startAt: task.startAt + by }) };
   }

@@ -154,7 +154,7 @@ Response: { success }
 
 ### Selecting several tasks
 - List or board menu ▸ Select Tasks: `selectingIn`, `picked`; one list of rows (`select-list`) instead of the page. Complete, Change… (`ChangeTasksSheet`: due date, section, list, tags), Archive, Delete.
-- `POST /api/tasks/bulk {ids (max 200), utcOffset, change}` → `{changed, failed: [{id, error}]}`. `change` is one of `isDone`, `sectionId`, `listId`, `dueAt` (keeps the time of day, moves start and reminder along), `addTags`, `archived: true`, `deleted: true`. Each task goes through the same `change()` as PATCH, so repeats, access and linked issues hold; one refusal leaves the others done.
+- `POST /api/tasks/bulk {ids (max 200), utcOffset, change}` → `{changed, failed: [{id, error}]}`. `change` is one of `isDone`, `sectionId`, `listId`, `dueAt` (keeps the time of day, moves start and reminder along; a first due date before the start pulls the start to it), `addTags`, `archived: true`, `deleted: true`. Each task goes through the same `change()` as PATCH, so repeats, access and linked issues hold; one refusal leaves the others done.
 
 ### Archive (`/archive`)
 - `tasks.archived_at`, `task_lists.archived_at` (migration 43). Written only by the calls below: older apps' saves and syncs leave it alone.

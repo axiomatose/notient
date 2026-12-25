@@ -123,6 +123,9 @@ describe("start dates, repeats, bulk changes and filters", () => {
     expect(b2).toMatchObject({ dueAt: nine + 3 * DAY, dueHasTime: false });
     await bulk(me, ids, { dueAt: null });
     expect((await now()).map((t) => [t.dueAt, t.remindAt])).toEqual([[null, null], [null, null]]);
+    // A first due date before the start brings the start with it.
+    await bulk(me, ids, { dueAt: nine });
+    expect((await now()).map((t) => [t.dueAt, t.startAt])).toEqual([[nine, nine], [nine, null]]);
     await bulk(me, ids, { isDone: true });
     expect((await now()).map((t) => [t.isDone, t.sectionId])).toEqual([[true, done], [true, done]]);
     await bulk(me, ids, { isDone: false });
