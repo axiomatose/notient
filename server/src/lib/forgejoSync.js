@@ -740,7 +740,7 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     const { taskId } = store.issue(link.id, issue.number);
     // What Forgejo has no place for: the time of day, a reminder, a flag, where the card sits.
     const own = {};
-    for (const key of ["dueAt", "dueHasTime", "remindAt", "flagged", "recurrence", "sortOrder", "sectionId", "priority"]) if (data[key] !== undefined) own[key] = data[key];
+    for (const key of ["startAt", "dueAt", "dueHasTime", "remindAt", "flagged", "recurrence", "sortOrder", "sectionId", "priority"]) if (data[key] !== undefined) own[key] = data[key];
     if (data.url) own.url = data.url;
     const agents = assigneesAfter([], data).filter(isAgent);
     if (agents.length > 0) own.assigneeIds = [...repos.tasks.findAnyById(taskId).assigneeIds, ...agents];

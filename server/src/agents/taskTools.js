@@ -19,8 +19,10 @@ export const brief = (t) => ({
   listId: t.listId,
   column: t.sectionName ?? undefined,
   subtaskOf: t.parentTitle ?? undefined,
+  starts: iso(t.startAt),
   due: iso(t.dueAt),
   dueHasTime: t.dueAt ? t.dueHasTime : undefined,
+  repeats: t.recurrence && t.recurrence !== "none" ? t.recurrence : undefined,
   priority: t.priority || undefined,
   tags: t.tags?.length ? t.tags : undefined,
   issue: t.issueNumber ? { number: t.issueNumber, url: t.url } : undefined,
@@ -83,13 +85,13 @@ export const taskTools = [
   },
   {
     name: "create_task",
-    description: "Create a task. `fields` is: listId, title, sectionId, notes (its first comment), dueAt (ms), dueHasTime, priority 1 to 3, tags, assigneeIds, parentId (for a subtask).",
+    description: "Create a task. `fields` is: listId, title, sectionId, notes (its first comment), startAt (ms, the day work starts), dueAt (ms), dueHasTime, recurrence (daily, weekdays, weekly, monthly, yearly, or like FREQ=WEEKLY;INTERVAL=2, FREQ=MONTHLY;BYDAY=-1FR for the last Friday; ;FROM=DONE at the end counts from the day it was done), priority 1 to 3, tags, assigneeIds, parentId (for a subtask).",
     input: { fields: "fields" },
     run: (ask, { fields }) => ask("POST", "/tasks", { body: fields }),
   },
   {
     name: "update_task",
-    description: "Change a task. `fields` is any of: title, isDone, sectionId, dueAt (ms or null), dueHasTime, priority, tags, assigneeIds.",
+    description: "Change a task. `fields` is any of: title, isDone, sectionId, startAt and dueAt (ms or null), dueHasTime, recurrence (as in create_task, or none), priority, tags, assigneeIds.",
     input: { id: "id", fields: "fields" },
     run(ask, { id, fields }) {
       if ("deletedAt" in fields) throw new Error("Tasks are not deleted from here. Use archive_task to put one away.");

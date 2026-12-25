@@ -825,4 +825,24 @@ export const MIGRATIONS = [
       CREATE INDEX idx_agents_owner ON agents(owner_id);
     `,
   },
+  {
+    id: 45,
+    name: "add_task_start_and_filters",
+    up: `
+      -- The day work on a task starts, at 09:00 like a due date without a time.
+      ALTER TABLE tasks ADD COLUMN start_at INTEGER;
+      CREATE INDEX idx_tasks_start ON tasks(start_at) WHERE start_at IS NOT NULL AND is_done = 0;
+      -- Searches over tasks a person kept, in the order they made them. \`query\` is JSON (routes/taskFilters.js).
+      CREATE TABLE task_filters (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        query TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX idx_task_filters_user ON task_filters(user_id);
+    `,
+  },
 ];

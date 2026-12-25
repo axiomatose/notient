@@ -4,13 +4,11 @@ import { nanoid } from "nanoid";
 import { HttpError } from "../errors.js";
 import { setCheckbox } from "../lib/checkbox.js";
 import { createListAccess } from "../lib/listAccess.js";
-import {
-  RECURRENCES,
-  isRepeating,
-  nextDueAt,
-} from "../lib/recurrence.js";
+import { isRecurrence, isRepeating, nextDueAt, offsetOfAllDay } from "../lib/recurrence.js";
 
-const recurrenceSchema = z.enum(RECURRENCES);
+const recurrenceSchema = z.string().max(80).refine(isRecurrence);
+// Minutes from UTC where the person is, so that "the last Friday" and "the day it was done" are theirs.
+const offsetSchema = z.number().int().min(-840).max(840);
 const urlSchema = z.string().trim().max(2000);
 
 const querySchema = z.object({
@@ -35,6 +33,7 @@ const createSchema = z.object({
   title: z.string().trim().min(1),
   notes: z.string().optional(),
   isDone: z.boolean().optional(),
+  startAt: z.number().finite().nullable().optional(),
   dueAt: z.number().finite().nullable().optional(),
   dueHasTime: z.boolean().optional(),
   remindAt: z.number().finite().nullable().optional(),
@@ -56,6 +55,7 @@ const updateSchema = z
     title: z.string().optional(),
     notes: z.string().optional(),
     isDone: z.boolean().optional(),
+    startAt: z.number().finite().nullable().optional(),
     dueAt: z.number().finite().nullable().optional(),
     dueHasTime: z.boolean().optional(),
     remindAt: z.number().finite().nullable().optional(),
@@ -68,9 +68,10 @@ const updateSchema = z
     tags: z.array(z.string().trim()).optional(),
     sortOrder: z.number().finite().nullable().optional(),
     deletedAt: z.number().nonnegative().nullable().optional(),
+    utcOffset: offsetSchema.optional(),
   })
   .refine(
-    (data) =>
+    ({ utcOffset, ...data }) =>
       Object.values(data).some(
         (value) => value !== undefined,
       ),
@@ -78,6 +79,34 @@ const updateSchema = z
       message: "No changes provided",
     },
   );
+
+const flagSchema = z.enum(["0", "1"]).transform((v) => v === "1");
+const findSchema = z.object({
+  text: z.string().trim().max(200).default(""),
+  tag: z.string().trim().max(100).default(""),
+  listId: z.string().trim().max(64).default(""),
+  priority: z.coerce.number().int().min(0).max(3).default(0),
+  flagged: flagSchema.default(false),
+  assigned: z.enum(["any", "me", "none"]).default("any"),
+  before: z.coerce.number().int().positive().optional(),
+  undated: flagSchema.default(false),
+});
+
+const bulkSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(64)).min(1).max(200),
+  utcOffset: offsetSchema.default(0),
+  change: z.union([
+    z.object({ isDone: z.boolean() }).strict(),
+    z.object({ sectionId: z.string().trim().min(1).nullable() }).strict(),
+    z.object({ listId: z.string().trim().min(1) }).strict(),
+    z.object({ dueAt: z.number().finite().nullable() }).strict(),
+    z.object({ addTags: z.array(z.string().trim().min(1).max(100)).min(1).max(20) }).strict(),
+    z.object({ archived: z.literal(true) }).strict(),
+    z.object({ deleted: z.literal(true) }).strict(),
+  ]),
+});
+
+const DAY_MS = 86400000;
 
 export function createTasksRouter({ repos, requireAuth, liveHub = null, notificationService = null, forgejo = null }) {
   const router = Router();
@@ -164,8 +193,18 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
   // Open tasks due before a moment, across every list the person can see. The app gives the moment: days are its own time zone's.
   router.get("/due", (req, res, next) => {
     try {
-      const { before } = z.object({ before: z.coerce.number().int().positive() }).parse(req.query ?? {});
-      res.json({ tasks: repos.tasks.due({ userId: req.auth.userId, before }) });
+      // `starts=1` adds what starts before then; apps from before start dates do not ask for it.
+      const { before, starts } = z.object({ before: z.coerce.number().int().positive(), starts: flagSchema.default(false) }).parse(req.query ?? {});
+      res.json({ tasks: repos.tasks.due({ userId: req.auth.userId, before, starts }) });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid query parameters", "invalid_query") : error);
+    }
+  });
+
+  // A saved filter's tasks (or any other search by what a task is). As in /due, the app says when its days end.
+  router.get("/find", (req, res, next) => {
+    try {
+      res.json({ tasks: repos.tasks.find({ userId: req.auth.userId, ...findSchema.parse(req.query ?? {}) }) });
     } catch (error) {
       next(error instanceof z.ZodError ? new HttpError(400, "Invalid query parameters", "invalid_query") : error);
     }
@@ -193,6 +232,68 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       next(error);
     }
   });
+
+  // The same change to many tasks. Each goes the way of a single one, so one that is refused (an issue's card can't change
+  // lists) leaves the others done: `failed` says which and why.
+  router.post("/bulk", async (req, res, next) => {
+    try {
+      const { ids, change: wanted, utcOffset } = bulkSchema.parse(req.body ?? {});
+      const failed = [];
+      const lists = new Set();
+      let changed = 0;
+      for (const id of new Set(ids)) {
+        try {
+          const task = repos.tasks.findAnyById(id);
+          if (!task || task.deletedAt) throw new HttpError(404, "Task not found", "task_not_found");
+          noteAccess(id, req.auth.userId, true);
+          lists.add(task.listId);
+          if (wanted.archived) repos.tasks.setArchived([id], true);
+          else {
+            const fields = bulkFields(task, wanted, utcOffset);
+            if (fields) await change(id, { ...fields, utcOffset }, req.auth);
+          }
+          changed += 1;
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          failed.push({ id, error: error.message });
+        }
+      }
+      if (wanted.listId) lists.add(wanted.listId);
+      for (const listId of lists) liveHub?.listChanged(listId, req.auth.userId);
+      res.json({ changed, failed });
+    } catch (error) {
+      next(error instanceof z.ZodError ? new HttpError(400, "Invalid request body", "invalid_body") : error);
+    }
+  });
+
+  /** What a bulk change is for this one task; null when it is so already. */
+  function bulkFields(task, wanted, utcOffset) {
+    if (wanted.deleted) return { deletedAt: Date.now() };
+    if (wanted.addTags) {
+      const more = wanted.addTags.filter((t) => !task.tags.includes(t));
+      return more.length > 0 ? { tags: [...task.tags, ...new Set(more)] } : null;
+    }
+    if (wanted.sectionId !== undefined || wanted.isDone !== undefined) {
+      const done = task.parentId ? null : repos.tasks.doneSection(task.listId);
+      if (wanted.isDone === undefined) {
+        // On a board with a Done column, where a card sits says whether it is finished.
+        return { sectionId: wanted.sectionId, ...(done ? { isDone: wanted.sectionId === done } : {}) };
+      }
+      if (wanted.isDone === task.isDone) return null;
+      if (!done) return { isDone: wanted.isDone };
+      return wanted.isDone ? { isDone: true, sectionId: done } : { isDone: false, ...(task.sectionId === done ? { sectionId: null } : {}) };
+    }
+    if (wanted.listId !== undefined) return wanted.listId === task.listId ? null : { listId: wanted.listId, sectionId: null };
+    if (wanted.dueAt === null) return { dueAt: null, dueHasTime: false, remindAt: null, recurrence: null };
+    // Another day: the time of day stays, and the start and the reminder move along.
+    const shift = utcOffset * 60000;
+    const clock = (ms) => (((ms + shift) % DAY_MS) + DAY_MS) % DAY_MS;
+    const dueAt = task.dueAt !== null && task.dueHasTime ? wanted.dueAt - clock(wanted.dueAt) + clock(task.dueAt) : wanted.dueAt;
+    // A task never starts after it is due.
+    if (task.dueAt === null) return { dueAt, dueHasTime: false, ...(task.startAt !== null && task.startAt > dueAt ? { startAt: dueAt } : {}) };
+    const by = dueAt - task.dueAt;
+    return { dueAt, dueHasTime: task.dueHasTime, ...(task.remindAt === null ? {} : { remindAt: task.remindAt + by }), ...(task.startAt === null ? {} : { startAt: task.startAt + by }) };
+  }
 
   // Puts a task away or brings it back. An issue's card is only put away here: its issue stays as it is.
   router.post("/:id/archive", (req, res, next) => {
@@ -378,73 +479,88 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
   router.post("/:id/blockers", blockerRoute(z.object({ taskId: z.string().trim().min(1) }), true));
   router.delete("/:id/blockers", blockerRoute(z.object({ repo: z.string().trim().regex(/^[^/\s]+\/[^/\s]+$/), number: z.coerce.number().int().positive() }), false));
 
+  /** One task's change, as PATCH and the bulk call make it: access, repeats, the repo behind a card, notices, subtasks. */
+  async function change(id, fields, { userId: me, deviceId }) {
+    const { utcOffset, ...input } = fields;
+    const userId = access.writeAs(access.forTask(id, me), me);
+    if (given(input).length > 0) checkAssignees(input.listId ?? repos.tasks.findAnyById(id)?.listId, input);
+
+    const from = repos.tasks.findAnyById(id);
+    if (from && input.listId !== undefined && input.listId !== from.listId) {
+      // A list's tasks are its owner's: one moved into somebody else's list would show in neither.
+      const to = access.forList(input.listId, me);
+      if (!to || access.writeAs(to, me) !== userId) throw new HttpError(400, "A task can only move to a list of the same person", "invalid_list");
+    }
+
+    // Checking off a repeating task moves it to its next occurrence and
+    // keeps it open (Reminders behaviour), so every client sees the advance.
+    let data = input;
+    if (input.isDone === true && input.dueAt === undefined) {
+      const current = repos.tasks.findById({ userId, id });
+      if (
+        current &&
+        !current.isDone &&
+        current.dueAt !== null &&
+        isRepeating(current.recurrence)
+      ) {
+        const offset = utcOffset ?? (current.dueHasTime ? 0 : offsetOfAllDay(current.dueAt));
+        const dueAt = nextDueAt(current.dueAt, current.recurrence, Date.now(), offset);
+        const shift = dueAt - current.dueAt;
+        // It is open again, so it stays in its column: Done shows finished tasks only.
+        const { sectionId: _done, ...rest } = input;
+        data = {
+          ...rest,
+          isDone: false,
+          startAt: current.startAt === null ? null : current.startAt + shift,
+          dueAt,
+          remindAt:
+            current.remindAt === null ? null : current.remindAt + shift,
+        };
+      }
+    }
+
+    const before = repos.tasks.findAnyById(id);
+    // An issue's card changes in its repo first; a refusal there ends the request with nothing changed here.
+    const settle = before && before.userId === userId ? await forgejo?.push(before, data, me) : null;
+    let task = repos.tasks.update({
+      userId,
+      id,
+      deviceId,
+      data,
+    });
+    if (task && settle) {
+      await settle();
+      task = repos.tasks.findById({ userId, id: task.id });
+    }
+    if (task) notifyAssignees(task, me, before?.assigneeIds);
+
+    if (!task) {
+      throw new HttpError(404, "Task not found", "task_not_found");
+    }
+
+    // Deleting a task takes its subtasks with it.
+    if (typeof input.deletedAt === "number" && input.deletedAt > 0) {
+      const children = repos.tasks.list({
+        userId,
+        listId: null,
+        parentId: task.id,
+        includeDeleted: false,
+      });
+      for (const child of children) {
+        repos.tasks.update({
+          userId,
+          id: child.id,
+          deviceId,
+          data: { deletedAt: input.deletedAt },
+        });
+      }
+    }
+    return task;
+  }
+
   router.patch("/:id", (req, res, next) => {
     (async () => {
-      const { deviceId } = req.auth;
-      const input = await updateSchema.parseAsync(req.body ?? {});
-      const userId = access.writeAs(access.forTask(req.params.id, req.auth.userId), req.auth.userId);
-      if (given(input).length > 0) checkAssignees(input.listId ?? repos.tasks.findAnyById(req.params.id)?.listId, input);
-
-      // Checking off a repeating task moves it to its next occurrence and
-      // keeps it open (Reminders behaviour), so every client sees the advance.
-      let data = input;
-      if (input.isDone === true && input.dueAt === undefined) {
-        const current = repos.tasks.findById({ userId, id: req.params.id });
-        if (
-          current &&
-          !current.isDone &&
-          current.dueAt !== null &&
-          isRepeating(current.recurrence)
-        ) {
-          const dueAt = nextDueAt(current.dueAt, current.recurrence);
-          const shift = dueAt - current.dueAt;
-          data = {
-            ...input,
-            isDone: false,
-            dueAt,
-            remindAt:
-              current.remindAt === null ? null : current.remindAt + shift,
-          };
-        }
-      }
-
-      const before = repos.tasks.findAnyById(req.params.id);
-      // An issue's card changes in its repo first; a refusal there ends the request with nothing changed here.
-      const settle = before && before.userId === userId ? await forgejo?.push(before, data, req.auth.userId) : null;
-      let task = repos.tasks.update({
-        userId,
-        id: req.params.id,
-        deviceId,
-        data,
-      });
-      if (task && settle) {
-        await settle();
-        task = repos.tasks.findById({ userId, id: task.id });
-      }
-      if (task) notifyAssignees(task, req.auth.userId, before?.assigneeIds);
-
-      if (!task) {
-        throw new HttpError(404, "Task not found", "task_not_found");
-      }
-
-      // Deleting a task takes its subtasks with it.
-      if (typeof input.deletedAt === "number" && input.deletedAt > 0) {
-        const children = repos.tasks.list({
-          userId,
-          listId: null,
-          parentId: task.id,
-          includeDeleted: false,
-        });
-        for (const child of children) {
-          repos.tasks.update({
-            userId,
-            id: child.id,
-            deviceId,
-            data: { deletedAt: input.deletedAt },
-          });
-        }
-      }
-
+      const task = await change(req.params.id, await updateSchema.parseAsync(req.body ?? {}), req.auth);
       res.json({ task });
     })().catch((error) => {
       if (error instanceof HttpError) {

@@ -151,6 +151,30 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect(names(await issue(1))).toEqual(["bug", "status/planned"]);
   });
 
+  it("changes many cards at once, each through its issue, and says which it could not", async () => {
+    const [one, two] = [await card("One"), await card("Two")];
+    const other = (await agent.post("/task-lists").set(me.auth).send({ name: "Elsewhere" })).body.list.id;
+    const bulk = async (change) => (await agent.post("/tasks/bulk").set(me.auth).send({ ids: [one.id, two.id], change })).body;
+    expect(await bulk({ sectionId: await section("In Progress") })).toEqual({ changed: 2, failed: [] });
+    expect(names(await issue(1))).toContain("status/in-progress");
+    expect(names(await issue(2))).toContain("status/in-progress");
+    const moved = await bulk({ listId: other });
+    expect(moved.changed).toBe(0);
+    expect(moved.failed.map((f) => f.id)).toEqual([one.id, two.id]);
+    expect(moved.failed[0].error).toContain("can’t move to another list");
+    expect(await bulk({ isDone: true })).toEqual({ changed: 2, failed: [] });
+    expect((await issue(2)).state).toBe("closed");
+    expect(await card("Two")).toMatchObject({ isDone: true, sectionId: await section("Done") });
+  });
+
+  it("keeps a new card's start date, which a repo has no place for", async () => {
+    const startAt = Date.UTC(2027, 1, 1, 9);
+    const made = await agent.post("/tasks").set(me.auth).send({ listId, title: "Later", startAt, dueAt: startAt + 5 * 86400000 });
+    expect(made.body.task.startAt).toBe(startAt);
+    await sync();
+    expect((await card("Later")).startAt).toBe(startAt);
+  });
+
   it("follows what changes in the repo", async () => {
     await api("PUT", `${repo}/issues/2/labels`, { labels: [labels["status/in-progress"]] });
     await api("PATCH", `${repo}/issues/1`, { state: "closed" });

@@ -64,6 +64,7 @@ const taskRecordSchema = z.object({
   title: z.string().optional(),
   notes: z.string().optional(),
   isDone: z.boolean().optional(),
+  startAt: z.number().finite().nullable().optional(),
   dueAt: z.number().finite().nullable().optional(),
   remindAt: z.number().finite().nullable().optional(),
   priority: z.number().finite().nullable().optional(),

@@ -68,11 +68,12 @@ interface Task {
   title: string;
   notes: string;
   isDone: boolean;
+  startAt: number | null;     // the day work starts, 09:00 local
   dueAt: number | null;
   dueHasTime: boolean;        // false = all-day (due at 09:00 local)
   remindAt: number | null;
   flagged: boolean;
-  recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly"; // stored NULL for none
+  recurrence: string;         // see Recurrence Rule; stored NULL for none
   url: string | null;
   priority: number | null;    // 0 none, 1 low, 2 medium, 3 high
   tags: string[];
@@ -103,7 +104,7 @@ Response: { taskList }
 
 ```
 POST /api/tasks
-Body: { listId, title, sectionId?, parentId?, notes?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url?, priority?, tags?, sortOrder? }
+Body: { listId, title, sectionId?, parentId?, notes?, startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url?, priority?, tags?, sortOrder? }
 Response: { task }
 ```
 
@@ -111,8 +112,8 @@ Response: { task }
 
 ```
 PATCH /api/tasks/:id
-Body: { title?, notes? (legacy column; the app uses the notes thread), listId?, sectionId? (null = Uncategorized), parentId?, isDone?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url? ("" or null clears), priority?, tags?, sortOrder?, deletedAt? }
-Validation: recurrence in none|daily|weekdays|weekly|monthly|yearly (zod, else 400 invalid_body).
+Body: { title?, notes? (legacy column; the app uses the notes thread), listId?, sectionId? (null = Uncategorized), parentId?, isDone?, utcOffset? (minutes, with isDone), startAt?, dueAt?, dueHasTime?, remindAt?, flagged?, recurrence?, url? ("" or null clears), priority?, tags?, sortOrder?, deletedAt? }
+Validation: `isRecurrence` (else 400 invalid_body). listId: only a list of the same owner (400 invalid_list).
 Recurrence advance: see Recurrence Rule below.
 Response: { task }
 ```
@@ -126,8 +127,9 @@ Response: { success }
 
 ### Recurrence Rule (server, PATCH /tasks/:id)
 - Trigger: `isDone` true on a task that was open, recurrence set (not none), dueAt set, and body has no `dueAt`.
-- Effect: one update; `dueAt` moves to the next occurrence, `remindAt` shifts by the same delta, `isDone` stays false, version +1.
-- Step (UTC calendar math, `server/src/lib/recurrence.js`): daily +1d; weekdays next Mon-Fri; weekly +7d; monthly +1 month (day clamped to month end); yearly +1 year.
+- Values: `none`, `daily`, `weekdays`, `weekly`, `monthly`, `yearly`, or `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY[;INTERVAL=1-999][;BYDAY=<-1,1-4><SU-SA>][;FROM=DONE]` in that order. `BYDAY` with MONTHLY only (-1 = last). `FROM=DONE` counts from the day it was finished, at the due time of day.
+- Effect: one update; `dueAt` moves to the next occurrence, `startAt` and `remindAt` shift by the same delta, `isDone` stays false, a `sectionId` in the body is ignored (it would land in Done while open), version +1.
+- Step (`server/src/lib/recurrence.js`), in the person's days: `utcOffset` of the body; without it an all-day task tells it (due at 09:00 local), else UTC. Monthly clamps to the month's end. No time zone name is known, so a repeat across a clock change is an hour off.
 - Skips past occurrences: repeats the step until dueAt > now.
 - Sync push (`applySync`) does not advance; only the REST PATCH does.
 
@@ -141,6 +143,18 @@ Response: { success }
 ### Today and Upcoming (`/due`)
 - `GET /api/tasks/due?before=<ms>` → `{ tasks }`: open tasks and subtasks due before then, from own and shared lists, soonest first, with `listName`, `listColor`, `parentTitle`, `doneSectionId`. Left out: done, deleted, archived, and what is assigned to somebody else only. The app sends local midnight 31 days ahead.
 - App: `loadDue(today)` → groups `overdue`, then one per day; `dueDays`, `dueCount` (overdue + today: sidebar "Today", list overview). A check-off sends `setTaskDoneIn` with the list's Done section; a repeating task moves on.
+
+- `&starts=1` adds tasks with `startAt` before then. Groups: overdue, today (due or starting), a day each, `started` last (started, due later or never). A task shows once; `when` (data/sources.ts, `dueRow`) says the rest.
+
+### Saved filters (`/filter/:id`, `/edit-filter/:id|new`)
+- `task_filters` (migration 45): `{id, name, query: {text, tag, listId, priority 0-3 (least), flagged, assigned any|me|none, due any|overdue|today|week|month|none}}`, one person's own, at most 50.
+- `GET /api/task-filters` → `{filters}` · `POST /` · `PUT /:id {name, query}` · `DELETE /:id`.
+- `GET /api/tasks/find?text&tag&listId&priority&flagged=1&assigned&before=<ms>&undated=1` → `{tasks}` as `/due` gives them: open, any list the person can see. The app turns `due` into its own midnight; overdue tasks count for today, week and month.
+- App: `filtersNow`, `foundNow`, `FilterSheet`; sidebar rows under Today, the search box, phone overview. Hidden with a server that has no `/task-filters`.
+
+### Selecting several tasks
+- List or board menu ▸ Select Tasks: `selectingIn`, `picked`; one list of rows (`select-list`) instead of the page. Complete, Change… (`ChangeTasksSheet`: due date, section, list, tags), Archive, Delete.
+- `POST /api/tasks/bulk {ids (max 200), utcOffset, change}` → `{changed, failed: [{id, error}]}`. `change` is one of `isDone`, `sectionId`, `listId`, `dueAt` (keeps the time of day, moves start and reminder along; a first due date before the start pulls the start to it), `addTags`, `archived: true`, `deleted: true`. Each task goes through the same `change()` as PATCH, so repeats, access and linked issues hold; one refusal leaves the others done.
 
 ### Archive (`/archive`)
 - `tasks.archived_at`, `task_lists.archived_at` (migration 43). Written only by the calls below: older apps' saves and syncs leave it alone.

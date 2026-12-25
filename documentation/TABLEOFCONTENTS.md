@@ -107,4 +107,5 @@
 - **File size limits, headers** → [../CLAUDE.md](../CLAUDE.md)
 - Calendar subscriptions (ICS links, CalDAV) → backend/services/calendar-sync.md
 - **Forgejo and GitHub boards (issues as cards, accounts, webhook, people)** → [backend/services/forgejo.md](backend/services/forgejo.md)
+- **Start dates, repeat rules, saved filters, selecting several tasks (bulk)** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - Universal search (title bar / phone sheet, `GET /search`) → frontend/pages/search.md
