@@ -87,21 +87,20 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **`--quick`** = `host-dev`; else `release`. The builder's own default (`--profile web`) crashed at launch in the JavaScript engine (Exact `3f8939b6cc`; not tried since).
 - **Tests:** always `--id` and `--server http://127.0.0.1:<port>` with `adb reverse`; plain http is allowed in such a build only.
 - **`scripts/android-source.mjs`** rewrites a copy of `app.contract` and `module.contract`. Upright = the phone's screens; from 900 wide = the desktop's (`onPhone()` becomes `!wide`, `wide` stays live; width from the module's `screenSize`).
-- **`modules/notient/android/`:** `Notient.kt` (as `Notient.swift`; login encrypted with a Keystore key), `LiveSocket.kt` (WebSocket: Android has none), `LucideView.kt` (icons: Exact takes only fixed SVG paths), `Controls.kt` (switch, list, date, time).
+- **`modules/notient/android/`:** `Notient.kt` (as `Notient.swift`; login encrypted with a Keystore key), `LiveSocket.kt` (WebSocket: Android has none), `LucideView.kt` (icons: Exact takes only fixed SVG paths), `Controls.kt` (list, date, time).
 
 | Exact on Android | What the build does |
 |---|---|
-| `select`, switch, date, time pass the check but are not drawn | `native-pick`, `native-switch` |
+| `time` passes the check but is not drawn; `select` takes only fixed choices | `native-pick` (dates too, to look the same) |
 | No `setRangeText`, `setSelectionRange`, `selectionchange` | `editField` and the `caretAt` stream work on the `EditText` itself; `selStart`, `selEnd` are derived |
 | A system colour on a drawn icon refuses the whole update (stale screen, lost letters) | `light-dark()` colours in the format bar |
 | A symbol with `object-fit="none"` and `font-size` is not drawn | `width` and `height` |
 | No page background: old frames stay | `background-color` on `main` |
 | `present` runs only for what a press calls directly | pickers go through a fragment (`choose`) |
-| `progress` is not drawn | the word "Loading…" |
 | No drag from a `draggable` link | nothing: change a card's Section |
-| No `showPopover`/`hidePopover`, pull to refresh, `resize`, `opacity`/`translate` transitions | taken out |
+| No `showPopover`/`hidePopover`, pull to refresh, `resize`, `user-select` | taken out |
 
-- Look for refused updates: `adb logcat -s Exact:W`.
+- Look for refused updates: `adb logcat -s Exact:W`. `exact check android` does not catch them: try the format bar, and turn a phone on its side for the desktop's layout (tested on `3021a8dd86`: the colour, symbol and comment box rules are still needed).
 
 ## Web
 - **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.

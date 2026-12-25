@@ -82,11 +82,7 @@ export function androidSource(source) {
   // --- No pull to refresh. Live updates and coming back to the app load the same things.
   swap(/ refresh=\w+ refreshing=pending\(\w+\)/g, '', 3);
 
-  // --- Only `scale` moves by itself; the rest jumps to where it is going.
-  swap(/ transition="translate [^"]*"/g, '', 2);
-  swap(/transition="scale ([^"]*?), opacity [^"]*"/g, 'transition="scale $1"');
-  swap(/transition="opacity (?:-exact-spring\([^)]*\)|[^",]*), scale /g, 'transition="scale ');
-  swap(/ transition="opacity [^"]*"/g, '');
+  // --- No choice of what text can be picked out.
   swap(/^ *user-select="\w+"\n/gm, '');
   swap(/ user-select="\w+"/g, '');
 
@@ -112,16 +108,14 @@ export function androidSource(source) {
   action putText(id: string, words: string, from: number, to: number, start: number, end: number):
     send fieldEdited = editField(id=id, text=words, from=from, to=to, start=start, end=end)
   resource chrome = titlebar()`);
-  swap('lucide-icon from "local/notient"', 'lucide-icon, native-switch, native-pick, caretAt, Caret, editField, screenSize, Screen from "local/notient"');
+  swap('lucide-icon from "local/notient"', 'lucide-icon, native-pick, caretAt, Caret, editField, screenSize, Screen from "local/notient"');
   set(edits(done()));
 
   // --- The box round the comment field is a button that focuses it. Here it can't, and it hides the real button from TalkBack.
   swap(' role="button" aria-label="Add a comment" press=focusNoteDraft', '');
 
-  // --- Exact takes these controls but draws none of them yet; the module's are Android's own (Controls.kt).
+  // --- No time yet, and only fixed choices in a list; the module's are Android's own (Controls.kt).
   set(controls(done()));
-  // Nor a spinner: a word instead.
-  swap(/^( *)progress aria-label=("[^"]*"|\([^\n]*?\))([^\n]*)$/gm, '$1text "Loading…" color="-exact-secondary-label" font="-exact-footnote"$3', 5);
   return done();
 }
 
@@ -187,11 +181,12 @@ function controls(source) {
     if (input) {
       const [, pad, type, isSwitch] = input;
       let text = input[4];
+      const from = i;
       while (i + 1 < lines.length && deep(lines[i + 1]) > pad.length) text += ' ' + lines[++i].trim();
       const a = attributes(text);
       if (!a['aria-label']) throw new Error(`android-source: a control without a name: ${text}`);
       if (type !== 'checkbox') out.push(`${pad}native-pick(kind="${type}", value=${a.value}, choices="", label=${a['aria-label']}, picked=${a.input ?? a.change}${a.blur ? `, left=${a.blur}` : ''}${place(sized(a), 40)})`);
-      else if (isSwitch || !a['aria-label'].startsWith('`Check off')) out.push(`${pad}native-switch(on=${a.checked}, label=${a['aria-label']}, changed=${a.change}${place({ ...a, width: '52', flex: '' }, 32)})`);
+      else if (isSwitch || !a['aria-label'].startsWith('`Check off')) out.push(...lines.slice(from, i + 1));
       else {
         // What is checked off is a circle to tap.
         const press = a.change.replace(/\)$/, `, !${a.checked})`);
@@ -225,7 +220,7 @@ function controls(source) {
 
 export function androidModule(source) {
   const { swap, done } = swapper(source);
-  swap('module:\n', `type Caret = {\n  end: number,\n  id: string,\n  start: number,\n}\n\ntype Screen = {\n  height: number,\n  width: number,\n}\n\nmodule:\n  view lucide-icon:\n    prop d: string\n    prop color: string\n    prop filled: string\n  view native-switch:\n    prop on: boolean\n    prop label: string\n    event changed(on: boolean)\n  view native-pick:\n    prop kind: string\n    prop value: string\n    prop choices: string\n    prop label: string\n    event picked(value: string)\n    event left()\n`);
+  swap('module:\n', `type Caret = {\n  end: number,\n  id: string,\n  start: number,\n}\n\ntype Screen = {\n  height: number,\n  width: number,\n}\n\nmodule:\n  view lucide-icon:\n    prop d: string\n    prop color: string\n    prop filled: string\n  view native-pick:\n    prop kind: string\n    prop value: string\n    prop choices: string\n    prop label: string\n    event picked(value: string)\n    event left()\n`);
   swap('  stream titlebar:', '  async editField(id: string, text: string, from: number, to: number, start: number, end: number) -> bool\n  stream caretAt: Caret latest-value\n  stream screenSize: Screen latest-value\n  stream titlebar:');
   return done();
 }

@@ -1,4 +1,4 @@
-/// Component: switch, list, date and time to pick from, which Exact accepts on Android but does not draw yet
+/// Component: list, date and time to pick from, where Exact on Android draws no time and takes only fixed choices
 /// Documentation: documentation/frontend/exact3-data.md
 package exact.local.notient
 
@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.ListPopupWindow
-import android.widget.Switch
 import android.widget.TextView
 import exact.android.ExactModule
 import exact.android.ExactNativeEvents
@@ -39,26 +38,6 @@ internal fun accentOf(context: Context): Int =
     } else {
         android.util.TypedValue().let { themed(context).theme.resolveAttribute(android.R.attr.colorAccent, it, true); it.data }
     }
-
-internal class SwitchView(module: ExactModule, props: Map<String, String>, events: ExactNativeEvents) : ExactNativeInstance(events) {
-    private val toggle = Switch(themed(module.androidContext))
-    override val view: View = toggle
-    private var setting = false
-
-    init {
-        setProps(props)
-        toggle.setOnCheckedChangeListener { _, on -> if (!setting) events.event("changed", on) }
-    }
-
-    override fun setProps(props: Map<String, String>) {
-        setting = true
-        toggle.isChecked = props["on"] == "true" || props["on"] == "1"
-        toggle.contentDescription = props["label"]
-        setting = false
-    }
-
-    override fun destroy() = toggle.setOnCheckedChangeListener(null)
-}
 
 /** `kind` is "list" (`choices`: lines of "words<TAB>value"), "date" (yyyy-mm-dd) or "time" (hh:mm). */
 internal class PickView(module: ExactModule, props: Map<String, String>, events: ExactNativeEvents) : ExactNativeInstance(events) {

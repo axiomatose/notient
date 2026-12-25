@@ -43,7 +43,6 @@ import org.json.JSONObject
 fun exactModule(context: ExactModuleContext): ExactModule = object : ExactModule(context) {
     override val views = mapOf(
         "lucide-icon" to ExactNativeFactory { module, props, events -> LucideView(module, props, events) },
-        "native-switch" to ExactNativeFactory { module, props, events -> SwitchView(module, props, events) },
         "native-pick" to ExactNativeFactory { module, props, events -> PickView(module, props, events) },
     )
 }
