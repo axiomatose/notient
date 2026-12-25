@@ -3283,67 +3283,66 @@ component App:
   state dropAt = ""
   action dragOver(at: string):
     dropAt = at
-    boardAt = at.startsWith("col:") ? at.slice(4) : colOfTask(tasks.tasks, doneSectionId, at, boardAt)
+    overCol = at.startsWith("col:") ? at.slice(4) : colOfTask(tasks.tasks, doneSectionId, at, overCol)
   action dragOut(at: string):
     if dropAt == at:
       dropAt = ""
   // The task on its way. The drop could hand it over, but the web takes no drop event without a file picker of its own.
   state dragged = ""
+  // The column the card was last over.
+  state overCol = ""
+  derive firstCol = orEmpty(onPhone() ? phoneCols.at(0) : boardIds.at(0))
+  derive lastCol = orEmpty(onPhone() ? phoneCols.at(-1) : boardIds.at(-1))
   action dragBegan(id: string):
     dragged = id
-    let from = colOfTask(tasks.tasks, doneSectionId, id, boardAt)
-    boardAt = from
-    boardSeen = from
     carrying = true
+    overCol = colOfTask(tasks.tasks, doneSectionId, id, "")
   action dragDone:
     dropAt = ""
     carrying = false
-    edgesShown = false
     boardEdge = 0
   action dropTask(col: string, before: string):
+    let atEdge = boardEdge != 0
     dragDone()
+    boardAdrift = false
+    if atEdge:
+      showColumn(col)
     placeCard(dragged, col, before)
-  // A card held at the board's left or right edge steps the board one column at a time, and lands in the column it stepped to.
-  // For the apps: a browser scrolls the board under a drag by itself. `boardAt` is the column the card was last over.
+  // A card held near the board's left or right edge scrolls the board, slowly at first and then faster. The column under the
+  // finger takes the card, so letting go over a header or a gap puts it back. For the apps: a browser does this by itself.
   state carrying = false
-  state boardAt = ""
-  // The column shown last. A card that crossed a half-hidden column on its way to the edge shows that one first.
-  state boardSeen = ""
   state boardEdge = 0
-  // The edges take the card only once it is on its way, so one lifted near an edge does not set off at once.
-  state edgesShown = false
-  task showEdges when carrying key=dragged:
-    after(150, edgesOn)
-  action edgesOn:
-    if carrying:
-      edgesShown = true
-  action edgeOver(way: number):
-    boardEdge = way
-    // On a phone what shows at the right edge is a sliver of the next column, so that is where a quick drop goes.
-    let cols = phoneCols
-    let next = onPhone() && winW < 600 && way > 0 && boardAt == boardSeen ? orEmpty(cols.at(min(cols.indexOf(boardAt) + 1, cols.length - 1))) : boardAt
-    boardAt = next
-    dropAt = `col:${next}`
-  action edgeDrop:
-    let col = boardAt
-    dropTask(col, "")
-    showColumn(col)
-  action edgeOut(way: number):
-    if boardEdge == way:
-      boardEdge = 0
-      if dropAt == `col:${boardAt}`:
-        dropAt = ""
-  task boardPan when boardEdge != 0 key=boardEdge:
-    every(750, stepBoard)
-  action stepBoard:
-    let cols = onPhone() ? phoneCols : boardIds
-    let to = cols.indexOf(boardAt) + (boardAt == boardSeen ? boardEdge : 0)
-    if boardEdge != 0 && to >= 0 && to < cols.length:
-      let next = orEmpty(cols.at(to))
-      boardAt = next
-      boardSeen = next
-      dropAt = `col:${next}`
-      showColumn(next)
+  state edgeSince = 0
+  state edgeLast = 0
+  action boardOver(e: DragEvent):
+    let way = e.offsetX < 44 ? -1 : e.clientX > winW - 44 ? 1 : 0
+    if way != boardEdge:
+      boardEdge = way
+      edgeSince = performanceNow()
+      edgeLast = performanceNow()
+  // Snapping was off meanwhile: a card put back leaves the board between two columns.
+  state boardAdrift = false
+  task boardSettle when boardAdrift && !carrying:
+    after(80, settleBoard)
+  action settleBoard:
+    boardAdrift = false
+    showColumn(overCol)
+  action boardLeft(e: DragEvent):
+    boardEdge = 0
+  task boardPan when carrying && boardEdge != 0:
+    every(frame, panBoard)
+  action panBoard:
+    let t = performanceNow()
+    // A moment's rest first, so that a card lifted near an edge does not set off at once.
+    let held = min(1, max(0, t - edgeSince - 200) / 1800)
+    let by = boardEdge * (240 + 1160 * held * held) * min(50, t - edgeLast) / 1000
+    edgeLast = t
+    if held > 0:
+      boardAdrift = true
+      if onPhone():
+        scrollBy(`board-${top(nav).id}`, by, 0)
+      else:
+        scrollBy("board-wide", by, 0)
   action showColumn(col: string):
     if onPhone():
       scrollIntoView(`strip-${col}`, block="nearest", inline="start", behavior="smooth")
@@ -5379,9 +5378,9 @@ component App:
                         button press=closeSectionOrder buttonStyle="filled" testId="section-reorder-done":
                           text "Done"
                     elif listView == "board":
-                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column":
-                        scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type="x mandatory" scroll-padding="0 16px":
-                          row gap=12 padding="8px 16px" height="100%" box-sizing="border-box" align-items="stretch" width="max-content":
+                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column" dragover=boardOver dragleave=boardLeft:
+                        scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type=(carrying ? "none" : "x mandatory") scroll-padding="0 16px":
+                          row gap=12 padding="8px 16px" height="100%" position="relative" box-sizing="border-box" align-items="stretch" width="max-content":
                             for col in phoneCols key=col:
                               column id=`strip-${col}` testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
                                 button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
@@ -5412,9 +5411,10 @@ component App:
                                   button press=openSectionAdd(col) appearance="none" testId=`board-add-${col}` flex-shrink=0 min-height=44 width="100%" display="flex" align-items="center" gap=6 padding="0 6px":
                                     image "symbol:add" alt="" object-fit="none" font-size=15 color="-exact-secondary-label"
                                     text "Add Task" color="-exact-secondary-label"
-                        if edgesShown:
-                          view position="absolute" top=0 bottom=0 left=0 width=20 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(-1) dragleave=edgeOut(-1) testId="board-edge-left"
-                          view position="absolute" top=0 bottom=0 right=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(1) dragleave=edgeOut(1) testId="board-edge-right"
+                            // At either end of the board the finger is past the column: the margin is the column’s.
+                            if carrying:
+                              view position="absolute" top=52 bottom=60 left=0 width=24 dropAccept="x-exact/notient-task" drop=dropTask(firstCol, "") dragenter=dragOver(`col:${firstCol}`) dragleave=dragOut(`col:${firstCol}`) testId="board-end-left"
+                              view position="absolute" top=52 bottom=60 right=0 width=24 dropAccept="x-exact/notient-task" drop=dropTask(lastCol, "") dragenter=dragOver(`col:${lastCol}`) dragleave=dragOut(`col:${lastCol}`) testId="board-end-right"
                     elif tasks.tasks.length == 0 && (!sectionsSame || sections.sections.length == 0) && !listQuickOpen:
                       EmptyState(symbol="symbol:select", title="Nothing to Do", message="Tasks you add show up here."):
                         button press=openListQuick testId="tasks-empty":
@@ -5708,9 +5708,9 @@ component App:
                                 text `${boardTasks(tasks.tasks, sc.id).length}` color="-exact-secondary-label"
                                   font="-exact-footnote"
                     elif listView == "board":
-                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column":
-                        scroll testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0:
-                          row gap=12 padding="12px" height="100%" box-sizing="border-box" align-items="stretch":
+                      column position="relative" flex=1 min-height=0 width="100%" display="flex" flex-direction="column" dragover=boardOver dragleave=boardLeft:
+                        scroll id="board-wide" testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0:
+                          row gap=12 padding="12px" height="100%" position="relative" box-sizing="border-box" align-items="stretch":
                             for col in boardIds key=col:
                               if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
                                 column id=`strip-${col}` testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
@@ -5811,9 +5811,10 @@ component App:
                                   else:
                                     button press=openSectionAdd(col) testId=`board-add-${col}` flex-shrink=0:
                                       text "+ Add task" color="-exact-secondary-label"
-                        if edgesShown:
-                          view position="absolute" top=0 bottom=0 left=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(-1) dragleave=edgeOut(-1) testId="board-edge-left"
-                          view position="absolute" top=0 bottom=0 right=0 width=36 dropAccept="x-exact/notient-task" drop=edgeDrop dragenter=edgeOver(1) dragleave=edgeOut(1) testId="board-edge-right"
+                            // At either end of the board the finger is past the column: the margin is the column’s.
+                            if carrying:
+                              view position="absolute" top=52 bottom=60 left=0 width=24 dropAccept="x-exact/notient-task" drop=dropTask(firstCol, "") dragenter=dragOver(`col:${firstCol}`) dragleave=dragOut(`col:${firstCol}`) testId="board-end-left"
+                              view position="absolute" top=52 bottom=60 right=0 width=24 dropAccept="x-exact/notient-task" drop=dropTask(lastCol, "") dragenter=dragOver(`col:${lastCol}`) dragleave=dragOut(`col:${lastCol}`) testId="board-end-right"
                     else:
                       scroll id=`content-${e.id}` testId="tasks-scroll" flex=1 min-height=0 overflow-x="hidden" overflow-y="auto":
                         column padding="8px 16px 96px 16px" gap=16 box-sizing="border-box" width="min(46rem, 100%)" margin="0 auto":

@@ -46,6 +46,7 @@ swap('fn linksDrawn() -> bool = false', 'fn linksDrawn() -> bool = true');
 // --- Drags between elements: the page module does them (modules/notient/web), found by test id.
 swap(/ draggable=true dataTransfer=DataTransfer\([^)]*\) dragstart=\w+\([^)]*\) dragend=\w+/g, '');
 swap(/ dropAccept="[^"]*" drop=\w+(?:\([^)]*\))? dragenter=\w+\((?:[^()`]|`[^`]*`)*\) dragleave=\w+\((?:[^()`]|`[^`]*`)*\)/g, '');
+swap(/ dragover=boardOver dragleave=boardLeft/g, '');
 
 // --- What only Apple hosts have: material behind glass, and a swipe to delete (every such row has its button too).
 swap(/ delete=\w+\([^)]*\)/g, '');
