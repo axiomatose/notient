@@ -24,7 +24,7 @@ const createSchema = z.object({
   color: z.string().trim().max(32).optional(),
   folderId: z.string().trim().min(1).nullable().optional(),
   groceryMode: z.boolean().optional(),
-  viewMode: z.enum(["list", "board"]).nullable().optional(),
+  viewMode: z.enum(["list", "board", "timeline"]).nullable().optional(),
   sortOrder: z.number().finite().optional(),
 });
 
@@ -36,7 +36,7 @@ const updateSchema = z
     folderId: z.string().trim().min(1).nullable().optional(),
     uncategorizedName: z.string().trim().max(80).optional(),
     groceryMode: z.boolean().optional(),
-    viewMode: z.enum(["list", "board"]).nullable().optional(),
+    viewMode: z.enum(["list", "board", "timeline"]).nullable().optional(),
     sortOrder: z.number().finite().optional(),
     deletedAt: z.number().nonnegative().nullable().optional(),
   })
