@@ -1153,9 +1153,9 @@ export const saveAppearanceSource: Sources['saveAppearance'] = ([value], store):
   store.set('appearance', value);
   return { ok: true, error: '' };
 };
-// A list's view ("list" or "board") is kept on the server, so every device shows it the same.
+// A list's view ("list", "board" or "timeline") is kept on the server, so every device shows it the same.
 export const setListViewSource: Sources['setListView'] = async ([id, mode], store) =>
-  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ viewMode: mode === 'board' ? 'board' : 'list' }) }));
+  reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ viewMode: mode }) }));
 // The calendar's cells for the viewed period: a month grid (padded to whole
 // weeks), a week of seven days, or a single day — each cell with its events.
 type Cell = Result<'loadCalendarView'>['cells'][number];

@@ -5,7 +5,7 @@
  * usage: node scripts/test-web.mjs <built web app> [server folder]
  *
  * Runs the built app in headless Chromium against the real API on an empty database: every page draws, a note saves, a card and
- * a note drag, a change made elsewhere shows by itself, tasks are planned, filtered and changed together, notes link to each other. With
+ * a note drag, a change made elsewhere shows by itself, tasks are planned, filtered, changed together and laid out on a timeline, notes link to each other. With
  * SHOTS=<folder> it takes pictures of the notes' pages. Needs playwright-core in the server folder, and its Chromium
  * (CHROMIUM names another).
  */
@@ -177,12 +177,71 @@ try {
   await page.click(id('delete-tasks-confirm'));
   check('selected tasks are deleted', await until(async () => (await rows()).length === 1), await rows());
 
-  // Notes that know each other: links, footnotes, callouts and folds, the outline, versions, today's note, a task from a line.
   const shot = async (name) => process.env.SHOTS && (await page.waitForTimeout(400)) === undefined && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
-  const write = async (title, bodyMarkdown) => (await call('POST', '/notes', { title, bodyMarkdown })).note;
-  const text = async (n) => (await call('GET', `/notes/${n.id}`)).note.bodyMarkdown;
   const seen = (what) => until(() => page.locator(id(what)).first().isVisible());
   const gone = (what) => until(async () => (await page.locator(id(what)).count()) === 0);
+
+  // The timeline. The list stands for a repo's, as only issues can wait for one another.
+  const morning = (days) => new Date(new Date().setHours(9, 0, 0, 0)).setDate(new Date().getDate() + days);
+  const roof = (await call('POST', '/task-lists', { name: 'Roof', viewMode: 'timeline' })).list;
+  const part = (await call('POST', '/task-sections', { listId: roof.id, name: 'Outside', color: '#34C759' })).section;
+  const step = async (title, start, due, more) => (await call('POST', '/tasks', { listId: roof.id, title, ...(start !== null && { startAt: morning(start) }), ...(due !== null && { dueAt: morning(due), dueHasTime: false }), ...more })).task;
+  const strip = await step('Strip the tiles', 0, 3, { sectionId: part.id });
+  const frame = await step('Mend the frame', 6, 9, { sectionId: part.id });
+  const tiles = await step('Lay the tiles', 8, 14, { sectionId: part.id });
+  const permit = await step('Get the permit', null, -2);
+  const party = await step('Roof party', 200, null);
+  const paint = await step('Choose a paint', null, null);
+  const db = new (createRequire(join(server, 'package.json'))('better-sqlite3'))(join(data, 'data.db'));
+  const link = { baseUrl: 'http://127.0.0.1:9', id: 'test-link' };
+  process.env.ENCRYPTION_MASTER_KEY = 'test-master-key-32-characters!!!';
+  const { encrypt } = await import(join(server, 'src/utils/encryption.js'));
+  const secret = await encrypt('hook', db.prepare('SELECT user_id FROM task_lists WHERE id = ?').get(roof.id).user_id);
+  db.prepare("INSERT INTO forgejo_links (id, list_id, base_url, owner, repo, webhook_secret, created_at) VALUES (?, ?, ?, 'me', 'roof', ?, 0)").run(link.id, roof.id, link.baseUrl, secret);
+  const issue = db.prepare('INSERT INTO forgejo_issues (link_id, task_id, number, html_url, remote_updated_at, blocked_by) VALUES (?, ?, ?, ?, 0, ?)');
+  const waits = (...numbers) => JSON.stringify(numbers.map((number) => ({ repo: 'me/roof', number, title: 'x', url: '', open: true })));
+  issue.run(link.id, strip.id, 1, '', '[]');
+  issue.run(link.id, frame.id, 2, '', waits(1));
+  issue.run(link.id, tiles.id, 3, '', waits(2));
+  db.close();
+  await page.goto(`${base}/tasks/${roof.id}`);
+  const box = (what) => page.locator(id(what)).first().boundingBox();
+  check('the timeline draws a bar for each date', (await seen(`timeline-bar-${tiles.id}`)) && (await page.locator(id(`timeline-bar-${permit.id}`)).isVisible()), errors);
+  await shot('timeline');
+  const wide = async (t) => (await box(`timeline-bar-${t.id}`)).width;
+  const day = (await wide(strip)) / 4;
+  check('as long as its days', Math.abs((await wide(tiles)) - day * 7) < 1.5 && Math.abs((await wide(permit)) - day) < 1.5, [day, await wide(tiles), await wide(permit)]);
+  const now = await box('timeline-now');
+  check('from its first day', Math.abs((await box(`timeline-bar-${strip.id}`)).x + day / 2 - now.x) < 1.5 && Math.abs((await box(`timeline-bar-${frame.id}`)).x - (await box(`timeline-bar-${strip.id}`)).x - day * 6) < 1.5);
+  check('with a line to what waits for it', (await seen(`timeline-link-${strip.id}-${frame.id}`)) && (await seen(`timeline-link-${frame.id}-${tiles.id}`)));
+  check('a task that lies later has no bar', (await page.locator(id(`timeline-away-${party.id}`)).textContent())?.endsWith('›') && (await page.locator(id(`timeline-bar-${party.id}`)).count()) === 0);
+  const short = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const words = (first, span) => `${short(first)} – ${short(new Date(first.getFullYear(), first.getMonth(), first.getDate() + span - 1))}`;
+  const week = new Date(new Date().setDate(new Date().getDate() - new Date().getDay()));
+  const from = (n) => new Date(week.getFullYear(), week.getMonth(), week.getDate() + n);
+  const period = () => page.locator(id('timeline-period')).textContent();
+  check('it opens on six weeks', (await period()) === words(from(-7), 42), await period());
+  await page.click(id('timeline-span-2'));
+  check('two weeks', await until(async () => (await period()) === words(from(0), 14)), await period());
+  await shot('timeline-2');
+  await page.click(id('timeline-span-12'));
+  for (let i = 0; i < 4; i += 1) await page.click(id('timeline-later'));
+  check('and later ones, a year on', await until(async () => (await period()) === words(from(161), 84)), await period());
+  check('where the later task is', await seen(`timeline-bar-${party.id}`));
+  await shot('timeline-12');
+  await page.click(id('timeline-today'));
+  await page.click(id('timeline-undated'));
+  check('tasks without a date are listed below', await seen(`timeline-undated-${paint.id}`));
+  await page.click(id(`timeline-task-${tiles.id}`));
+  check('a press opens the task', await until(() => page.locator('[aria-label="Add a comment"], [aria-label="New note"]').first().isVisible()), page.url());
+  await page.goto(`${base}/tasks/${roof.id}`);
+  await page.click(id('list-menu'));
+  await page.click(id('menu-view-toggle'));
+  check('the menu goes back to the list', (await gone('timeline')) && (await until(async () => (await call('GET', '/task-lists')).lists.find((l) => l.id === roof.id).viewMode === 'list')));
+
+  // Notes that know each other: links, footnotes, callouts and folds, the outline, versions, today's note, a task from a line.
+  const write = async (title, bodyMarkdown) => (await call('POST', '/notes', { title, bodyMarkdown })).note;
+  const text = async (n) => (await call('GET', `/notes/${n.id}`)).note.bodyMarkdown;
   const shed = await write('The shed', 'Old and green.');
   const source = [
     '# Spring', 'Paint **the** [[The shed]], says [[the shed|the old plan]].[^why] And [[Fence]].', '', '- [ ] ask [[The shed]]', '',

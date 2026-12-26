@@ -42,6 +42,7 @@
 ## Task Management
 - **Task lists, sections, subtasks** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Tasks UX: header actions, quick add FAB, kanban board, drag & drop** → [frontend/pages/tasks/tasks-board.md](frontend/pages/tasks/tasks-board.md)
+- **Timeline (Gantt) view of a list** → [frontend/pages/tasks/tasks-board.md](frontend/pages/tasks/tasks-board.md)
 - **Task CRUD, priorities, due dates** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Repeating tasks, recurrence advance on check-off, task detail fields** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)
 - **Today and Upcoming, archive (tasks and lists)** → [frontend/pages/tasks/tasks.md](frontend/pages/tasks/tasks.md)

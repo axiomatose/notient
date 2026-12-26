@@ -87,8 +87,15 @@
 - List quick-add (`list-quick-title`): Return or the software keyboard's checkmark adds the task, empties the field and keeps the box and keyboard for the next item. The key resigns the field after `submit`, so `listQuickSubmitting` makes that blur not a cancel, and `afterListQuickAdd` bumps `listQuickGen`, which rebuilds the field (`for g in [listQuickGen] key=q<g>`) so its `autofocus` takes the keyboard back (`focus()` on the old field did not).
 
 ## List view mode is kept on the server
-- `task_lists.view_mode` (migration 33; `"list"`/`"board"`/null) via `PATCH /task-lists/:id {viewMode}`; `TaskList.viewMode`; source `setListView` (`boardsSaved` refreshes `lists`). It replaces the per-device `prefs.boards` choice, so every device shows a list the same way.
+- `task_lists.view_mode` (migration 33; `"list"`/`"board"`/`"timeline"`/null; apps before the timeline show that one as a list) via `PATCH /task-lists/:id {viewMode}`; `TaskList.viewMode`; source `setListView` (`boardsSaved` refreshes `lists`). It replaces the per-device `prefs.boards` choice, so every device shows a list the same way.
 - Lists a device still holds as boards in `prefs.boards` with no server view are pushed up once, one per update (`legacyBoards`, task `migrateBoard`); until then `listView` falls back to the local value.
+
+## Timeline (`Timeline` in `app.contract`)
+- Third view of a list (`viewAs(mode)`; menu rows `menu-view-toggle`, `menu-view-timeline` offer the two not shown). Every open top-level task with a start or due date, by section (`boardIds`), then by first day. Only one date = a bar of one day. Late = red. First 300 dated tasks; undated ones fold out below (100 at most). Done tasks are not shown
+- **Window, not a scroller:** 2, 6 (default) or 12 weeks (`span`), moved by half (`moved`), so dates stay on top and names in sight; places are hundredths of the width. 6 and 12 weeks start one week back. Kept for the visit only
+- **Whole days:** `dayNumber("YYYY-MM-DD")`, back with `dayWord`; no milliseconds, so daylight saving moves nothing
+- **Lines** (`timeLinks`): from `blockedBy` with a card here, so on GitHub and Forgejo boards only. Red when the waiting task starts before the other one ends. Thin boxes under the bars (Android draws only fixed SVG paths)
+- Wide: names in a 240 px column. Phone: name and dates over the bar. A press opens the task; bars are not dragged
 
 ## Apple Intelligence on the Mac
 The `ai` hatch also builds for macOS 26+ (`app.json` hatches `ai: ["ios","macos"]`; `AiHatch.swift` is `#if os(iOS) || os(macOS)`, `Hatches.swift` has a Mac module with only the `ai` hatch). Same status words and `list-ai` button; "old" means below iOS 26 / macOS 26.
