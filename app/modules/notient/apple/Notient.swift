@@ -213,6 +213,20 @@ final class NotientModule: ExactModule {
     return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
   }
 
+  /// Writes `text` only over `before`, in one step: false when something else was written since it was read. app.ts keeps
+  /// the changes that wait for the server this way, and has several calls under way at a time.
+  func swapCache(context: CallContext, args: LocalNotient_SwapCacheArgs) async throws -> Bool {
+    let file = try Self.cacheFile(args.name)
+    guard ((try? String(contentsOf: file, encoding: .utf8)) ?? "") == args.before else { return false }
+    try Data(args.text.utf8).write(to: file, options: .atomic)
+    return true
+  }
+
+  /// app.ts has no random numbers.
+  func newId(context: CallContext, args: LocalNotient_NewIdArgs) async throws -> String {
+    UUID().uuidString.lowercased()
+  }
+
   // MARK: files
 
   /// The images the person chose, as lines of "id<TAB>file name"; empty when they chose none.

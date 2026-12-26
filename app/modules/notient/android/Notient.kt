@@ -264,10 +264,27 @@ private fun cacheFile(app: Context, name: String): File {
     return File(File(app.noBackupFilesDir, "cache").apply { mkdirs() }, "$name.json")
 }
 
+private val cacheLock = Any()
+
 suspend fun saveCache(context: ExactModuleContext, name: String, text: String): Boolean {
     val file = cacheFile(app(context), name)
-    return away { replace(file, text.toByteArray()); true }
+    return away { synchronized(cacheLock) { replace(file, text.toByteArray()) }; true }
 }
+
+/** Writes `text` only over `before`, in one step: false when something else was written since it was read (see Notient.swift). */
+suspend fun swapCache(context: ExactModuleContext, name: String, before: String, text: String): Boolean {
+    val file = cacheFile(app(context), name)
+    return away {
+        synchronized(cacheLock) {
+            val same = (if (file.exists()) file.readText() else "") == before
+            if (same) replace(file, text.toByteArray())
+            same
+        }
+    }
+}
+
+/** app.ts has no random numbers. */
+suspend fun newId(context: ExactModuleContext): String = UUID.randomUUID().toString()
 
 suspend fun loadCache(context: ExactModuleContext, name: String): String {
     val file = cacheFile(app(context), name)

@@ -125,6 +125,37 @@ type Reply = {
   error: string,
 }
 
+// Changes that wait on this device for the server, those it refused, and texts kept as a note of their own (data/offline.ts).
+type RefusedChange = {
+  key: string,
+  title: string,
+  error: string,
+}
+
+type KeptCopy = {
+  key: string,
+  id: string,
+  copyId: string,
+  title: string,
+}
+
+// A text just saved, and what the list of notes said then (`was`): until the list says something else, this is the note's text.
+type JustSaved = {
+  id: string,
+  title: string,
+  body: string,
+  was: string,
+  wasTitle: string,
+}
+
+type Waiting = {
+  owner: string,
+  count: number,
+  ids: string[],
+  refused: RefusedChange[],
+  copies: KeptCopy[],
+}
+
 type Note = {
   id: string,
   title: string,
@@ -1883,7 +1914,7 @@ component App:
   derive caretImageHref = match bodyLines.at(caretLine) { case some(l) => imgHref(l), case none => "" }
   derive caretOnImage = editorMode == "edit" && match bodyLines.at(caretLine) { case some(l) => isImageLine(l), case none => false }
   derive draftTitle = editorTitle.trim() != "" ? editorTitle.trim() : match first(editorBody.split("\n").map(l => l.trim()).filter(l => l != "")) { case some(l) => l.slice(0, 60), case none => "Untitled" }
-  derive editorMetaLine = (editorWordCount == 1 ? "1 word" : `${editorWordCount} words`) + (editorFolder == "" ? "" : " · " + editorFolder) + (editorTagsList.length == 0 ? "" : " · " + editorTagsList.join(", ")) + (pending(noteSaved) ? " · Saving…" : (editorMode == "edit" && editorDirty ? " · Unsaved" : ""))
+  derive editorMetaLine = (editorWordCount == 1 ? "1 word" : `${editorWordCount} words`) + (editorFolder == "" ? "" : " · " + editorFolder) + (editorTagsList.length == 0 ? "" : " · " + editorTagsList.join(", ")) + (pending(noteSaved) ? " · Saving…" : (editorMode == "edit" && editorDirty ? " · Unsaved" : waiting.ids.includes(editorNoteId) ? " · Saved on this device" : ""))
   derive editorWordCount = editorBody.trim() == "" ? 0 : editorBody.trim().split("\n").map(l => l.split(" ")).flat().filter(w => w != "").length
   derive deletedNotes = lib.notes.filter(n => n.deletedAt != 0)
   derive sortedActive = noteSort == "oldest" ? sortBy(activeNotes, n => n.updatedAt) : noteSort == "title" ? sortBy(activeNotes, n => n.title.toLowerCase()) : sortBy(activeNotes, n => n.updatedAt, "desc")
@@ -1914,6 +1945,7 @@ component App:
   // Files from other apps held over the window or let go on it.
   resource drops = fileDrops() as shape FileDrop else empty()
   resource libNow = loadNotes() as shape Notes else empty()
+  resource waitingNow = loadWaiting() as shape Waiting else empty()
   resource noteText = readNote(readingId, readingBody) when reading as shape NoteText else empty()
   resource versions = loadVersions(editorNoteId) when historyOpen as shape NoteVersions else empty()
   resource oldText = loadVersion(editorNoteId, versionId) when historyOpen && versionId != "" as shape OldText else empty()
@@ -2055,6 +2087,77 @@ component App:
   action forgetChanges:
     if !writing && !rereading:
       changes = []
+      refresh waitingNow
+  // Changes made without a connection (documentation/frontend/offline.md): counted here, sent as soon as the server answers, and
+  // what became of them is told.
+  derive waiting = waitingNow.owner == session.email && session.email != "" ? waitingNow : Waiting(owner="", count=0, ids=[], refused=[], copies=[])
+  state waitingSeen = 0
+  task waitingLook mount:
+    every(5000, lookWaiting)
+  task waitingSend mount:
+    every(5000, sendWaitingNow)
+  action lookWaiting:
+    if session.signedIn && !pending(waitingNow):
+      refresh waitingNow
+  action sendWaitingNow:
+    if session.signedIn && waiting.count > 0 && !pending(waitingSent):
+      send waitingSent = sendWaiting()
+  task waitingBack when live.status == "open" && waiting.count > 0 key=`${liveAttempt}`:
+    after(1, sendWaitingNow)
+  action afterWaitingSent:
+    match waitingSent:
+      some(r):
+        if r.ok:
+          readAfterWaiting()
+      none:
+        waitingSeen = waitingSeen
+  // Without a connection nobody tells that a note was saved: the list is read again when its editor is left.
+  task waitingLeft when waiting.count > 0 && top(nav).name != "note" && top(nav).name != "newNote" key=top(nav).name:
+    after(1, readKeptNotes)
+  action readKeptNotes:
+    refresh libNow
+  action readAfterWaiting:
+    if editorMode != "edit":
+      refresh libNow
+    refresh listsNow
+    refresh tasksNow
+    refresh sectionsNow
+    refresh subtasksNow
+    refresh boardSubtasksNow
+    refresh recentTasksNow
+    refresh dueNow
+  task waitingMoved when waiting.count != waitingSeen key=`${waiting.count}`:
+    after(1, noteWaiting)
+  action noteWaiting:
+    if waitingSeen == 0:
+      templateNotice = "No connection. Your changes are saved on this device and sent later."
+    elif waiting.count == 0:
+      readAfterWaiting()
+      if waiting.refused.length == 0 && waiting.copies.length == 0:
+        templateNotice = "Everything is sent"
+    waitingSeen = waiting.count
+  // A note that was changed in two places: the text from here is a note of its own now, and an open editor goes on in it.
+  task waitingCopied when waiting.copies.length > 0 key=(waiting.copies.at(0) ?? KeptCopy(key="", id="", copyId="", title="")).key:
+    after(1, tellCopy)
+  action tellCopy:
+    match first(waiting.copies):
+      some(c):
+        templateNotice = `“${c.title}” was changed elsewhere too. Your text is kept as “${c.title} (edited offline)”.`
+        if editorNoteId == c.id && selectedNote == c.id:
+          editorNoteId = c.copyId
+          editorTitle = `${c.title} (edited offline)`
+          savedTitle = `${c.title} (edited offline)`
+          linkedTitle = `${c.title} (edited offline)`
+          nav = wide ? open(nav, path("note", c.copyId)) : push(back(nav), path("note", c.copyId))
+        send waitingSettled = settleWaiting("seen", c.key)
+      none:
+        waitingSeen = waitingSeen
+  action againWaiting(key: string):
+    send waitingSettled = settleWaiting("again", key)
+  action dropWaiting(key: string):
+    send waitingSettled = settleWaiting("drop", key)
+  action openWaiting:
+    openSettingsAt("server")
   mutation authReply as shape Reply refreshes session, profile, agentsNow, libNow, listsNow, viewNow, calendarsNow, shared, taskFolders, sharedLists, recentTasksNow, dueNow, filtersNow, foundNow, recentEventsNow, templates, notifications, forgejo
   mutation profileNamed as shape Reply queue refreshes session, profile
   mutation profileStyled as shape Reply queue refreshes profile
@@ -2070,14 +2173,16 @@ component App:
   mutation calendarSynced as shape Reply refreshes calendarsNow, viewNow, recentEventsNow
   mutation boardsSaved as shape Reply queue refreshes listsNow then saidBoardsSaved
   mutation noteStarted as shape CreatedNote refreshes libNow then adoptNote
-  mutation noteAutoSaved as shape Reply then markSaved
+  mutation noteAutoSaved as shape CreatedNote then afterAutoSaved
+  mutation waitingSent as shape Reply refreshes waitingNow then afterWaitingSent
+  mutation waitingSettled as shape Reply queue refreshes waitingNow, libNow
   mutation notesRelinked as shape Relinked queue refreshes libNow then afterRelinked
   mutation dailyOpened as shape ListMade refreshes libNow then goToday
   mutation versionRestored as shape Restored refreshes libNow then afterRestored
   mutation versionsCleared as shape Reply refreshes versions
   mutation noteTaskMade as shape ListMade refreshes tasksNow, dueNow, recentTasksNow then afterNoteTask
   mutation noteTaskFound as shape TaskPlace then goNoteTask
-  mutation noteSaved as shape Reply queue refreshes libNow then markSaved
+  mutation noteSaved as shape CreatedNote queue refreshes libNow then afterNoteSaved
   mutation notePatched as shape Reply queue refreshes libNow then saidNotePatched
   mutation ctxEventDeleted as shape Reply queue refreshes viewNow, recentEventsNow then saidCtxEventDeleted
   mutation noteFate as shape Reply queue refreshes libNow then saidNoteFate
@@ -2391,7 +2496,9 @@ component App:
     // A login the server turned away (401) is forgotten by the data module; reading the session again is what returns to sign-in.
     refresh session
   // A closed or failed socket asks for a new ticket after a pause.
-  task liveRetry when liveAttempt > 0 && (live.status == "close" || live.status == "error") key=`${liveAttempt}-${live.status}`:
+  // (Without a ticket there is no socket to close: the app was opened with no connection, or with a login that is no longer good.)
+  derive ticketLost = !pending(liveReady) && match failure(liveReady) { case some(f) => true, case none => false }
+  task liveRetry when session.signedIn && liveAttempt > 0 && (ticketLost || live.status == "close" || live.status == "error") key=`${liveAttempt}-${live.status}-${ticketLost}`:
     after(4000, liveConnect)
   // Each message means something changed for a list I can see: pull what the screen shows.
   task liveChanged when live.ticks > 0 key=live.ticks:
@@ -2601,7 +2708,7 @@ component App:
   state linkedTitle = ""
   action relink:
     let title = editorTitle.trim()
-    if editorNoteId != "" && linkedTitle != "" && linkable(title) && title != linkedTitle && lib.notes.filter(n => n.links.includes(linkedTitle.toLowerCase())).length > 0:
+    if editorNoteId != "" && linkedTitle != "" && linkable(title) && title != linkedTitle:
       send notesRelinked = renameNoteLinks(editorNoteId, linkedTitle, title)
   // What is folded in the notes read, each by its note (`isOpen`).
   state noteFolds = ""
@@ -2741,6 +2848,8 @@ component App:
   action afterRelinked:
     match notesRelinked:
       some(r):
+        // Opened before the list is read again, they have their new links too.
+        justSaved = justSaved.filter(x => r.notes.filter(n => n.id == x.id).length == 0).slice(-9).concat(libNow.notes.map(l => r.notes.filter(n => n.id == l.id && n.body != l.body).map(n => JustSaved(id=n.id, title=l.title, body=n.body, was=l.body, wasTitle=l.title))).flat())
         match first(r.notes.filter(n => n.id == editorNoteId)):
           some(n):
             if editorBody == savedBody:
@@ -2759,6 +2868,8 @@ component App:
     else:
       showNote(id)
   action showNote(id: string):
+    if waiting.count > 0:
+      refresh libNow
     if id != editorNoteId:
       versionId = ""
       // These are about the note that was open.
@@ -2766,7 +2877,8 @@ component App:
         closeSheet()
     noteChromeHidden = false
     noteLastY = 0
-    let src = match first(lib.notes.filter(x => x.id == id)) { case some(x) => x, case none => editorSource }
+    let read = match first(lib.notes.filter(x => x.id == id)) { case some(x) => x, case none => editorSource }
+    let src = match first(justSaved.filter(x => x.id == id && x.was == read.body && x.wasTitle == read.title)) { case some(x) => read with { title: x.title, body: x.body }, case none => read }
     editorNoteId = id
     linkedTitle = src.title.trim()
     editorTitle = src.title
@@ -2868,15 +2980,45 @@ component App:
     editorBody = nb
     if editorNoteId != "" && !pending(noteSaved):
       send noteAutoSaved = updateNote(editorNoteId, editorTitle, nb, editorPinned, editorTagsList, editorFolder)
-  action markSaved:
-    if editorMode == "view":
-      relink()
-      linkedTitle = editorTitle.trim()
-    savedTitle = editorTitle
-    savedBody = editorBody
-    savedFolder = editorFolder
-    savedTags = editorTagsText
-    savedPinned = editorPinned
+  action afterAutoSaved:
+    match noteAutoSaved:
+      some(r):
+        savedAs(r)
+      none:
+        lastEdit = lastEdit
+  action afterNoteSaved:
+    match noteSaved:
+      some(r):
+        savedAs(r)
+      none:
+        lastEdit = lastEdit
+  // What was sent is saved; anything typed since is not. The answer may be about a note that was left meanwhile.
+  state justSaved: JustSaved[] = []
+  // The list has caught up with these. They go at once: an earlier version that is brought back reads like `was` again.
+  derive caughtUp = justSaved.filter(x => libNow.notes.filter(n => n.id == x.id && n.body == x.was && n.title == x.wasTitle).length == 0).map(x => x.id)
+  task savedRead when caughtUp.length > 0 key=caughtUp.join(" "):
+    after(1, forgetSaved)
+  action forgetSaved:
+    justSaved = justSaved.filter(x => !caughtUp.includes(x.id))
+  action savedAs(r: CreatedNote):
+    if r.ok:
+      justSaved = justSaved.filter(x => x.id != r.id).slice(-9).concat(libNow.notes.filter(n => n.id == r.id && (n.body != r.body || n.title != r.title)).map(n => JustSaved(id=r.id, title=r.title, body=r.body, was=n.body, wasTitle=n.title)))
+      if r.id == editorNoteId:
+        if editorMode == "view":
+          relink()
+          linkedTitle = editorTitle.trim()
+        savedTitle = r.title == editorTitle.trim() ? editorTitle : r.title
+        savedBody = r.body
+        savedFolder = editorFolder
+        savedTags = editorTagsText
+        savedPinned = editorPinned
+      else:
+        refresh libNow
+      refresh waitingNow
+    else:
+      templateNotice = `Couldn’t save “${r.title}”. (${r.error})`
+      // Tried again in ten seconds.
+      lastEdit = performanceNow() + 8000
   action autoSaveTick:
     if editorMode == "edit" && editorDirty && !pending(noteSaved) && performanceNow() - lastEdit >= 2000 && editorNoteId != "":
       send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder)
@@ -4092,7 +4234,6 @@ component App:
   action closeNoteInfo:
     if editorMode != "edit" && editorDirty && editorNoteId != "":
       send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder)
-      markSaved()
     nav = back(nav)
   action openNoteInfo:
     nav = push(nav, "/note-info")
@@ -4451,6 +4592,7 @@ component App:
             winH=winH,
             serverHost=serverCheck.host,
             serverState=serverCheck.state,
+            waiting=waiting,
             current=nav.tab,
             selected=selectedNote,
             signedIn=session.signedIn,
@@ -4662,6 +4804,12 @@ component App:
                                 text `Only ${folderFilter}` flex=1 min-width=0 line-clamp=1
                                 button press=clearFolderFilter testId="folder-chip-clear":
                                   text "Show All"
+                        if waiting.count > 0 || waiting.refused.length > 0:
+                          section:
+                            button press=openWaiting testId="open-waiting":
+                              LucideIcon(paths=glyph("clock"), color="-exact-system-orange", size=20)
+                              text waitingLabel(waiting) flex=1 min-width=0
+                              image "symbol:forward-chevron"
                         if !lib.stale && tagFilter == "" && folderFilter == "":
                           section:
                             button press=openToday testId="open-daily":
@@ -4825,6 +4973,12 @@ component App:
                             row:
                               text "Offline — showing your saved notes." color="-exact-secondary-label"
                                 testId="stale-note"
+                        if waiting.count > 0 || waiting.refused.length > 0:
+                          section:
+                            button press=openWaiting testId="open-waiting":
+                              LucideIcon(paths=glyph("clock"), color="-exact-system-orange", size=20)
+                              text waitingLabel(waiting) flex=1 min-width=0
+                              image "symbol:forward-chevron"
                         if !lib.stale && tagFilter == "" && folderFilter == "":
                           section:
                             button press=openToday testId="open-daily":
@@ -4875,7 +5029,7 @@ component App:
                         Backdrop(kind=backdrop, w=winW, h=winH)
               if e.name == "note":
                 if sameOwner:
-                  for n in lib.notes.filter(x => x.id == e.params.id) key=`${n.id}-${n.version}`:
+                  for n in lib.notes.filter(x => x.id == e.params.id) key=n.id:
                     NoteEditor(
                       wide=wide,
                       route=e.id,
@@ -5405,6 +5559,12 @@ component App:
                           text "New List"
                     else:
                       list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullLists refreshing=pending(listsNow) flex=1 min-height=0 background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                        if waiting.count > 0 || waiting.refused.length > 0:
+                          section:
+                            button press=openWaiting testId="open-waiting":
+                              LucideIcon(paths=glyph("clock"), color="-exact-system-orange", size=20)
+                              text waitingLabel(waiting) flex=1 min-width=0
+                              image "symbol:forward-chevron"
                         section:
                           link href="/due" testId="open-due":
                             image "symbol:calendar" alt="" color="AccentColor" object-fit="none" font-size=17 width=22
@@ -5488,6 +5648,12 @@ component App:
                             text "Try Again"
                     else:
                       list id=`content-${e.id}` listStyle="inset-grouped" flex=1 min-height=0 background-color=(hasBackdrop && !wide ? "transparent" : "-exact-grouped-background"):
+                        if waiting.count > 0 || waiting.refused.length > 0:
+                          section:
+                            button press=openWaiting testId="open-waiting":
+                              LucideIcon(paths=glyph("clock"), color="-exact-system-orange", size=20)
+                              text waitingLabel(waiting) flex=1 min-width=0
+                              image "symbol:forward-chevron"
                         section:
                           link href="/due" testId="open-due":
                             image "symbol:calendar" alt="" color="AccentColor" object-fit="none" font-size=17 width=22
@@ -7051,6 +7217,11 @@ component App:
                     page=(e.name == "settingsPage" ? e.params.page : ""),
                     serverHost=serverCheck.host,
                     serverState=serverCheck.state,
+                    waiting=waiting,
+                    sending=pending(waitingSent),
+                    sendWaiting=sendWaitingNow,
+                    againWaiting=againWaiting,
+                    dropWaiting=dropWaiting,
                     shown=shown,
                     email=session.email,
                     avatarUrl=avatarUrl,
@@ -7279,6 +7450,11 @@ component App:
                 page="",
                 serverHost=serverCheck.host,
                 serverState=serverCheck.state,
+                waiting=waiting,
+                sending=pending(waitingSent),
+                sendWaiting=sendWaitingNow,
+                againWaiting=againWaiting,
+                dropWaiting=dropWaiting,
                 shown=shown,
                 email=session.email,
                 avatarUrl=avatarUrl,
@@ -8745,6 +8921,11 @@ component Settings:
     page: string
     serverHost: string
     serverState: string
+    waiting: Waiting
+    sending: bool
+    sendWaiting: action
+    againWaiting: action
+    dropWaiting: action
     shown: string
     email: string
     avatarUrl: string
@@ -9042,6 +9223,26 @@ component Settings:
                           text "Where your notes and tasks are kept. To use another one, sign out in Profile first." font-size=12 color="-exact-secondary-label"
                         view flex-shrink=0 max-width="16rem":
                           ServerLine(host=serverHost, state=serverState)
+                  if waiting.count > 0 || waiting.refused.length > 0:
+                    column width="100%" gap=10 testId="waiting-card":
+                      text "Made on this device" font-size=15 font-weight=600 role="heading" aria-level=2 padding="0 4px"
+                      column width="100%" box-sizing="border-box" border-radius=12 border="1px solid light-dark(#00000014, #ffffff1a)" background-color="light-dark(#ffffff, #2c2c2e)":
+                        if waiting.count > 0:
+                          row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56:
+                            column flex=1 min-width=0 gap=2:
+                              text waitingWords(waiting.count) font-size=13 font-weight=600 testId="waiting-count"
+                              text "Sent as soon as the server answers. If you sign out first, they are sent when you sign in here again." font-size=12 color="-exact-secondary-label"
+                            button press=sendWaiting disabled=sending buttonStyle="bordered" testId="waiting-send":
+                              text "Send Now"
+                        for r in waiting.refused key=r.key:
+                          row width="100%" gap=16 align-items="center" padding="12px 16px" box-sizing="border-box" min-height=56 testId="waiting-refused":
+                            column flex=1 min-width=0 gap=2:
+                              text `“${r.title}” was not saved` font-size=13 font-weight=600 line-clamp=2
+                              text r.error font-size=12 color="-exact-system-red"
+                            button press=dropWaiting(r.key) buttonStyle="bordered" testId="waiting-drop":
+                              text "Discard"
+                            button press=againWaiting(r.key) buttonStyle="bordered" testId="waiting-again":
+                              text "Try Again"
     else:
       header display="flex" align-items="center" gap=8 padding="8px 16px":
         // An app's own bar has its way back; a browser's page has this one.
@@ -9180,6 +9381,20 @@ component Settings:
           section:
             ServerLine(host=serverHost, state=serverState)
             text "Where your notes and tasks are kept. To use another one, sign out first." color="-exact-secondary-label" font="-exact-footnote"
+          if waiting.count > 0:
+            section:
+              text waitingWords(waiting.count) testId="waiting-count"
+              text "Sent as soon as the server answers. If you sign out first, they are sent when you sign in here again." color="-exact-secondary-label" font="-exact-footnote"
+              button press=sendWaiting disabled=sending color=(sending ? "-exact-tertiary-label" : "AccentColor") testId="waiting-send":
+                text "Send Now"
+          for r in waiting.refused key=r.key:
+            section:
+              text `“${r.title}” was not saved` font="-exact-headline" line-clamp=2 testId="waiting-refused"
+              text r.error color="-exact-system-red" font="-exact-footnote"
+              button press=againWaiting(r.key) testId="waiting-again":
+                text "Try Again"
+              button press=dropWaiting(r.key) destructive=true testId="waiting-drop":
+                text "Discard"
         else:
           section:
             row gap=14 align-items="center":
@@ -11638,7 +11853,11 @@ component NoteEditor:
     if mode == "edit":
       saveAndClose()
     else:
-      startEdit()
+      beginEdit()
+  // The page stays through a save: a title left open for typing starts closed again.
+  action beginEdit:
+    titleEditing = false
+    startEdit()
   action startTitleEdit:
     titleEditing = true
   action doneTitleEdit:
@@ -11761,7 +11980,7 @@ component NoteEditor:
               button press=saveAndClose disabled=((title.trim() == "" && (noteId != "" || body.trim() == "")) || saving) aria-label="Save and close" testId="note-save" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
                 LucideIcon(paths=glyph("check"), color="-exact-label", size=16)
             else:
-              button press=startEdit aria-label="Edit" testId="note-edit" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
+              button press=beginEdit aria-label="Edit" testId="note-edit" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
                 LucideIcon(paths=glyph("square-pen"), color="-exact-label", size=16)
             button popovertarget="note-bar-menu" aria-label="More" testId="note-more" appearance="none" width=34 height=28 flex-shrink=0 border-radius=7 display="flex" align-items="center" justify-content="center" background-color="light-dark(#0000000d, #ffffff17)":
               LucideIcon(paths=glyph("ellipsis"), color="-exact-label", size=16)
@@ -11772,12 +11991,12 @@ component NoteEditor:
               button press=saveAndClose disabled=((title.trim() == "" && (noteId != "" || body.trim() == "")) || saving) aria-label="Save and close" testId="note-save":
                 image "symbol:checkmark"
             else:
-              button press=startEdit aria-label="Edit" testId="note-edit":
+              button press=beginEdit aria-label="Edit" testId="note-edit":
                 image "symbol:compose"
             button popovertarget="note-more-pop" aria-label="More" testId="note-more":
               image "symbol:ellipsis"
         row display=(chromeHidden ? "none" : "flex") gap=8 align-items="center" padding=(wide ? "8px 12px" : "8px 16px") flex-wrap="wrap":
-          if titleEditing:
+          if titleEditing && mode == "edit":
             input value=title
               input=editTitle
               placeholder="Title"
@@ -12058,6 +12277,7 @@ component DesktopSidebar:
     winH: number
     serverHost: string
     serverState: string
+    waiting: Waiting
     current: string
     selected: string
     signedIn: bool
@@ -12321,8 +12541,12 @@ component DesktopSidebar:
                 testId="side-folder-error"
           button press=addFolder disabled=(folderDraft.trim() == "") testId="side-add-folder":
             text "Add"
+      if waiting.count > 0 || waiting.refused.length > 0:
+        button press=openSettings("server") testId="side-waiting" appearance="none" width="100%" min-height=32 margin-top="auto" flex-shrink=0 box-sizing="border-box" padding="0 8px" border-radius=8 display="flex" align-items="center" gap=8:
+          LucideIcon(paths=glyph("clock"), color="-exact-system-orange", size=16)
+          text waitingLabel(waiting) font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 text-align="start"
       if signedIn:
-        row margin-top="auto" width="100%" gap=4 align-items="center" padding="4px 4px 0" box-sizing="border-box" testId="sidebar-user":
+        row margin-top=(waiting.count > 0 || waiting.refused.length > 0 ? "0px" : "auto") width="100%" gap=4 align-items="center" padding="4px 4px 0" box-sizing="border-box" testId="sidebar-user":
           button press=openSettings("general") aria-label=`Signed in as ${shown}` testId="sidebar-profile" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
             Avatar(size=28, name=shown, icon=avatarIcon, color=avatarColor, photoUrl=avatarUrl, fetched=fetched, testId="sidebar-avatar", show=true)
           button press=openSettings("server") aria-label=`Server ${serverHost}: ${serverSays(serverState)}` title=`${serverHost}: ${serverSays(serverState)}` testId="sidebar-server" appearance="none" width=34 height=34 flex-shrink=0 border-radius=8 display="flex" align-items="center" justify-content="center" position="relative":
@@ -12342,6 +12566,9 @@ component DesktopSidebar:
 
 // The notifications bell with its count. The iPhone's bar takes only a symbol: there the module adds the count (showUnread).
 // The server this app talks to, with a check mark when it answered and accepted the token.
+fn waitingWords(n: number) -> string = n == 1 ? "1 change to send" : `${n} changes to send`
+// The way to them, from the sidebar and the phone's lists: what was refused comes first.
+fn waitingLabel(w: Waiting) -> string = w.refused.length > 0 ? (w.refused.length == 1 ? "1 change was not saved" : `${w.refused.length} changes were not saved`) : waitingWords(w.count)
 fn serverSays(state: string) -> string = state == "ok" ? "connected" : state == "auth" ? "sign-in refused" : state == "" ? "checking" : "not reachable"
 component ServerLine:
   props:

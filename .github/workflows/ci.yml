@@ -147,3 +147,7 @@ jobs:
       - name: Test the web app
         working-directory: notient/app
         run: node scripts/test-web.mjs dist
+
+      - name: Test offline editing
+        working-directory: notient/app
+        run: node scripts/test-offline.mjs dist

@@ -2,7 +2,8 @@
  * Component: everything the app reads from and writes to the server, one function a source
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, loadCache, pickImages, prepareLive, readText, saveCache, saveExport, send, setBadge, softenBlur, upload } from './platform';
+import { ask, sendWaiting, settleRefused, waitingNow } from './offline';
+import { findNotes, labelClock, labelDay, labelLong, labelMonth, labelMonthYear, labelTime, labelWeekday, newId, pickImages, prepareLive, readText, saveExport, send, setBadge, softenBlur, upload } from './platform';
 import type { Store } from './platform';
 import { linkedTitles, noteBlocks, previewText } from './noteText';
 import { firstWords, textBlocks } from './taskText';
@@ -19,18 +20,18 @@ const savedOf = (store: Store): string[] => {
 };
 
 const OFFLINE = 'Can’t reach the server. Check your connection and try again.';
-type Answered = { ok: true; body: unknown } | { ok: false; error: string; status?: number };
+type Answered = { ok: true; body: unknown; stale: boolean; waits: boolean } | { ok: false; error: string; status?: number };
 
 // One request, as the person's login. Reads for one address at the same moment share it (Notient.swift).
 async function call(store: Store, path: string, init: { method?: string; body?: string } = {}): Promise<Answered> {
   const signed = store.get('token') !== '';
-  const got = await send(store, init.method ?? 'GET', path, init.body ?? '');
+  const got = await ask(store, init.method ?? 'GET', path, init.body ?? '');
   if (got.status === 0) return { ok: false, error: OFFLINE };
   let body: unknown = {};
   try {
     body = JSON.parse(got.body);
   } catch { /* an empty or non-JSON answer */ }
-  if (got.status >= 200 && got.status < 300) return { ok: true, body };
+  if (got.status >= 200 && got.status < 300) return { ok: true, body, stale: got.stale, waits: got.waits };
   const said = (typeof body === 'object' && body !== null ? body : {}) as { error?: unknown; message?: unknown };
   const code = typeof said.error === 'string' ? said.error : '';
   // With a login already kept, `invalid_token` and `user_not_found` mean that login is no longer good: see the 401 below.
@@ -257,23 +258,6 @@ const withAncestors = (folders: string[]): string[] => {
   return [...all].sort((a, b) => a.split('/').join('\u0000').toLowerCase().localeCompare(b.split('/').join('\u0000').toLowerCase()));
 };
 
-// The last good answer for the signed-in account, kept for a lost connection.
-type NoteRow = Result<'loadNotes'>['notes'][number];
-type Cached = { owner: string; notes: NoteRow[]; folders: string[]; tags: string[] };
-async function readCache(owner: string): Promise<Cached | null> {
-  try {
-    const parsed = JSON.parse(await loadCache({ name: 'notes' })) as Cached;
-    if (parsed && parsed.owner === owner && Array.isArray(parsed.notes) && Array.isArray(parsed.folders) && Array.isArray(parsed.tags)) {
-      return { ...parsed, folders: withAncestors(parsed.folders) };
-    }
-  } catch { /* no cache yet */ }
-  return null;
-}
-async function writeCache(answer: Cached): Promise<void> {
-  try {
-    await saveCache({ name: 'notes', text: JSON.stringify(answer) });
-  } catch { /* the cache is best effort */ }
-}
 const dayLabel = (key: string): string => {
   const [y, m, d] = key.split('-').map(Number);
   const at = new Date(y, m - 1, d, 12);
@@ -418,17 +402,18 @@ export const signOutSource: Sources['signOut'] = (_args, store) => {
   store.set('email', '');
   return { ok: true, error: '' };
 };
+// Changes that wait for the server, and what became of them (data/offline.ts).
+export const loadWaitingSource: Sources['loadWaiting'] = async (_args, store): Promise<Result<'loadWaiting'>> => waitingNow(store);
+export const sendWaitingSource: Sources['sendWaiting'] = async (_args, _store) => ({ ok: (await sendWaiting()) > 0, error: '' });
+export const settleWaitingSource: Sources['settleWaiting'] = async ([what, key], store) => {
+  await settleRefused(store, what, key);
+  return { ok: true, error: '' };
+};
 export const loadNotesSource: Sources['loadNotes'] = async (_args, store): Promise<Result<'loadNotes'>> => {
   const owner = who(store);
   if (owner === '') return { owner, notes: [], folders: [], tags: [], stale: false };
   const r = await callWith(store, '/notes?includeDeleted=true');
-  if (!r.ok) {
-    if (r.error === OFFLINE) {
-      const cached = await readCache(owner);
-      if (cached) return { ...cached, notes: cached.notes.map((n) => ({ ...n, links: linkedTitles(n.body), preview: previewText(n.body) })), stale: true };
-    }
-    throw new Error(r.error);
-  }
+  if (!r.ok) throw new Error(r.error);
   const body = r.body as { notes?: unknown };
   if (!Array.isArray(body.notes) || !body.notes.every(isNoteBody)) throw new Error('The server returned an invalid note list.');
   // Pinned first, then the most recently updated: the order the list relies on.
@@ -441,21 +426,21 @@ export const loadNotesSource: Sources['loadNotes'] = async (_args, store): Promi
   const extra = made.ok && Array.isArray((made.body as { folders?: unknown }).folders) ? ((made.body as { folders: unknown[] }).folders.filter((f) => typeof f === 'string') as string[]) : [];
   const folders = withAncestors([...new Set([...notes.filter((n) => n.folder !== '' && n.deletedAt === 0).map((n) => n.folder), ...extra])]);
   const tags = [...new Set(notes.filter((n) => n.deletedAt === 0).flatMap((n) => n.tags))].sort();
-  const answer = { owner, notes, folders, tags };
-  await writeCache(answer);
-  return { ...answer, stale: false };
+  return { owner, notes, folders, tags, stale: r.stale };
 };
 // A new note keeps the folder, tags and pin chosen before its first save.
 export const createNoteDraftSource: Sources['createNoteDraft'] = async ([title, body, folder, tags, isPinned], store) => {
-  const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ title, bodyMarkdown: body, ...(folder !== '' ? { folder } : {}), ...(tags.length > 0 ? { tags } : {}), ...(String(isPinned) === 'true' ? { isPinned: true } : {}) }) });
+  const r = await callWith(store, '/notes', { method: 'POST', body: JSON.stringify({ id: await newId(), title, bodyMarkdown: body, ...(folder !== '' ? { folder } : {}), ...(tags.length > 0 ? { tags } : {}), ...(String(isPinned) === 'true' ? { isPinned: true } : {}) }) });
   const id = r.ok ? String((r.body as { note?: { id?: string } }).note?.id ?? '') : '';
   return { ok: r.ok && id !== '', error: r.ok ? '' : r.error, id, title, body };
 };
-export const updateNoteSource: Sources['updateNote'] = async ([id, title, body, isPinned, tags, folder], store) =>
-  reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, {
+export const updateNoteSource: Sources['updateNote'] = async ([id, title, body, isPinned, tags, folder], store): Promise<Result<'updateNote'>> => {
+  const r = reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ title, bodyMarkdown: body, isPinned, tags, folder: folder === '' ? null : folder }),
   }));
+  return { ok: r.ok, error: r.error, id, title, body };
+};
 // Pin, tags and folder alone, for the note context menu ("" folder = none).
 export const patchNoteSource: Sources['patchNote'] = async ([id, isPinned, tags, folder], store) =>
   reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ isPinned, tags, folder: folder === '' ? null : folder }) }));
@@ -690,7 +675,7 @@ export const findTaskSource: Sources['findTask'] = async ([id], store): Promise<
 };
 // A task from a line of a note, which it stays linked to.
 export const makeNoteTaskSource: Sources['makeNoteTask'] = async ([listId, title, noteId], store): Promise<Result<'makeNoteTask'>> => {
-  const r = await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, title, noteId }) });
+  const r = await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ id: await newId(), listId, title, noteId }) });
   const id = r.ok ? String((r.body as { task?: { id?: string } }).task?.id ?? '') : '';
   return { ok: id !== '', error: r.ok ? '' : r.error, id };
 };
@@ -809,7 +794,7 @@ export const loadTasksSource: Sources['loadTasks'] = async ([listId], store): Pr
   return { owner, listId, tasks };
 };
 export const createTaskSource: Sources['createTask'] = async ([listId, sectionId, title], store) => {
-  const body: Record<string, unknown> = { listId, title };
+  const body: Record<string, unknown> = { id: await newId(), listId, title };
   if (sectionId !== '') body.sectionId = sectionId;
   return reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify(body) }));
 };
@@ -818,7 +803,7 @@ export const createTaskFullSource: Sources['createTaskFull'] = async ([listId, s
   if ('error' in due) return { ok: false, error: due.error };
   return reply(await callWith(store, '/tasks', {
     method: 'POST',
-    body: JSON.stringify({ listId, sectionId: sectionId === '' ? null : sectionId, title, notes, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags }),
+    body: JSON.stringify({ id: await newId(), listId, sectionId: sectionId === '' ? null : sectionId, title, notes, url: url.trim() === '' ? null : url.trim(), ...due, flagged, priority: priority === 0 ? null : priority, tags }),
   }));
 };
 export const updateTaskSource: Sources['updateTask'] = async ([id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId], store) => {
@@ -938,7 +923,7 @@ export const loadBoardSubtasksSource: Sources['loadBoardSubtasks'] = async ([lis
   return { owner, listId, tasks: rows.map((t) => taskRecord(t)) };
 };
 export const createSubtaskSource: Sources['createSubtask'] = async ([listId, parentId, title], store) =>
-  reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ listId, parentId, title }) }));
+  reply(await callWith(store, '/tasks', { method: 'POST', body: JSON.stringify({ id: await newId(), listId, parentId, title }) }));
 type TaskRow = Result<'loadTasks'>['tasks'][number];
 export const loadSectionsSource: Sources['loadSections'] = async ([listId], store): Promise<Result<'loadSections'>> => {
   const owner = who(store);

@@ -48,9 +48,11 @@ const updateSchema = z
     tags: z.array(z.string().trim()).optional(),
     deletedAt: z.number().nonnegative().nullable().optional(),
     folder: folderSchema,
+    // Sent with a change that waited on a device: the texts it may replace. Refused when the note says something else by now.
+    baseMarkdown: z.array(z.string()).max(50).optional(),
   })
   .refine(
-    (data) =>
+    ({ baseMarkdown, ...data }) =>
       Object.values(data).some(
         (value) => value !== undefined,
       ),
@@ -257,6 +259,14 @@ export function createNotesRouter({ repos, requireAuth }) {
       const { userId, deviceId } = req.auth;
       const input = await createSchema.parseAsync(req.body ?? {});
 
+      // The same note again, by an app that never got the answer: it stays as it is by now.
+      const there = input.id ? repos.notes.findByIdOnly(input.id) : null;
+      if (there) {
+        if (there.userId !== userId) throw new HttpError(409, "That id is taken", "id_taken");
+        res.json({ note: repos.notes.findById({ userId, id: there.id }) });
+        return;
+      }
+
       const timestamp = Date.now();
       const data = {
         ...input,
@@ -287,7 +297,14 @@ export function createNotesRouter({ repos, requireAuth }) {
   router.patch("/:id", (req, res, next) => {
     (async () => {
       const { userId, deviceId } = req.auth;
-      const input = await updateSchema.parseAsync(req.body ?? {});
+      const { baseMarkdown, ...input } = await updateSchema.parseAsync(req.body ?? {});
+
+      if (baseMarkdown !== undefined && input.bodyMarkdown !== undefined) {
+        const now = repos.notes.editable({ userId, id: req.params.id }) && repos.notes.findByIdOnly(req.params.id);
+        if (now && !baseMarkdown.includes(now.bodyMarkdown) && now.bodyMarkdown !== input.bodyMarkdown) {
+          throw new HttpError(409, "The note was changed elsewhere", "note_changed");
+        }
+      }
 
       const note = repos.notes.update({
         userId,
