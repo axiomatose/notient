@@ -12,7 +12,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **`app/modules/notient/`** (Swift, one file for macOS and iOS):
   - `request(server, method, path, body) -> HttpReply {status, body}`; `status` 0 = unreachable; same-address reads share one request; reads retry twice
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
-  - `saveCache(name, text)`, `loadCache(name)`: Application Support
+  - `saveCache(name, text)`, `loadCache(name)`, `swapCache(name, before, text)`: Application Support; `newId()` ([offline.md](offline.md))
   - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
   - Files (below): `pickImages(many)`, `upload(server, path, field, noteId, file)`, `findNotes(files)`, `readText(file)`, `saveExport(server, path, name)`, stream `fileDrops: FileDrop {status, ticks, images, notes}`
   - `titlebar: Titlebar {left}` (stream): hides the window title, centres the window buttons on the page bar by moving them (`WindowButtons`), reports the room they take (0 in full screen), and takes down the toolbar Exact puts up with its Back button. Never a toolbar of our own: it takes every click in the top 52pt. Needs a visible window
@@ -105,7 +105,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 ## Web
 - **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.
 - **Serve:** `server/src/lib/webPages.js`: page per route from `routes.json`, compressed files as they are, hashed names kept for good.
-- **Test:** `node app/scripts/test-web.mjs <out> [server]` (CI job "App tests (Exact, web)").
+- **Test:** `node app/scripts/test-web.mjs <out> [server]` (CI job "App tests (Exact, web)"), and `test-offline.mjs` beside it.
 - **`modules/notient/web/index.mjs`:** the Swift module's operations in the browser. Login and settings in localStorage `notient3.*`; the page's own address is the server (`home`).
 - **Colours:** a web style takes values from a fixed set only: `web/paints.mjs` has 24, any other colour shows as the nearest.
 - **Drags** (cards, notes): done by `innerDrags` in the web module, sent through `fileDrops` as `status` `card` (`images` = task, `notes` = `section<TAB>before`) or `note` (`notes` = folder). `web-source.mjs` strips the native ones.

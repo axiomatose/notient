@@ -99,8 +99,14 @@ try {
   await call('POST', '/tasks', { listId: list.id, title: 'Made elsewhere' });
   check('a change made elsewhere shows by itself', await until(() => page.locator('text="Made elsewhere"').first().isVisible(), 5000));
 
-  await page.click('[aria-label="List options"]');
-  const menu = await until(async () => (await page.locator('[popover]:popover-open').first().boundingBox())?.x > 700);
+  const menu = await until(async () => {
+    const shown = page.locator('[popover]:popover-open').first();
+    if (!(await shown.isVisible())) await page.click('[aria-label="List options"]');
+    await page.waitForTimeout(500); // the list may be read again just now, which draws the menu anew
+    if ((await shown.isVisible()) && (await shown.boundingBox()).x > 700) return true;
+    await page.keyboard.press('Escape'); // on a slow computer it can open more than a second after the click, and then in the middle
+    return false;
+  });
   check('a menu opens at its button', menu);
 
   await page.keyboard.press('Escape');
@@ -112,6 +118,15 @@ try {
 
   // Planning: a start date, a repeat, a saved filter, and several tasks changed at once.
   const id = (name) => `[data-testid="${name}"]`;
+  // A menu opened while its page is being read again is drawn anew, closed: it is asked for once more.
+  const openMenu = (button, item) => until(async () => (await page.locator(id(item)).first().isVisible()) || (await page.click(id(button)), await page.waitForTimeout(500), page.locator(id(item)).first().isVisible()));
+  const choose = async (button, item) => {
+    for (let i = 0; i < 4; i++) {
+      await openMenu(button, item);
+      if (await page.locator(id(item)).first().click({ timeout: 2000 }).then(() => true, () => false)) return;
+    }
+    throw new Error(`${item} could not be chosen`);
+  };
   const iso = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const at = (days) => Date.parse(`${iso(days)}T09:00:00`);
   const plan = (await call('POST', '/task-lists', { name: 'Plans' })).list;
@@ -124,13 +139,10 @@ try {
   await page.click(id(`task-open-${roses.id}`));
   await page.click(id('panel-start-add'));
   check('a start date is saved', await until(async () => (await row('Prune roses')).startAt === at(0)), await row('Prune roses'));
-  await page.click(id('panel-repeat-open'));
-  await page.click(id('panel-repeat-custom'));
+  await choose('panel-repeat-open', 'panel-repeat-custom');
   check('a custom repeat starts at every 2 days', await until(async () => (await row('Prune roses')).recurrence === 'FREQ=DAILY;INTERVAL=2'));
-  await page.click(id('panel-unit-open'));
-  await page.click(id('panel-unit-WEEKLY'));
-  await page.click(id('panel-every-open'));
-  await page.click(id('panel-every-3'));
+  await choose('panel-unit-open', 'panel-unit-WEEKLY');
+  await choose('panel-every-open', 'panel-every-3');
   await page.click(id('panel-repeat-done'));
   check('it repeats every 3 weeks from the day it is done', await until(async () => (await row('Prune roses')).recurrence === 'FREQ=WEEKLY;INTERVAL=3;FROM=DONE'), await row('Prune roses'));
   check('the menu says so', await until(() => page.locator(id('panel-repeat-open')).getByText('Every 3 weeks').isVisible()));
@@ -258,11 +270,16 @@ try {
   await shot('callout');
   await page.click(id('view-fold-0'));
   check('a heading folds what is under it', (await gone('view-head-9')) && (await page.locator(id('view-head-15')).isVisible()));
-  await page.click(id('note-outline-open'));
+  await openMenu('note-outline-open', 'outline-12');
   await shot('outline');
   await page.click(id('outline-12'));
   check('the outline unfolds and goes to a heading', await seen('view-head-12'));
-  await page.click(id('note-outline-open'));
+  // (Scrolled down, the bar with the button is away: it comes back on the way up.)
+  await until(async () => {
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(0, -120);
+    return page.click(id('note-outline-open'), { timeout: 1000 }).then(() => true);
+  });
   await page.click(`${id('note-outline')} >> text="Leaves"`);
   check('and scrolls to one further down', await until(async () => { const box = await page.locator(id('note-body-view')).getByText('Leaves').boundingBox(); return box && box.y > 0 && box.y < 800; }));
   await page.locator(id('view-note-link-1-p2')).click();
@@ -298,8 +315,7 @@ try {
   await page.click(id('task-from-note'));
   await until(() => page.url().endsWith(`/note/${shed.id}`));
 
-  await page.click(id('note-more'));
-  await page.click(id('note-history-open'));
+  await choose('note-more', 'note-history-open');
   const versions = page.locator('[data-testid^="history-"]').filter({ hasText: / words? · / });
   await versions.last().waitFor();
   await shot('history');
@@ -310,8 +326,7 @@ try {
   check('and brought back', await until(async () => (await text(shed)) === 'Old and green.'), await text(shed));
   check('on the page too', await until(async () => (await page.locator(id('note-body-view')).innerText()).trim() === 'Old and green.'));
 
-  await page.click(id('note-more'));
-  await page.click(id('note-history-open'));
+  await choose('note-more', 'note-history-open');
   await versions.first().waitFor();
   await page.click(id(`side-note-${garden.id}`));
   check('another note does not keep the versions of the one before', (await until(() => page.url().endsWith(`/note/${garden.id}`))) && (await gone('history-back')));

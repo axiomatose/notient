@@ -108,17 +108,56 @@ export async function signedOut() {
   return keep('login', {});
 }
 
-// The offline copy can be larger than localStorage takes: the browser's cache storage holds it, where the page is https.
+// What is kept for a lost connection, and the changes that wait for the server. IndexedDB: larger than localStorage takes,
+// there on plain http too, and one step for all of the browser's tabs.
+let opened = null;
+const cacheStore = async (mode, work) => {
+  opened ??= new Promise((ok, no) => {
+    const ask = indexedDB.open(NAME, 1);
+    ask.onupgradeneeded = () => ask.result.createObjectStore('cache');
+    ask.onsuccess = () => {
+      ask.result.onversionchange = () => ask.result.close();
+      ok(ask.result);
+    };
+    ask.onerror = () => no(ask.error);
+  });
+  opened.catch(() => (opened = null));
+  const run = (await opened).transaction('cache', mode);
+  const answer = work(run.objectStore('cache'));
+  return new Promise((ok, no) => {
+    run.oncomplete = () => ok(answer());
+    run.onabort = run.onerror = () => no(run.error);
+  });
+};
+globalThis.caches?.delete(NAME).catch(() => {}); // where the notes were kept before
+
 export async function saveCache({ name, text }) {
-  if (!globalThis.caches) return false;
-  await (await caches.open(NAME)).put(`/${NAME}-cache/${encodeURIComponent(name)}`, new Response(text));
-  return true;
+  return cacheStore('readwrite', (all) => (all.put(text, name), () => true)).catch(() => false);
 }
 
 export async function loadCache({ name }) {
-  if (!globalThis.caches) return '';
-  const found = await (await caches.open(NAME)).match(`/${NAME}-cache/${encodeURIComponent(name)}`);
-  return found ? found.text() : '';
+  return cacheStore('readonly', (all) => {
+    const found = all.get(name);
+    return () => found.result ?? '';
+  }).catch(() => '');
+}
+
+/** Writes `text` only over `before`, in one step: false when something else was written since it was read (see Notient.swift). */
+export async function swapCache({ name, before, text }) {
+  return cacheStore('readwrite', (all) => {
+    let same = false;
+    const found = all.get(name);
+    found.onsuccess = () => {
+      same = (found.result ?? '') === before;
+      if (same) all.put(text, name);
+    };
+    return () => same;
+  });
+}
+
+/** app.ts has no random numbers. crypto.randomUUID is only there on https. */
+export async function newId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** What a callback reports, as the async iterator a module stream is. */

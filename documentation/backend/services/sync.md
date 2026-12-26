@@ -79,10 +79,7 @@ Auth: Required
 - Separate from API rate limiter
 
 ### Offline Support
-- Client stores records in IndexedDB
-- Queues changes while offline
-- Auto-sync on reconnect
-- Background sync via Service Worker
+- The apps do not use `/sync`: they keep answers and a queue of their own ([offline.md](../../frontend/offline.md))
 
 ## Sync Flow
 1. Client sends device ID in header

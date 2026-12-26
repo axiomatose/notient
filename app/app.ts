@@ -16,6 +16,9 @@ import {
   saveServerSource,
   signOutSource,
   loadNotesSource,
+  loadWaitingSource,
+  sendWaitingSource,
+  settleWaitingSource,
   createNoteDraftSource,
   updateNoteSource,
   patchNoteSource,
@@ -451,6 +454,16 @@ export function removeAvatar(): Promise<Result<'removeAvatar'>> {
 }
 export function changePassword(current: string, next: string): Promise<Result<'changePassword'>> {
   return run(changePasswordSource, [current, next]);
+}
+// Changes that wait for the server (documentation/frontend/offline.md).
+export function loadWaiting(): Promise<Result<'loadWaiting'>> {
+  return run(loadWaitingSource, []);
+}
+export function sendWaiting(): Promise<Result<'sendWaiting'>> {
+  return run(sendWaitingSource, []);
+}
+export function settleWaiting(what: string, key: string): Promise<Result<'settleWaiting'>> {
+  return run(settleWaitingSource, [what, key]);
 }
 export function loadPrefs(): Promise<Result<'loadPrefs'>> {
   return run(loadPrefsSource, []);

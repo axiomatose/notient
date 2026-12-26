@@ -71,9 +71,11 @@ const updateSchema = z
     sortOrder: z.number().finite().nullable().optional(),
     deletedAt: z.number().nonnegative().nullable().optional(),
     utcOffset: offsetSchema.optional(),
+    // The due date a repeating task was ticked for, sent with a tick that waited on a device: it moves on from that date once.
+    doneFor: z.number().finite().nullable().optional(),
   })
   .refine(
-    ({ utcOffset, ...data }) =>
+    ({ utcOffset, doneFor, ...data }) =>
       Object.values(data).some(
         (value) => value !== undefined,
       ),
@@ -349,6 +351,14 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
       const userId = access.writeAs(access.forList(input.listId, req.auth.userId), req.auth.userId);
       checkAssignees(input.listId, input);
 
+      // The same task again, by an app that never got the answer: it stays as it is by now, and a repo gets no second issue.
+      const there = input.id ? repos.tasks.findAnyById(input.id) : null;
+      if (there) {
+        if (there.userId !== userId || !access.forTask(there.id, req.auth.userId)) throw new HttpError(409, "That id is taken", "id_taken");
+        res.json({ task: there });
+        return;
+      }
+
       const timestamp = Date.now();
       // Notes given with a new task are its first note, by whoever made it.
       const { notes: firstNote, ...fields } = input;
@@ -494,7 +504,7 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
 
   /** One task's change, as PATCH and the bulk call make it: access, repeats, the repo behind a card, notices, subtasks. */
   async function change(id, fields, { userId: me, deviceId }) {
-    const { utcOffset, ...input } = fields;
+    const { utcOffset, doneFor, ...input } = fields;
     const userId = access.writeAs(access.forTask(id, me), me);
     if (given(input).length > 0) checkAssignees(input.listId ?? repos.tasks.findAnyById(id)?.listId, input);
 
@@ -516,6 +526,11 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
         current.dueAt !== null &&
         isRepeating(current.recurrence)
       ) {
+        // This tick has been counted already: the task stands on a later date.
+        if (doneFor !== undefined && doneFor !== current.dueAt) {
+          const { isDone: _done, sectionId: _section, ...others } = input;
+          return Object.keys(others).length === 0 ? current : change(id, others, { userId: me, deviceId });
+        }
         const offset = utcOffset ?? (current.dueHasTime ? 0 : offsetOfAllDay(current.dueAt));
         const dueAt = nextDueAt(current.dueAt, current.recurrence, Date.now(), offset);
         const shift = dueAt - current.dueAt;
