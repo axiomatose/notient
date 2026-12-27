@@ -22,11 +22,13 @@ Uploaded images (avatars, note images, task images, backgrounds) are stored on l
 - `GET /files/*splat` in `server/src/server.js`
 - No auth: keys are nanoid-unguessable (the unguessable key is the access control)
 - `Cache-Control: public, max-age=31536000, immutable` (unique key per upload)
+- Not png, jpg, webp or gif: `Content-Disposition: attachment`, `nosniff`, CSP `sandbox` (never opened on the app's own address)
 - Mounted before rate limiters so image loads don't consume API quota
 
 ### Key Formats
 - Avatars: `profiles/{userId}/avatar.jpg` (URL in `users.avatar_url`)
 - Note images: `notes/{noteId}/{nanoid}.{ext}` (URL inside note HTML/markdown)
+- Shared files: `shared/{hash of user and file id}/{name}`
 - Task images: `tasks/{nanoid}.{ext}` (`task_attachments.url`, `file_path`)
 - Backgrounds: `backgrounds/{nanoid}.{ext}` (URL client-side only)
 
@@ -39,6 +41,7 @@ Uploaded images (avatars, note images, task images, backgrounds) are stored on l
 
 ### Upload Endpoints
 - `POST /uploads/images` (multipart `image`, optional `noteId`) → `{ success, file: { url, name, size, type } }`
+- `PUT /uploads/files/:id?name=` (raw body, any type, 25 MB; repeatable) → `{ success, file: { url, image, size } }` ([sharing](../frontend/sharing.md))
 - `POST /uploads/backgrounds` (multipart `background`) → same + `uploadedAt`
 - `POST /profile/avatar` (multipart `avatar`) → profile JSON
 - Task image/file posts under `/task-attachments` → attachment JSON

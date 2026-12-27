@@ -7,7 +7,7 @@
  *
  * Builds from a copy of the app (android-source.mjs makes it one that Android takes), signed with this computer's test key.
  * Exact makes an icon of one flat picture; ours has layers and takes the phone's theme colours, so it goes in once Exact has
- * checked its own build (`dress`). An update needs the same or a higher `--build` than the app it replaces.
+ * checked its own build (`dress`), and so does the page other apps share to. An update needs the same or a higher `--build` than the app it replaces.
  * `--id` and `--name` make a test app that sits beside the real one. A `--server` that is plain http, for a test server on
  * this computer (`adb reverse`), is allowed in that build only. `--quick` leaves out the optimising. The builder's own default
  * (`--profile web`) makes an app whose JavaScript engine crashes at launch.
@@ -46,6 +46,9 @@ function sdkThatKeeps(kept) {
   mkdirSync(mine, { recursive: true });
   for (const f of readdirSync(sdk)) if (f !== 'build-tools') symlinkSync(join(sdk, f), join(ours, f));
   for (const f of readdirSync(tools)) if (f !== 'aapt2') symlinkSync(join(tools, f), join(mine, f));
+  // Where other apps share to Notient (ShareActivity.kt): Exact lets a module bring no activity.
+  const kinds = ['SEND', 'SEND_MULTIPLE'].map((action) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>`).join('');
+  const sheet = `<activity android:name="exact.local.notient.ShareActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:windowSoftInputMode="stateHidden|adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|locale">${kinds}</activity>`;
   const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
   writeFileSync(join(mine, 'aapt2'), `#!/bin/bash
 real=${quote(join(tools, 'aapt2'))}
@@ -54,7 +57,7 @@ real=${quote(join(tools, 'aapt2'))}
 again=() was= ours=
 for a in "$@"; do
   if [ "$was" = -o ]; then case "$a" in */unsigned.apk) ours=1 ;; esac; again+=(${quote(kept)})
-  elif [ "$was" = --manifest ]; then sed 's/<application/<application android:icon="@mipmap\\/icon"/' "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
+  elif [ "$was" = --manifest ]; then sed -e 's/<application/<application android:icon="@mipmap\\/icon"/' -e ${quote(`s~</application>~${sheet}</application>~`)} "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
   else again+=("$a"); fi
   was=$a
 done

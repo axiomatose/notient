@@ -113,12 +113,14 @@ final class NotientModule: ExactModule {
     }
     Self.reading = [:]
     Self.login = ["server": base, "token": args.token]
+    Inbox.keep(login: Self.login)
     return Self.write("login", Self.login)
   }
 
   func signedOut(context: CallContext, args: LocalNotient_SignedOutArgs) async throws -> Bool {
     Self.reading = [:]
     Self.login = [:]
+    Inbox.keep(login: [:])
     return Self.write("login", [:])
   }
 
@@ -225,6 +227,41 @@ final class NotientModule: ExactModule {
   /// app.ts has no random numbers.
   func newId(context: CallContext, args: LocalNotient_NewIdArgs) async throws -> String {
     UUID().uuidString.lowercased()
+  }
+
+  // MARK: shared from other apps (Inbox.swift)
+
+  /// What the share sheet offers, as `{server, email, notes, lists}`. The login goes along: it may be from before there was a sheet.
+  func tellShare(context: CallContext, args: LocalNotient_TellShareArgs) async throws -> Bool {
+    Inbox.keep(login: Self.login)
+    return Inbox.keep(places: args.places)
+  }
+
+  /// This person's shares the server does not have yet, as `[{id, title, error}]`.
+  func shared(context: CallContext, args: LocalNotient_SharedArgs) async throws -> String {
+    guard let base = Self.origin(args.server) else { return "[]" }
+    let rows = Inbox.items(server: base, email: args.email).map { ["id": $0.id, "title": $0.title, "error": $0.error] }
+    return String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+  }
+
+  /// Sends them, oldest first, until the server is away; how many it settled.
+  func sendShared(context: CallContext, args: LocalNotient_SendSharedArgs) async throws -> Double {
+    guard let base = Self.origin(args.server) else { return 0 }
+    // One login for all: somebody else may sign in meanwhile.
+    let login = Self.login
+    var settled = 0.0
+    for item in Inbox.items(server: base, email: args.email) where item.error.isEmpty {
+      if await Inbox.send(item.id, login: login) == .waits { break }
+      settled += 1
+    }
+    if settled > 0 { Self.reading = [:] }
+    return settled
+  }
+
+  /// A refused share is sent once more ("again") or given up ("drop").
+  func settleShared(context: CallContext, args: LocalNotient_SettleSharedArgs) async throws -> Bool {
+    if args.what == "again" { Inbox.again(args.id) } else { Inbox.drop(args.id) }
+    return true
   }
 
   // MARK: files
@@ -831,18 +868,6 @@ final class NotientModule: ExactModule {
     }
   }
 #endif
-
-/// A redirect to another host or to plain http would carry the token along, so it is not followed.
-private final class SameHostRedirects: NSObject, URLSessionTaskDelegate {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest
-  ) async -> URLRequest? {
-    let old = task.originalRequest?.url
-    let new = request.url
-    return old?.host == new?.host && old?.port == new?.port && old?.scheme == new?.scheme ? request : nil
-  }
-}
 
 #if os(macOS)
   /// Lies over the whole page and takes files from other apps. Clicks go through it, and so do the page's own drags, which

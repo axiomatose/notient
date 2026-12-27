@@ -142,6 +142,12 @@ export async function loadCache({ name }) {
   }).catch(() => '');
 }
 
+// A browser's page is not in the list of what can be shared to (documentation/frontend/sharing.md).
+export const tellShare = async () => false;
+export const shared = async () => '[]';
+export const sendShared = async () => 0;
+export const settleShared = async () => false;
+
 /** Writes `text` only over `before`, in one step: false when something else was written since it was read (see Notient.swift). */
 export async function swapCache({ name, before, text }) {
   return cacheStore('readwrite', (all) => {

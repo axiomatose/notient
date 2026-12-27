@@ -6,7 +6,7 @@
  * is laid over every answer until it is sent, and goes out in order. app.ts keeps nothing between calls and has several under
  * way at a time, so the queue is only ever changed in one step (`swapCache`).
  */
-import { loadCache, newId, openStore, saveCache, send, swapCache } from './platform';
+import { loadCache, newId, openStore, saveCache, send, sendShared, settleShared, shared, swapCache, tellShare } from './platform';
 import type { Store } from './platform';
 
 type Row = Record<string, unknown>;
@@ -202,7 +202,8 @@ const differs = (body: Row, row: Row): Row => Object.fromEntries(Object.entries(
 async function waitable(who: string, method: string, path: string, body: string): Promise<Fresh | null> {
   const [, kinds, rawId] = path.split('/');
   const kind = kinds === 'notes' ? 'note' : kinds === 'tasks' ? 'task' : '';
-  const asked = parsed(body);
+  // (Which text it was made from is kept as `bases` here.)
+  const asked = without(parsed(body), ['baseMarkdown']);
   const fresh = method === 'POST' && rawId === undefined && text(asked.id) !== '';
   if (kind === '' || path.includes('?') || path.split('/').length > 3 || (!fresh && (method !== 'PATCH' || rawId === undefined))) return null;
   const id = fresh ? text(asked.id) : decodeURIComponent(rawId ?? '');
@@ -298,8 +299,15 @@ function answered(q: Queue, w: Waiting, got: { status: number; body: string }): 
 /** Taken for sending: what goes next is marked before it goes, so that a send that is cut off is known. */
 const going = (q: Queue, busy: number): Queue => ({ ...q, busy: q.waiting.length === 0 ? 0 : busy, waiting: q.waiting.map((w, i) => (i === 0 ? { ...w, out: true } : w)) });
 
-/** Sends what waits, in order, until it is done or the server is away. Only one call does so at a time. Says how many it settled. */
+/** Sends what waits here, then what other apps shared to Notient (documentation/frontend/sharing.md). Says how many it settled. */
 export async function sendWaiting(): Promise<number> {
+  const settled = await sendChanges();
+  const store = await openStore();
+  return whoIs(store) === '' ? settled : settled + (await sendShared({ server: store.server, email: store.get('email') }));
+}
+
+/** In order, until it is done or the server is away. Only one call does so at a time. */
+async function sendChanges(): Promise<number> {
   const who = whoIs(await openStore());
   if (who === '') return 0;
   let mine = 0;
@@ -332,6 +340,19 @@ export async function sendWaiting(): Promise<number> {
   return settled;
 }
 
+/** What can be chosen where something is shared to Notient: titles of notes, newest first, and lists that are no repo's board. */
+async function tellPlaces(store: Store, who: string): Promise<void> {
+  try {
+    const tagged = (n: Row): boolean => Array.isArray(n.tags) && n.tags.includes('vault');
+    const when = (n: Row): number => (typeof n.updatedAt === 'number' ? n.updatedAt : 0);
+    const notes = rowsOf(parsed(await kept(who, NOTES)).notes).filter((n) => there(n) && !tagged(n)).sort((a, b) => when(b) - when(a)).slice(0, 1000);
+    const mayWrite = (l: Row): boolean => l.permission !== 'read' && l.permission !== 'view';
+    const lists = (await listsOf(who)).filter((l) => there(l) && typeof l.provider !== 'string' && mayWrite(l));
+    const row = (r: Row, name: unknown): { id: string; name: string } => ({ id: text(r.id), name: text(name).trim() === '' ? 'Untitled' : text(name) });
+    await tellShare({ places: JSON.stringify({ server: store.server, email: store.get('email'), notes: notes.map((n) => row(n, n.title)), lists: lists.map((l) => row(l, l.name)) }) });
+  } catch { /* best effort */ }
+}
+
 // --- The app's requests
 
 /** One request. A read is answered from what was kept when the server is away (`stale`); a change then waits (`waits`). */
@@ -352,6 +373,7 @@ export async function ask(store: Store, method: string, path: string, body: stri
     if (got.status !== 200) return got;
     // (What waits is not sent from here: Exact drops a read that is asked for again, and the send would stop halfway.)
     await keep(who, path, got.body);
+    if ([NOTES, '/task-lists', SHARED].includes(path)) await tellPlaces(store, who);
     return { ...got, body: await lay(who, path, got.body, await readQueue(who)) };
   }
   const waiting = (await readQueue(who)).waiting.length > 0;
@@ -359,7 +381,7 @@ export async function ask(store: Store, method: string, path: string, body: stri
   let out = false;
   if (w === null) {
     // It may be about something that still waits: that goes first.
-    if (waiting) await sendWaiting();
+    if (waiting) await sendChanges();
     if (waiting && (await readQueue(who)).waiting.length > 0) return { status: 0, body: '', stale: false, waits: false };
     const got = as(await send(store, method, path, body));
     if (got.status !== 0) {
@@ -376,17 +398,22 @@ export async function ask(store: Store, method: string, path: string, body: stri
 
 // --- What the app shows of it
 
-export type WaitingNow = { owner: string; count: number; ids: string[]; refused: { key: string; title: string; error: string }[]; copies: { key: string; id: string; copyId: string; title: string }[] };
+const CAME = 'shared:'; // before the id of what another app shared
+/** `came`: how many of `count` another app shared. */
+export type WaitingNow = { owner: string; count: number; came: number; ids: string[]; refused: { key: string; title: string; error: string }[]; copies: { key: string; id: string; copyId: string; title: string }[] };
 export async function waitingNow(store: Store): Promise<WaitingNow> {
   const who = whoIs(store);
-  if (who === '') return { owner: '', count: 0, ids: [], refused: [], copies: [] };
+  if (who === '') return { owner: '', count: 0, came: 0, ids: [], refused: [], copies: [] };
   const q = await readQueue(who);
   const ids = [...new Set(q.waiting.map((w) => w.id))];
+  const came = JSON.parse(await shared({ server: store.server, email: store.get('email') })) as { id: string; title: string; error: string }[];
+  const fresh = came.filter((c) => c.error === '').length;
   return {
     owner: store.get('email'),
-    count: ids.length,
+    count: ids.length + fresh,
+    came: fresh,
     ids,
-    refused: q.refused.map((r) => ({ key: r.key, title: r.title.trim() === '' ? 'Untitled' : r.title, error: r.error })),
+    refused: [...q.refused.map((r) => ({ key: r.key, title: r.title.trim() === '' ? 'Untitled' : r.title, error: r.error })), ...came.filter((c) => c.error !== '').map((c) => ({ key: `${CAME}${c.id}`, title: c.title, error: c.error }))],
     copies: q.copies.map((c) => ({ key: c.key, id: c.id, copyId: c.copyId, title: c.title.trim() === '' ? 'Untitled' : c.title })),
   };
 }
@@ -394,6 +421,11 @@ export async function waitingNow(store: Store): Promise<WaitingNow> {
 export async function settleRefused(store: Store, what: string, key: string): Promise<void> {
   const who = whoIs(store);
   if (who === '') return;
+  if (key.startsWith(CAME)) {
+    await settleShared({ id: key.slice(CAME.length), what });
+    if (what === 'again') await sendWaiting();
+    return;
+  }
   await change(who, (q) => {
     if (what === 'seen') return { ...q, copies: q.copies.filter((c) => c.key !== key) };
     const back = what === 'again' ? q.refused.filter((r) => r.key === key).map((r): Waiting => ({ key: r.key, rev: r.rev + 1, kind: r.kind, id: r.id, method: r.method, body: r.body, bases: r.bases, out: true, title: r.title, copyId: r.copyId, tries: 0, at: r.at })) : [];

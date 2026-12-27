@@ -46,7 +46,7 @@ export type SourceMap = {
   signOut: { args: []; result: { ok: boolean; error: string } };
   loadNotes: { args: []; result: { owner: string; notes: { id: string; title: string; body: string; isPinned: boolean; tags: string[]; folder: string; updatedAt: number; deletedAt: number; version: number; links: string[]; preview: string }[]; folders: string[]; tags: string[]; stale: boolean } };
   createNoteDraft: { args: [string, string, string, string[], boolean]; result: { ok: boolean; error: string; id: string; title: string; body: string } };
-  updateNote: { args: [string, string, string, boolean, string[], string]; result: { ok: boolean; error: string; id: string; title: string; body: string } };
+  updateNote: { args: [string, string, string, boolean, string[], string, string, boolean]; result: { ok: boolean; error: string; id: string; title: string; body: string; added: string } };
   loadWaiting: { args: []; result: WaitingNow };
   sendWaiting: { args: []; result: { ok: boolean; error: string } };
   settleWaiting: { args: [string, string]; result: { ok: boolean; error: string } };

@@ -2,8 +2,9 @@
  * Component: signing the iPhone and iPad build for the App Store and TestFlight
  * Documentation: documentation/frontend/exact3-data.md
  *
- * usage: node scripts/sign-ios.mjs <Notient.app> <profile.mobileprovision> <out.ipa> [--validate | --upload]
+ * usage: node scripts/sign-ios.mjs <Notient.app> <profile.mobileprovision>... <out.ipa> [--validate | --upload]
  *
+ * One profile for the app and one for each program inside it (the share sheet); which is whose is in the profiles.
  * Takes the unsigned app of `build-ios.mjs --device`. Adds what Apple wants of a store build and Exact leaves out (the SDK's
  * keys in Info.plist, the privacy list), then signs it with the certificate on this Mac that the profile names.
  * --validate asks Apple whether it would take the build; --upload does that and then sends it to TestFlight. Both read
@@ -18,11 +19,12 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
-const [source, profile, out] = args.filter((a) => !a.startsWith('--')).map((a) => resolve(a));
+const paths = args.filter((a) => !a.startsWith('--')).map((a) => resolve(a));
+const [source, profiles, out] = [paths[0], paths.slice(1, -1), paths.at(-1)];
 const send = args.includes('--upload');
 const check = send || args.includes('--validate');
 const { ASC_KEY_ID: key, ASC_ISSUER_ID: issuer } = process.env;
-if (!out) throw new Error('usage: sign-ios.mjs <Notient.app> <profile.mobileprovision> <out.ipa> [--validate | --upload]');
+if (profiles.length === 0) throw new Error('usage: sign-ios.mjs <Notient.app> <profile.mobileprovision>... <out.ipa> [--validate | --upload]');
 if (check && !(key && issuer)) throw new Error('sign-ios: set ASC_KEY_ID and ASC_ISSUER_ID');
 
 const run = (cmd, ...rest) => execFileSync(cmd, rest, { encoding: 'utf8', maxBuffer: 1 << 26 }).trim();
@@ -32,21 +34,16 @@ try {
   const app = join(tmp, 'Payload', basename(source));
   mkdirSync(dirname(app));
   run('ditto', source, app);
-  const plist = join(app, 'Info.plist');
-  const id = run('plutil', '-extract', 'CFBundleIdentifier', 'raw', plist);
-
-  // The profile holds dates and certificates, which JSON can't, so each part is taken out on its own.
-  const about = join(tmp, 'profile.plist');
-  run('security', 'cms', '-D', '-i', profile, '-o', about);
-  const rights = JSON.parse(run('plutil', '-extract', 'Entitlements', 'json', '-o', '-', about));
-  const team = rights['com.apple.developer.team-identifier'];
-  if (rights['application-identifier'] !== `${team}.${id}`) throw new Error(`sign-ios: the profile is for ${rights['application-identifier']}, the app is ${id}`);
-  if (rights['keychain-access-groups']) rights['keychain-access-groups'] = [`${team}.${id}`]; // the profile allows every group of the team
   const mine = run('security', 'find-identity', '-v', '-p', 'codesigning');
-  const named = Array.from({ length: Number(run('plutil', '-extract', 'DeveloperCertificates', 'raw', about)) }, (_, i) =>
-    createHash('sha1').update(Buffer.from(run('plutil', '-extract', `DeveloperCertificates.${i}`, 'raw', about), 'base64')).digest('hex').toUpperCase());
-  const who = named.find((hash) => mine.includes(hash));
-  if (!who) throw new Error("sign-ios: none of the profile's certificates is on this Mac");
+  // A profile holds dates and certificates, which JSON can't, so each part is taken out on its own.
+  const known = profiles.map((path, i) => {
+    const about = join(tmp, `profile-${i}.plist`);
+    run('security', 'cms', '-D', '-i', path, '-o', about);
+    const rights = JSON.parse(run('plutil', '-extract', 'Entitlements', 'json', '-o', '-', about));
+    const named = Array.from({ length: Number(run('plutil', '-extract', 'DeveloperCertificates', 'raw', about)) }, (_, at) =>
+      createHash('sha1').update(Buffer.from(run('plutil', '-extract', `DeveloperCertificates.${at}`, 'raw', about), 'base64')).digest('hex').toUpperCase());
+    return { path, rights, who: named.find((hash) => mine.includes(hash)) };
+  });
 
   const [sdk, sdkBuild] = ['--show-sdk-version', '--show-sdk-build-version'].map((what) => run('xcrun', '--sdk', 'iphoneos', what));
   const [, major, minor, patch = '0', xcode] = run('xcodebuild', '-version').match(/^Xcode (\d+)\.(\d+)(?:\.(\d+))?\s+Build version (\S+)/);
@@ -67,17 +64,29 @@ try {
     LSRequiresIPhoneOS: true,
     UIRequiredDeviceCapabilities: ['arm64'],
   };
-  for (const [name, value] of Object.entries(keys)) run('plutil', '-replace', name, '-json', JSON.stringify(value), plist);
-  copyFileSync(join(here, 'ios-privacy.xcprivacy'), join(app, 'PrivacyInfo.xcprivacy'));
-  copyFileSync(profile, join(app, 'embedded.mobileprovision'));
-  run('xattr', '-cr', app);
-
-  const entitlements = join(tmp, 'entitlements.plist');
-  writeFileSync(entitlements, JSON.stringify(rights));
-  run('plutil', '-convert', 'xml1', entitlements);
-  const frameworks = join(app, 'Frameworks');
-  if (existsSync(frameworks)) for (const f of readdirSync(frameworks)) run('codesign', '-f', '-s', who, '--timestamp=none', join(frameworks, f));
-  run('codesign', '-f', '-s', who, '--entitlements', entitlements, '--generate-entitlement-der', '--timestamp=none', app);
+  function sign(bundle) {
+    const plist = join(bundle, 'Info.plist');
+    const id = run('plutil', '-extract', 'CFBundleIdentifier', 'raw', plist);
+    const mineOf = (p) => `${p.rights['com.apple.developer.team-identifier']}.${id}`;
+    const profile = known.find((p) => p.rights['application-identifier'] === mineOf(p));
+    if (!profile) throw new Error(`sign-ios: no profile for ${id}; there are: ${known.map((p) => p.rights['application-identifier']).join(', ')}`);
+    if (!profile.who) throw new Error(`sign-ios: none of the certificates in ${id}'s profile is on this Mac`);
+    const rights = { ...profile.rights };
+    if (rights['keychain-access-groups']) rights['keychain-access-groups'] = [mineOf(profile)]; // the profile allows every group of the team
+    for (const [name, value] of Object.entries(keys)) run('plutil', '-replace', name, '-json', JSON.stringify(value), plist);
+    copyFileSync(join(here, 'ios-privacy.xcprivacy'), join(bundle, 'PrivacyInfo.xcprivacy'));
+    copyFileSync(profile.path, join(bundle, 'embedded.mobileprovision'));
+    run('xattr', '-cr', bundle);
+    const entitlements = join(tmp, 'entitlements.plist');
+    writeFileSync(entitlements, JSON.stringify(rights));
+    run('plutil', '-convert', 'xml1', entitlements);
+    for (const f of inside(bundle, 'Frameworks')) run('codesign', '-f', '-s', profile.who, '--timestamp=none', f);
+    run('codesign', '-f', '-s', profile.who, '--entitlements', entitlements, '--generate-entitlement-der', '--timestamp=none', bundle);
+  }
+  const inside = (bundle, folder) => (existsSync(join(bundle, folder)) ? readdirSync(join(bundle, folder)).map((f) => join(bundle, folder, f)) : []);
+  // What is inside comes first: the app's own signature covers it.
+  for (const part of inside(app, 'PlugIns')) sign(part);
+  sign(app);
   run('codesign', '--verify', '--deep', '--strict', app);
   rmSync(out, { force: true });
   run('ditto', '-c', '-k', '--norsrc', '--keepParent', dirname(app), out);

@@ -200,8 +200,8 @@ export function loadNotes(): Promise<Result<'loadNotes'>> {
 export function createNoteDraft(title: string, body: string, folder: string, tags: string[], isPinned: boolean): Promise<Result<'createNoteDraft'>> {
   return run(createNoteDraftSource, [title, body, folder, tags, isPinned]);
 }
-export function updateNote(id: string, title: string, body: string, isPinned: boolean, tags: string[], folder: string): Promise<Result<'updateNote'>> {
-  return run(updateNoteSource, [id, title, body, isPinned, tags, folder]);
+export function updateNote(id: string, title: string, body: string, isPinned: boolean, tags: string[], folder: string, base: string, alone: boolean): Promise<Result<'updateNote'>> {
+  return run(updateNoteSource, [id, title, body, isPinned, tags, folder, base, alone]);
 }
 export function patchNote(id: string, isPinned: boolean, tags: string[], folder: string): Promise<Result<'patchNote'>> {
   return run(patchNoteSource, [id, isPinned, tags, folder]);

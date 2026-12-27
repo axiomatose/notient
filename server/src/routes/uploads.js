@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { createHash } from "node:crypto";
+import express, { Router } from "express";
 import { HttpError } from "../errors.js";
 import { fileTypeFromBuffer } from "file-type";
 import logger from "../utils/logger.js";
@@ -6,6 +7,7 @@ import multer from "multer";
 import { nanoid } from "nanoid";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_SHARED_SIZE = 25 * 1024 * 1024; // 25MB
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -62,6 +64,17 @@ const validateFileUpload = async (req, res, next) => {
     next(new HttpError(400, "File validation failed", "validation_failed"));
   }
 };
+
+const rawFile = express.raw({ type: () => true, limit: MAX_SHARED_SIZE });
+
+/** A file's name as part of its address. A picture ends in what it really is, so that it is served as one. */
+function sharedName(asked, ext) {
+  const plain = asked.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  const dot = plain.lastIndexOf(".");
+  const [base, end] = dot > 0 ? [plain.slice(0, dot), plain.slice(dot + 1, dot + 13)] : [plain, ""];
+  const last = ext || end;
+  return `${base.slice(0, 80) || "file"}${last ? `.${last}` : ""}`;
+}
 
 export function createUploadRouter({ repos, requireAuth, storage }) {
   const router = Router();
@@ -124,6 +137,30 @@ export function createUploadRouter({ repos, requireAuth, storage }) {
         });
       } catch (error) {
         logger.error("Upload error", error);
+        next(error);
+      }
+    },
+  );
+
+  // Any file, for a note or a task: a picture to show or a file to link to. The app names it, so that sending it again after a lost
+  // answer puts the same file in the same place, with the same address.
+  router.put(
+    "/files/:id",
+    requireAuth,
+    (req, res, next) => rawFile(req, res, (error) => next(error?.type === "entity.too.large" ? new HttpError(413, "Files can be up to 25 MB", "file_too_large") : error)),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params;
+        if (!/^[A-Za-z0-9-]{20,64}$/.test(id)) throw new HttpError(400, "Invalid file id", "invalid_id");
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, "No file uploaded", "no_file_uploaded");
+        const type = await fileTypeFromBuffer(req.body);
+        const image = Boolean(type) && ALLOWED_MIME_TYPES.has(type.mime);
+        const asked = typeof req.query.name === "string" ? req.query.name : "";
+        // The folder is the sender's own: nobody can write over somebody else's file.
+        const folder = createHash("sha256").update(`${req.auth.userId}/${id}`).digest("hex").slice(0, 40);
+        const url = await storage.uploadSharedFile(folder, sharedName(asked, image ? type.ext : ""), req.body);
+        res.json({ success: 1, file: { url, image, size: req.body.length } });
+      } catch (error) {
         next(error);
       }
     },

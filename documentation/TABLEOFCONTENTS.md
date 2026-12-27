@@ -95,6 +95,7 @@
 - **Page backgrounds (picker, gradients, dot texture)** → [frontend/pages/backgrounds.md](frontend/pages/backgrounds.md)
 - **Exact 3 data layer (native request module, token, offline notes, web, iOS and Android builds, UIKit rules)** → [frontend/exact3-data.md](frontend/exact3-data.md)
 - **Offline editing (kept answers, queue, conflicts, refused changes)** → [frontend/offline.md](frontend/offline.md)
+- **Sharing to Notient from other apps (share sheet, inbox, app group, any file's upload)** → [frontend/sharing.md](frontend/sharing.md)
 - **Forgejo issues as a board (proposal: labels as columns, webhook, outbox)** → [forgejo-board.md](forgejo-board.md)
 - **Templates (start a note/list from a built-in or saved template, save as template, templates table)** → [frontend/pages/templates.md](frontend/pages/templates.md), [backend/database.md](backend/database.md)
 - **Import / drop zones (drop images on a note or task, Markdown files and folders become notes)** → [frontend/pages/import.md](frontend/pages/import.md)
