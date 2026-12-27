@@ -172,9 +172,12 @@ internal object Inbox {
 /** What the share sheet offers, as `{server, email, notes, lists}`. */
 suspend fun tellShare(context: ExactModuleContext, places: String): Boolean {
     val app = app(context)
-    // Never so. Only Android itself opens the share page, by build-android.mjs's manifest, which Exact's shrinker does not see: it
-    // would take the page out as unused.
-    if (places.isEmpty()) onMain { ShareActivity() }
+    // Never so. Only Android itself makes the share page and the widget, by build-android.mjs's manifest, which Exact's shrinker
+    // does not see: it would take them, or how they are made, out as unused.
+    if (places.isEmpty()) onMain {
+        ShareActivity::class.java.getDeclaredConstructor().newInstance()
+        TodayWidget::class.java.getDeclaredConstructor().newInstance()
+    }
     return away { Inbox.keepPlaces(app, places) }
 }
 

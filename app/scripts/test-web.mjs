@@ -380,6 +380,11 @@ try {
   await page.click(id('side-daily'));
   check('and opened again, not made twice', (await until(() => page.url().endsWith(`/note/${daily.id}`))) && (await call('GET', '/notes')).notes.filter((n) => n.folder === 'Daily').length === 1);
 
+  // What the Today widget opens.
+  const [due] = (await call('GET', `/tasks?listId=${plan.id}`)).tasks;
+  await page.goto(`${base}/task-in/${plan.id}/${due.id}`);
+  check('a task opens by the address the widget has', await until(() => page.locator(id('task-title')).inputValue().then((v) => v === due.title, () => false)));
+
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {
   failed += 1;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today widget (documentation/frontend/widgets.md). -->
+<resources>
+    <color name="today_page">#FFFFFF</color>
+    <color name="today_text">#1C1C1E</color>
+    <color name="today_soft">#6B6B70</color>
+    <color name="today_late">#D70015</color>
+    <color name="today_accent">#007AFF</color>
+    <dimen name="today_corner">20dp</dimen>
+    <string name="today_about">Tasks that are overdue or due today</string>
+</resources>

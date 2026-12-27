@@ -25,6 +25,7 @@ routes nav:
     taskList "/tasks/:id"
     editList "/edit-list/:id"
     taskDetail "/task/:id"
+    taskIn "/task-in/:list/:id"
     shareList "/share-list/:id"
     newTask "/new-task"
     newList "/new-list"
@@ -1202,6 +1203,8 @@ fn plural(n: number, one: string, many: string) -> string = `${n} ${n == 1 ? one
 fn repoStats(rows: ForgejoRepos[], id: string) -> string = match rows.filter(r => r.accountId == id).at(0) { case some(r) => r.error != "" ? r.error : r.repos.length == 0 ? "No repos you can write to" : `${plural(r.repos.length, "repo", "repos")}, ${plural(r.open, "open issue", "open issues")}`, case none => "" }
 // "https://forge.example.com/x" as "forge.example.com/x".
 fn hostOf(url: string) -> string = url.replaceAll("https://", "").replaceAll("http://", "")
+// `taskIn` comes from outside (a widget) and names the list too: another one may be open underneath.
+fn isTaskPage(name: string) -> bool = name == "taskDetail" || name == "taskIn"
 fn dotOf(c: string) -> string = c == "" ? "-exact-system-blue" : c
 // "Wednesday, December 23" as "Dec 23": what fits in a phone's bar between its buttons.
 fn shortDay(t: string) -> string = (t.split(", ").at(-1) ?? "").split(" ").map(w => w.slice(0, 3)).join(" ")
@@ -1796,10 +1799,10 @@ component App:
   derive crumbOnNote = top(nav).name == "note" || top(nav).name == "newNote"
   derive crumbFolder = crumbOnList ? (listOf(allLists, openList).folderId == "" ? "Unfiled" : folderNameOf(taskFolders.folders, listOf(allLists, openList).folderId)) : editorFolder == "" ? "Unfiled" : editorFolder
   derive crumbLeaf = crumbOnList ? listName(allLists, openList) : editorTitle.trim() == "" ? "Untitled" : editorTitle.trim()
-  derive listInNav = match stack(nav).filter(e => e.name == "taskList").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive listInNav = match stack(nav).filter(e => e.name == "taskList" || e.name == "taskIn").at(-1) { case some(e) => e.name == "taskIn" ? e.params.list : e.params.id, case none => "" }
   // A task opened by its address has no list under it: its own list stands in.
   derive openList = listInNav != "" ? listInNav : taskHome
-  derive openTask = drawerTask != "" ? drawerTask : match stack(nav).filter(e => e.name == "taskDetail").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive openTask = drawerTask != "" ? drawerTask : match stack(nav).filter(e => isTaskPage(e.name)).at(-1) { case some(e) => e.params.id, case none => "" }
   derive editListId = match stack(nav).filter(e => e.name == "editList").at(-1) { case some(e) => e.params.id, case none => "" }
   derive shareListId = match stack(nav).filter(e => e.name == "shareList").at(-1) { case some(e) => e.params.id, case none => "" }
   derive todayMs = time.epochAtZero + now
@@ -1857,7 +1860,7 @@ component App:
   derive ctxNoteRow = match first(lib.notes.filter(x => x.id == ctxNote)) { case some(n) => n, case none => Note(id="", title="", body="", isPinned=false, tags=[], folder="", updatedAt=0, deletedAt=0, version=0, links=[], preview="") }
   derive ctxCalRow = calOf(calendars.calendars, ctxCal)
   derive ctxRow = match first(tasks.tasks.filter(x => x.id == ctxTask)) { case some(t) => t, case none => blankTask }
-  derive selectedTask = drawerTask != "" ? drawerTask : match stack(nav).filter(e => e.name == "taskDetail").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive selectedTask = drawerTask != "" ? drawerTask : match stack(nav).filter(e => isTaskPage(e.name)).at(-1) { case some(e) => e.params.id, case none => "" }
   derive sectionsSame = sections.owner == session.email && session.email != ""
   derive boardIds = ["none"].concat(sections.sections.map(s => s.id))
   // Room beside the 23rem sidebar: an open column needs 10.5rem (168px) and a gap, a sliver 40px and a gap.
@@ -3687,7 +3690,7 @@ component App:
       sendTask(id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       // The task moved to another list: it no longer belongs to this list's screen.
       let movedAway = listId != openList
-      if movedAway && top(nav).name == "taskDetail":
+      if movedAway && isTaskPage(top(nav).name):
         nav = back(nav)
       if movedAway:
         drawerTask = ""
@@ -3696,7 +3699,7 @@ component App:
     if title.trim() != "":
       sendTask(id, title, notes, url, startDay, dueDay, dueTime, reminder, recurrence, flagged, priority, tags, listId, sectionId)
       drawerTask = ""
-      if top(nav).name == "taskDetail":
+      if isTaskPage(top(nav).name):
         nav = back(nav)
   action afterTaskSaved:
     match taskSaved:
@@ -3710,7 +3713,7 @@ component App:
     send taskDeleted = deleteTask(selectedTask)
     changes = changes.concat([change("gone", selectedTask)])
     drawerTask = ""
-    if top(nav).name == "taskDetail":
+    if isTaskPage(top(nav).name):
       nav = back(nav)
   action addSubtask(listId: string, parentId: string, draft: string):
     if draft.trim() != "":
@@ -6673,10 +6676,10 @@ component App:
                     error="",
                     saving=false
                   )
-              if e.name == "taskDetail":
+              if isTaskPage(e.name):
                 if tasks.owner == session.email:
                   for tk in tasks.tasks.filter(x => x.id == e.params.id) key=`${tk.id}`:
-                    column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="task-edit" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                    column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="task-edit" box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                       TaskEditor(
                         route=e.id,
                         task=unsaved(again, tk),
@@ -7405,7 +7408,7 @@ component App:
                     saving=false
                   )
               if e.name == "newTask":
-                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-task" position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
+                column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-task" box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   TaskEditor(
                     route=e.id,
                     task=taskAgain,

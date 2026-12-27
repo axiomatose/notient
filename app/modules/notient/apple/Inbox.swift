@@ -45,10 +45,11 @@ struct SharePlaces: Codable, Sendable {
 }
 
 enum Inbox {
-  /// The app's own id, in the share sheet too.
+  /// The app's own id, in the share sheet and the widgets too.
   private static let app: String = {
     let id = Bundle.main.bundleIdentifier ?? ""
-    return Bundle.main.bundleURL.pathExtension == "appex" && id.hasSuffix(".share") ? String(id.dropLast(6)) : id
+    guard Bundle.main.bundleURL.pathExtension == "appex", let dot = id.lastIndex(of: ".") else { return id }
+    return String(id[..<dot])
   }()
   private static let group = "group.\(app).share"
 

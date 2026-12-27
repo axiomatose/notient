@@ -11,8 +11,8 @@
  * A device build is an unsigned .ipa, for AppDrop or another signer. `--id` and `--name` make a test app that sits beside
  * the real one.
  *
- * The sheet for sharing to Notient (ios-share, with modules/notient/apple/Inbox.swift) is a second program inside the app, which
- * Exact does not know of; it is built here. It needs an app group, which AppDrop's signing does not give: `--no-share` leaves it out.
+ * The sheet for sharing to Notient (ios-share) and the widgets (ios-widgets) are programs of their own inside the app, which
+ * Exact does not know of; they are built here. They need an app group, which AppDrop's signing does not give: `--no-share` leaves both out.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,36 +55,66 @@ function icon(bundle) {
 
 const read = (plist, key) => execFileSync('plutil', ['-extract', key, 'raw', plist], { encoding: 'utf8' }).trim();
 
-/** The share sheet, as PlugIns/Share.appex. Its versions are the app's: Apple refuses others. */
-function shareSheet(bundle) {
-  const made = join(bundle, 'PlugIns/Share.appex');
+const sdk = device ? 'iphoneos' : 'iphonesimulator';
+const target = `arm64-apple-ios17.0${device ? '' : '-simulator'}`;
+
+/** A program inside the app, as PlugIns/<name>.appex with the id `<app>.<name>`. Its versions are the app's: Apple refuses others. */
+function plugIn(bundle, name, sources, keys, ...flags) {
+  const made = join(bundle, `PlugIns/${name}.appex`);
   mkdirSync(made, { recursive: true });
   const plist = join(bundle, 'Info.plist');
-  const sdk = device ? 'iphoneos' : 'iphonesimulator';
   const info = {
     CFBundleDevelopmentRegion: 'en',
     CFBundleDisplayName: read(plist, 'CFBundleName'),
-    CFBundleExecutable: 'Share',
-    CFBundleIdentifier: `${read(plist, 'CFBundleIdentifier')}.share`,
+    CFBundleExecutable: name,
+    CFBundleIdentifier: `${read(plist, 'CFBundleIdentifier')}.${name.toLowerCase()}`,
     CFBundleInfoDictionaryVersion: '6.0',
-    CFBundleName: 'Share',
+    CFBundleName: name,
     CFBundlePackageType: 'XPC!',
     CFBundleShortVersionString: read(plist, 'CFBundleShortVersionString'),
     CFBundleSupportedPlatforms: [device ? 'iPhoneOS' : 'iPhoneSimulator'],
     CFBundleVersion: read(plist, 'CFBundleVersion'),
     MinimumOSVersion: '17.0',
     NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
-    NSExtension: {
-      NSExtensionPointIdentifier: 'com.apple.share-services',
-      NSExtensionPrincipalClass: 'ShareView',
-      NSExtensionAttributes: { NSExtensionActivationRule: { NSExtensionActivationSupportsText: true, NSExtensionActivationSupportsWebURLWithMaxCount: 1, NSExtensionActivationSupportsImageWithMaxCount: 20, NSExtensionActivationSupportsFileWithMaxCount: 20 } },
-    },
     UIDeviceFamily: [1, 2],
+    ...keys,
   };
   writeFileSync(join(made, 'Info.plist'), JSON.stringify(info));
   execFileSync('plutil', ['-convert', 'xml1', join(made, 'Info.plist')]);
-  execFileSync('xcrun', ['--sdk', sdk, 'swiftc', '-target', `arm64-apple-ios17.0${device ? '' : '-simulator'}`, '-O', '-swift-version', '5', '-enable-bare-slash-regex', '-parse-as-library', '-application-extension', '-module-name', 'Share',
-    join(app, 'scripts/ios-share/ShareSheet.swift'), join(app, 'modules/notient/apple/Inbox.swift'), '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain', '-o', join(made, 'Share')], { stdio: 'inherit' });
+  execFileSync('xcrun', ['--sdk', sdk, 'swiftc', '-target', target, '-O', '-swift-version', '5', '-enable-bare-slash-regex', '-parse-as-library', '-application-extension', '-module-name', name,
+    ...sources.map((f) => join(app, f)), ...flags, '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain', '-o', join(made, name)], { stdio: 'inherit' });
+  return made;
+}
+
+const shareSheet = (bundle) => plugIn(bundle, 'Share', ['scripts/ios-share/ShareSheet.swift', 'modules/notient/apple/Inbox.swift'], {
+  NSExtension: {
+    NSExtensionPointIdentifier: 'com.apple.share-services',
+    NSExtensionPrincipalClass: 'ShareView',
+    NSExtensionAttributes: { NSExtensionActivationRule: { NSExtensionActivationSupportsText: true, NSExtensionActivationSupportsWebURLWithMaxCount: 1, NSExtensionActivationSupportsImageWithMaxCount: 20, NSExtensionActivationSupportsFileWithMaxCount: 20 } },
+  },
+});
+
+/** The widgets. A button in one runs an App Intent, which the system only finds by the description Xcode's own tool makes. */
+function widgets(bundle) {
+  const tmp = mkdtempSync(join(tmpdir(), 'notient-widgets-'));
+  try {
+    const sources = ['scripts/ios-widgets/Widgets.swift', 'modules/notient/apple/Inbox.swift', 'modules/notient/apple/Today.swift'];
+    const [protocols, values, files, lists] = ['protocols.json', 'widgets.swiftconstvalues', 'sources', 'values'].map((f) => join(tmp, f));
+    writeFileSync(protocols, '["AppIntent"]');
+    const made = plugIn(bundle, 'Widgets', sources, {
+      NSExtension: { NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' },
+      NotientScheme: read(join(bundle, 'Info.plist'), 'CFBundleURLTypes.0.CFBundleURLSchemes.0'), // what a tap opens the app with
+    }, '-wmo', '-Xfrontend', '-const-gather-protocols-file', '-Xfrontend', protocols, '-emit-const-values-path', values);
+    writeFileSync(files, sources.map((f) => `${join(app, f)}\n`).join(''));
+    writeFileSync(lists, `${values}\n`);
+    const told = (...cmd) => execFileSync('xcrun', cmd, { encoding: 'utf8' }).trim();
+    execFileSync('xcrun', ['appintentsmetadataprocessor', '--force', '--quiet-warnings', '--module-name', 'Widgets', '--output', made, '--toolchain-dir', resolve(told('--find', 'swiftc'), '../../..'),
+      '--xcode-version', told('xcodebuild', '-version').split(/\s+/).at(-1), '--sdk-root', told('--sdk', sdk, '--show-sdk-path'), '--platform-family', 'iOS', '--deployment-target', '17.0', '--target-triple', target,
+      '--source-file-list', files, '--swift-const-vals-list', lists], { stdio: ['ignore', 'ignore', 'inherit'] });
+    if (!readFileSync(join(made, 'Metadata.appintents/extract.actionsdata'), 'utf8').includes('FinishTask')) throw new Error('build-ios: the widget has no button to check a task off');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -115,7 +145,7 @@ function sign(bundle) {
     writeFileSync(rights, JSON.stringify({ 'com.apple.security.application-groups': [`group.${read(join(bundle, 'Info.plist'), 'CFBundleIdentifier')}.share`] }));
     execFileSync('plutil', ['-convert', 'xml1', rights]);
     if (share) allowGroup(bundle);
-    if (share) for (const part of [join(bundle, 'PlugIns/Share.appex'), bundle]) execFileSync('codesign', ['--force', '--sign', '-', '--entitlements', rights, '--generate-entitlement-der', part], { stdio: 'inherit' });
+    if (share) for (const part of [join(bundle, 'PlugIns/Share.appex'), join(bundle, 'PlugIns/Widgets.appex'), bundle]) execFileSync('codesign', ['--force', '--sign', '-', '--entitlements', rights, '--generate-entitlement-der', part], { stdio: 'inherit' });
     else execFileSync('codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements', bundle], { stdio: 'inherit' });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -147,6 +177,7 @@ try {
     if (build) execFileSync('plutil', ['-replace', 'CFBundleVersion', '-string', build, join(made, 'Info.plist')]);
     icon(made);
     if (share) shareSheet(made);
+    if (share) widgets(made);
     if (!device) sign(made);
     if (device) {
       // An .ipa is a zip with the app in a folder named Payload.

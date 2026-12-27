@@ -7,7 +7,7 @@
  *
  * Builds from a copy of the app (android-source.mjs makes it one that Android takes), signed with this computer's test key.
  * Exact makes an icon of one flat picture; ours has layers and takes the phone's theme colours, so it goes in once Exact has
- * checked its own build (`dress`), and so does the page other apps share to. An update needs the same or a higher `--build` than the app it replaces.
+ * checked its own build (`dress`), and so do the page other apps share to and the widget (android-widget). An update needs the same or a higher `--build` than the app it replaces.
  * `--id` and `--name` make a test app that sits beside the real one. A `--server` that is plain http, for a test server on
  * this computer (`adb reverse`), is allowed in that build only. `--quick` leaves out the optimising. The builder's own default
  * (`--profile web`) makes an app whose JavaScript engine crashes at launch.
@@ -40,8 +40,11 @@ function sdkThatKeeps(kept) {
   const ours = join(dirname(work), 'sdk');
   const newest = readdirSync(join(sdk, 'build-tools')).filter((v) => !v.startsWith('.')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
   const tools = join(sdk, 'build-tools', newest);
-  const icon = join(dirname(work), 'icon.zip');
-  execFileSync(join(tools, 'aapt2'), ['compile', '--dir', join(app, 'scripts/android-icon'), '-o', icon]);
+  const added = ['android-icon', 'android-widget'].map((name) => {
+    const zip = join(dirname(work), `${name}.zip`);
+    execFileSync(join(tools, 'aapt2'), ['compile', '--dir', join(app, 'scripts', name), '-o', zip]);
+    return zip;
+  });
   const mine = join(ours, 'build-tools', newest);
   mkdirSync(mine, { recursive: true });
   for (const f of readdirSync(sdk)) if (f !== 'build-tools') symlinkSync(join(sdk, f), join(ours, f));
@@ -49,6 +52,7 @@ function sdkThatKeeps(kept) {
   // Where other apps share to Notient (ShareActivity.kt): Exact lets a module bring no activity.
   const kinds = ['SEND', 'SEND_MULTIPLE'].map((action) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>`).join('');
   const sheet = `<activity android:name="exact.local.notient.ShareActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:windowSoftInputMode="stateHidden|adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|locale">${kinds}</activity>`;
+  const widget = '<receiver android:name="exact.local.notient.TodayWidget" android:exported="false" android:label="Today"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget"/></receiver>';
   const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
   writeFileSync(join(mine, 'aapt2'), `#!/bin/bash
 real=${quote(join(tools, 'aapt2'))}
@@ -57,11 +61,11 @@ real=${quote(join(tools, 'aapt2'))}
 again=() was= ours=
 for a in "$@"; do
   if [ "$was" = -o ]; then case "$a" in */unsigned.apk) ours=1 ;; esac; again+=(${quote(kept)})
-  elif [ "$was" = --manifest ]; then sed -e 's/<application/<application android:icon="@mipmap\\/icon"/' -e ${quote(`s~</application>~${sheet}</application>~`)} "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
+  elif [ "$was" = --manifest ]; then sed -e 's/<application/<application android:icon="@mipmap\\/icon"/' -e ${quote(`s~</application>~${sheet}${widget}</application>~`)} "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
   else again+=("$a"); fi
   was=$a
 done
-[ -z "$ours" ] || "$real" "\${again[@]}" ${quote(icon)}
+[ -z "$ours" ] || "$real" "\${again[@]}" ${added.map(quote).join(' ')}
 `, { mode: 0o755 });
   return { sdk: ours, tools };
 }
@@ -71,6 +75,12 @@ function dress(apk, kept, tools, root) {
   const parts = join(dirname(work), 'parts');
   mkdirSync(parts);
   execFileSync('unzip', ['-q', kept, 'AndroidManifest.xml', 'resources.arsc', 'res/*', '-d', parts]);
+  // What only the manifest names must have survived Exact's shrinker (see tellShare in Inbox.kt).
+  execFileSync('unzip', ['-q', apk, '*.dex', '-d', parts]);
+  const code = readdirSync(parts).filter((f) => f.endsWith('.dex')).map((f) => execFileSync(join(tools, 'dexdump'), [join(parts, f)], { encoding: 'utf8', maxBuffer: 1 << 30 })).join('');
+  for (const name of ['ShareActivity', 'TodayWidget']) {
+    if (!new RegExp(`\\(in Lexact/local/notient/${name};\\)\\s+name\\s+: '<init>'\\s+type\\s+: '\\(\\)V'`).test(code)) throw new Error(`build-android: ${name} is missing, or cannot be made`);
+  }
   // Android reads the table where it lies, so it stays uncompressed; the new files lose the old signature.
   execFileSync('zip', ['-q', '-0', '-r', apk, 'AndroidManifest.xml', 'resources.arsc', 'res'], { cwd: parts });
   execFileSync(join(tools, 'zipalign'), ['-f', '-P', '16', '4', apk, `${kept}.aligned`]);

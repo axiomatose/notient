@@ -47,6 +47,7 @@ final class NotientModule: ExactModule {
   /// `status` is 0 when the server could not be reached; any answer it gave, errors included, comes back as it is.
   func request(context: CallContext, args: LocalNotient_RequestArgs) async throws -> HttpReply {
     var request = try Self.authorized(args.server, args.path)
+    let login = Self.login
     request.httpMethod = args.method
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     // The server may sync a whole outside calendar before it answers a write.
@@ -55,7 +56,9 @@ final class NotientModule: ExactModule {
     guard args.method == "GET" else {
       Self.reading = [:]
       defer { Self.reading = [:] }
-      return await Self.send(request)
+      let answer = await Self.send(request)
+      Today.heard(args.method, args.path, answer.status, answer.body, login: login)
+      return answer
     }
     let key = (request.value(forHTTPHeaderField: "Authorization") ?? "") + " " + args.server + args.path
     if let shared = Self.reading[key] { return await shared.value }
@@ -71,6 +74,7 @@ final class NotientModule: ExactModule {
     Self.reading[key] = task
     let answer = await task.value
     if Self.reading[key] == task { Self.reading[key] = nil }
+    Today.heard(args.method, args.path, answer.status, answer.body, login: login)
     return answer
   }
 
@@ -114,6 +118,7 @@ final class NotientModule: ExactModule {
     Self.reading = [:]
     Self.login = ["server": base, "token": args.token]
     Inbox.keep(login: Self.login)
+    Today.forget()
     return Self.write("login", Self.login)
   }
 
@@ -121,6 +126,7 @@ final class NotientModule: ExactModule {
     Self.reading = [:]
     Self.login = [:]
     Inbox.keep(login: [:])
+    Today.forget()
     return Self.write("login", [:])
   }
 
