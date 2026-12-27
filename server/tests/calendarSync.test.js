@@ -119,6 +119,9 @@ describe("calendar subscriptions", () => {
     expect(titles).toContain("Dentist");
     const holiday = events.find((e) => e.title === "Holiday");
     expect(holiday.allDay).toBe(true);
+    // Its day at midnight UTC, wherever the server is.
+    expect(new Date(holiday.startTime).toISOString().replace(/-/g, "")).toBe(`${day(3)}T00:00:00.000Z`);
+    expect(holiday.endTime - holiday.startTime).toBe(86_400_000);
     expect(events.find((e) => e.title === "Dentist").location).toBe("Main St");
   });
 

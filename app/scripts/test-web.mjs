@@ -385,6 +385,27 @@ try {
   await page.goto(`${base}/task-in/${plan.id}/${due.id}`);
   check('a task opens by the address the widget has', await until(() => page.locator(id('task-title')).inputValue().then((v) => v === due.title, () => false)));
 
+  // An all-day event from a subscribed calendar is kept at midnight UTC; one made in the app, at midnight there. Either is on its own
+  // day wherever the person is.
+  const [year, month] = iso(0).split('-').map(Number);
+  const mine = (await call('POST', '/calendars/ensure-defaults')).calendars.find((c) => c.type !== 'tasks');
+  const allDay = (title, at, days) => call('POST', `/calendars/${mine.id}/events`, { title, allDay: true, startTime: at, endTime: at + days * 86400000 });
+  await allDay('Holiday', Date.UTC(year, month - 1, 15), 1);
+  await allDay('First of the month', Date.UTC(year, month - 1, 1), 1);
+  for (const timezoneId of ['America/New_York', 'Pacific/Auckland', 'Europe/London']) {
+    const there = await browser.newPage({ viewport: { width: 1280, height: 800 }, timezoneId });
+    await there.goto(base);
+    await there.fill('[aria-label="Email"]', person.email);
+    await there.fill('[aria-label="Password"]', person.password);
+    await there.keyboard.press('Enter');
+    await until(() => there.isVisible('[data-testid="side-tasks-fold"], [data-testid="sidebar"]'));
+    await there.goto(`${base}/calendar`);
+    const on = (d) => there.locator(id(`cell-${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`)).innerText({ timeout: 1000 }).catch(() => '');
+    const right = await until(async () => (await on(15)).includes('Holiday') && (await on(1)).includes('First of the month') && !(await on(14)).includes('Holiday') && !(await on(16)).includes('Holiday'));
+    check(`all-day events are on their own day in ${timezoneId}`, right, [await on(14), await on(15), await on(16)]);
+    await there.close();
+  }
+
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {
   failed += 1;
