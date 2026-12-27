@@ -286,6 +286,16 @@ const eventRowOf = (ev: EventBody): DayRow => {
   return { id: ev.id, title: ev.title, time: ev.allDay ? 'All day' : timeLabel(ev.startTime), location: ev.location ?? '', description: ev.description ?? '', calendarId: ev.calendarId ?? '', allDay: ev.allDay, startTime: ev.startTime, endTime: ev.endTime, recurrence: ev.recurrence ?? '', attendees: tagsOf(ev.attendees), startMin, endMin, lane: 0, lanes: 1, startDay: key, startClock: clockOf(ev.startTime), endDay: dayKey(ev.allDay ? ev.endTime - 1 : ev.endTime), endClock: clockOf(ev.endTime), url: ev.url ?? '', alertMinutes: ev.alertMinutes ?? -1, dayShort: `${from.getDate()} ${labelWeekday(from)}` };
 };
 
+// The last day an event is on: one that ends at midnight is not on the day that begins then. The server gives a task with a time an
+// hour's length, which is no reason to be on the next day.
+const lastDayOf = (ev: EventBody): string => dayKey(ev.id.startsWith('task-') ? ev.startTime : Math.max(ev.startTime, ev.endTime - 1));
+// The event as a day after its first one shows it: from midnight on (`dayPart` in app.contract is the same for one just changed).
+const laterDay = (row: DayRow, last: boolean): DayRow => {
+  const ends = last && !row.allDay && row.endClock !== '00:00';
+  const [h, m] = row.endClock.split(':').map(Number);
+  return { ...row, startMin: 0, endMin: ends ? h * 60 + m : 1440, time: ends ? `Until ${timeLabel(row.endTime)}` : 'All day' };
+};
+
 async function callWith(store: Store, path: string, init?: { method?: string; body?: string }): Promise<Answered> {
   return call(store, path, init);
 }
@@ -1207,10 +1217,16 @@ export const loadCalendarViewSource: Sources['loadCalendarView'] = async ([today
   const byDay = new Map<string, DayRow[]>();
   for (const ev of events.map(onItsDay)) {
     if (ev.endTime <= start || ev.startTime >= end) continue;
-    const key = dayKey(ev.startTime);
-    const rows = byDay.get(key) ?? [];
-    rows.push(eventRowOf(ev));
-    byDay.set(key, rows);
+    const row = eventRowOf(ev);
+    const last = lastDayOf(ev);
+    // Every day it is on, from the first one in view.
+    const from = new Date(Math.max(ev.startTime, start));
+    for (let i = 0; ; i++) {
+      const at = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i).getTime();
+      const key = dayKey(at);
+      if (key > last || at >= end) break;
+      byDay.set(key, [...(byDay.get(key) ?? []), key === row.startDay ? row : laterDay(row, key === last)]);
+    }
   }
   // All-day events first, then by start: the agenda and the week list read in this order.
   for (const rows of byDay.values()) {
@@ -1376,7 +1392,7 @@ export const archiveListSource: Sources['archiveList'] = async ([id, archived], 
   reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ archived }) }));
 export const archiveDoneSource: Sources['archiveDone'] = async ([id], store) =>
   reply(await callWith(store, `/task-lists/${encodeURIComponent(id)}/archive-done`, { method: 'POST' }));
-// The sidebar's ten events: upcoming from the start of today (soonest first), then the latest past ones from the last 90 days. Hidden calendars are left out.
+// The sidebar's ten events: what is on or coming from the start of today (soonest first), then the latest past ones from the last 90 days. Hidden calendars are left out.
 export const loadRecentEventsSource: Sources['loadRecentEvents'] = async ([today, hidden], store): Promise<Result<'loadRecentEvents'>> => {
   const owner = who(store);
   if (owner === '' || today === '') return { owner, events: [] };
@@ -1387,8 +1403,8 @@ export const loadRecentEventsSource: Sources['loadRecentEvents'] = async ([today
   const events = (e.body as { events?: unknown }).events ?? [];
   if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
   const visible = events.map(onItsDay).filter((ev) => !hidden.includes(ev.calendarId ?? ''));
-  const upcoming = visible.filter((ev) => ev.startTime >= start).sort((a, b) => a.startTime - b.startTime);
-  const past = visible.filter((ev) => ev.startTime < start).sort((a, b) => b.startTime - a.startTime);
+  const upcoming = visible.filter((ev) => lastDayOf(ev) >= today).sort((a, b) => a.startTime - b.startTime);
+  const past = visible.filter((ev) => lastDayOf(ev) < today).sort((a, b) => b.startTime - a.startTime);
   return { owner, events: upcoming.concat(past).slice(0, 10).map((ev) => eventRowOf(ev)) };
 };
 export const loadCalendarsSource: Sources['loadCalendars'] = async (_args, store): Promise<Result<'loadCalendars'>> => {

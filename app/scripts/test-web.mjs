@@ -392,6 +392,7 @@ try {
   const allDay = (title, at, days) => call('POST', `/calendars/${mine.id}/events`, { title, allDay: true, startTime: at, endTime: at + days * 86400000 });
   await allDay('Holiday', Date.UTC(year, month - 1, 15), 1);
   await allDay('First of the month', Date.UTC(year, month - 1, 1), 1);
+  await allDay('Trip', Date.UTC(year, month - 1, 9), 3);
   for (const timezoneId of ['America/New_York', 'Pacific/Auckland', 'Europe/London']) {
     const there = await browser.newPage({ viewport: { width: 1280, height: 800 }, timezoneId });
     await there.goto(base);
@@ -403,8 +404,27 @@ try {
     const on = (d) => there.locator(id(`cell-${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`)).innerText({ timeout: 1000 }).catch(() => '');
     const right = await until(async () => (await on(15)).includes('Holiday') && (await on(1)).includes('First of the month') && !(await on(14)).includes('Holiday') && !(await on(16)).includes('Holiday'));
     check(`all-day events are on their own day in ${timezoneId}`, right, [await on(14), await on(15), await on(16)]);
+    const trip = await Promise.all([8, 9, 10, 11, 12].map(async (d) => (await on(d)).includes('Trip')));
+    check(`and on every day they last in ${timezoneId}`, trip.join() === 'false,true,true,true,false', trip);
     await there.close();
   }
+  // One with times: over midnight, and one that ends at midnight.
+  const timed = (title, day, hours, length) => call('POST', `/calendars/${mine.id}/events`, { title, startTime: new Date(year, month - 1, day, hours).getTime(), endTime: new Date(year, month - 1, day, hours + length).getTime() });
+  const gala = (await timed('Party', 17, 22, 27)).event;
+  await timed('Late film', 21, 21, 3);
+  await page.goto(`${base}/calendar`);
+  const shows = async (day, title) => (await page.locator(id(`cell-${year}-${String(month).padStart(2, '0')}-${day}`)).innerText({ timeout: 1000 }).catch(() => '')).includes(title);
+  check('an event with times is on each day it lasts', (await until(() => shows(19, 'Party'))) && (await shows(17, 'Party')) && (await shows(18, 'Party')) && !(await shows(20, 'Party')));
+  check('and not on a day that begins as it ends', (await shows(21, 'Late film')) && !(await shows(22, 'Late film')));
+  const said = [];
+  for (const day of [17, 18, 19]) {
+    await page.click(id(`cell-${year}-${String(month).padStart(2, '0')}-${day}`));
+    await page.waitForTimeout(300);
+    said.push(await page.locator(id(`event-time-${gala.id}`)).innerText({ timeout: 2000 }).catch(() => ''));
+  }
+  check('each day says when', said.join() === '10:00 PM,All day,Until 1:00 AM', said);
+  await page.click(id(`event-${gala.id}`));
+  check('its page opens once', (await until(() => page.url().includes(`/event/${gala.id}`) || page.locator(id('event-title')).count())) && (await page.locator(id('event-title')).count()) <= 1);
 
   check('no errors in the console', errors.length === 0, errors);
 } catch (e) {

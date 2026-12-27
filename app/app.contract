@@ -1383,13 +1383,19 @@ fn calendarsAfter(rows: CalendarItem[], changes: Change[]) -> CalendarItem[]:
 // The events of `changes` that were added or changed, newest version of each.
 fn eventsIn(changes: Change[]) -> EventRow[] = changes.filter((c, i) => c.kind == "event" && !goneIn(changes, c.id) && changes.slice(i + 1).filter(x => x.kind == "event" && x.id == c.id).length == 0).map(c => c.events).flat()
 fn eventKept(ev: EventRow, changes: Change[]) -> bool = !goneIn(changes, ev.id) && !goneIn(changes, ev.calendarId) && changes.filter(c => c.kind == "event" && c.id == ev.id).length == 0
+// Whether it is on `day`, or after it: an event that ends at midnight is not on the day that begins then.
+fn lastsTo(ev: EventRow, day: string) -> bool = ev.startDay >= day || ev.endDay > day || (ev.endDay == day && (ev.allDay || ev.endClock != "00:00"))
+// The event as a day after its first one shows it (`laterDay` in data/sources.ts).
+fn dayPart(ev: EventRow, day: string) -> EventRow:
+  let ends = ev.endDay == day && !ev.allDay
+  day == ev.startDay ? ev : ev with { startMin: 0, endMin: ends ? minutesOf(ev.endClock) : 1440, time: ends ? `Until ${clock12(ev.endClock)}` : "All day" }
 fn cellsAfter(cells: Cell[], changes: Change[]) -> Cell[]:
   let fresh = eventsIn(changes)
-  changes.length == 0 ? cells : cells.map(c => c with { events: sortBy(c.events.filter(ev => eventKept(ev, changes)).concat(fresh.filter(ev => ev.startDay == c.day)), ev => ev.allDay ? 0 : ev.startTime) })
+  changes.length == 0 ? cells : cells.map(c => c with { events: sortBy(c.events.filter(ev => eventKept(ev, changes)).concat(fresh.filter(ev => ev.startDay <= c.day && lastsTo(ev, c.day)).map(ev => dayPart(ev, c.day))), ev => ev.allDay ? 0 : ev.startTime) })
 // The sidebar's ten: what is coming, soonest first, then what has been, latest first.
 fn recentAfter(rows: EventRow[], changes: Change[], today: string) -> EventRow[]:
   let all = rows.filter(ev => eventKept(ev, changes)).concat(eventsIn(changes))
-  changes.length == 0 ? rows : sortBy(all.filter(ev => ev.startDay >= today), ev => ev.startTime).concat(sortBy(all.filter(ev => ev.startDay < today), ev => ev.startTime, "desc")).slice(0, 10)
+  changes.length == 0 ? rows : sortBy(all.filter(ev => lastsTo(ev, today)), ev => ev.startTime).concat(sortBy(all.filter(ev => !lastsTo(ev, today)), ev => ev.startTime, "desc")).slice(0, 10)
 // A task whose last edit was refused, as it was typed.
 fn unsaved(again: Change[], t: Task) -> Task = match again.filter(c => c.kind == "edit" && c.id == t.id).at(-1) { case some(c) => c.tasks.at(0) ?? t, case none => t }
 fn findTask(rows: Task[], id: string, blank: Task) -> Task = match first(rows.filter(x => x.id == id)) { case some(t) => t, case none => blank }
@@ -1812,7 +1818,8 @@ component App:
   derive hiddenCals = calendars.calendars.filter(c => !c.isActive).map(c => c.id)
   // The view's cells without the events of hidden calendars (every calendar shows until its list loads).
   derive cells = view.cells.map(c => Cell(day=c.day, label=c.label, heading=c.heading, inPeriod=c.inPeriod, isToday=c.isToday, events=c.events.filter(ev => !hiddenCals.includes(ev.calendarId))))
-  derive allEvents = cells.map(c => c.events).flat()
+  // Each once, though it may be on several days.
+  derive allEvents = cells.map((c, i) => c.events.filter(ev => i == 0 || ev.startDay == c.day)).flat()
   // The new event's day: today when the period shows it, else the period's first day.
   derive newEventDay = match first(cells.filter(c => c.isToday && c.inPeriod).concat(cells.filter(c => c.inPeriod))) { case some(c) => c.day, case none => "" }
   // The editor's blank event: a new event (its start and end are the editor's, from the clock).
