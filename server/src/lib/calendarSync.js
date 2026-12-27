@@ -64,6 +64,10 @@ const windowOf = (now) => [new Date(now - PAST_DAYS * DAY), new Date(now + FUTUR
 
 const plain = (v) => (v && typeof v === "object" && "val" in v ? v.val : v);
 
+// node-ical reads a date without a time as midnight where this server is. It is kept as midnight UTC wherever that is;
+// the app shows the day it names (onItsDay in app/data/sources.ts).
+const wholeDay = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+
 const rowOf = (ev, start, end, suffix) => ({
   externalId: `${ev.uid || ev.summary}${suffix}`,
   title: String(plain(ev.summary) || "Untitled").slice(0, 500),
@@ -71,8 +75,8 @@ const rowOf = (ev, start, end, suffix) => ({
   location: plain(ev.location) ? String(plain(ev.location)).slice(0, 500) : "",
   url: ev.url ? String(plain(ev.url)).slice(0, 2000) : "",
   allDay: ev.datetype === "date",
-  startTime: start.getTime(),
-  endTime: end.getTime(),
+  startTime: ev.datetype === "date" ? wholeDay(start) : start.getTime(),
+  endTime: ev.datetype === "date" ? wholeDay(end) : end.getTime(),
 });
 
 /** VEVENTs of a parsed calendar as rows: recurrences expanded inside the window, overrides and exceptions honoured. */

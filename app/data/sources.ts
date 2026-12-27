@@ -214,6 +214,17 @@ const isEventBody = (v: unknown): v is EventBody =>
   && typeof (v as EventBody).title === 'string' && typeof (v as EventBody).startTime === 'number';
 
 const dayKey = (ms: number): string => labelDay(new Date(ms));
+// An all-day event is a day, not a moment, but it comes as one: midnight where it was made. A subscribed calendar's are at midnight
+// UTC, which is the evening before in America. Here it becomes this device's midnight of the day that was meant.
+const WHOLE_DAY = 86400000;
+const onItsDay = <T extends { startTime: number; endTime?: number; allDay?: boolean }>(ev: T): T => {
+  if (ev.allDay !== true) return ev;
+  const at = new Date(ev.startTime);
+  const here = at.getHours() === 0 && at.getMinutes() === 0;
+  const days = Math.max(1, Math.round(((ev.endTime ?? ev.startTime) - ev.startTime) / WHOLE_DAY));
+  const [y, m, d] = here ? [at.getFullYear(), at.getMonth(), at.getDate()] : [1970, 0, 1 + Math.round(ev.startTime / WHOLE_DAY)];
+  return { ...ev, startTime: new Date(y, m, d).getTime(), endTime: new Date(y, m, d + days).getTime() };
+};
 
 // The editor's repeat choices as the API's rrule (none: no rule).
 const eventRule = (repeat: string): string => new Map([['none', ''], ['daily', 'FREQ=DAILY'], ['weekly', 'FREQ=WEEKLY'], ['biweekly', 'FREQ=WEEKLY;INTERVAL=2'], ['monthly', 'FREQ=MONTHLY'], ['yearly', 'FREQ=YEARLY']]).get(repeat) ?? '';
@@ -739,7 +750,7 @@ export const searchAllSource: Sources['searchAll'] = async ([q], store): Promise
     tasks: (b.tasks ?? []).map((t) => ({ id: t.id, title: t.title, listId: t.listId, sub: t.listName, done: t.isDone === true })),
     folders: (b.folders ?? []).map((f) => ({ id: f, title: f.split('/').at(-1) ?? f, sub: f.includes('/') ? f : '' })),
     lists: (b.lists ?? []).map((l) => ({ id: l.id, title: l.name, sub: '' })),
-    events: (b.events ?? []).map((e) => ({ id: e.id, title: e.title, sub: `${when(e.startTime, e.allDay === true)}${e.location ? ` · ${e.location}` : ''}` })),
+    events: (b.events ?? []).map(onItsDay).map((e) => ({ id: e.id, title: e.title, sub: `${when(e.startTime, e.allDay === true)}${e.location ? ` · ${e.location}` : ''}` })),
   };
 };
 // A folder made on purpose, before any note is filed in it; the parent path is optional.
@@ -1194,7 +1205,7 @@ export const loadCalendarViewSource: Sources['loadCalendarView'] = async ([today
   const events = (e.body as { events?: unknown }).events ?? [];
   if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
   const byDay = new Map<string, DayRow[]>();
-  for (const ev of events) {
+  for (const ev of events.map(onItsDay)) {
     if (ev.endTime <= start || ev.startTime >= end) continue;
     const key = dayKey(ev.startTime);
     const rows = byDay.get(key) ?? [];
@@ -1375,7 +1386,7 @@ export const loadRecentEventsSource: Sources['loadRecentEvents'] = async ([today
   if (!e.ok) throw new Error(e.error);
   const events = (e.body as { events?: unknown }).events ?? [];
   if (!Array.isArray(events) || !events.every(isEventBody)) throw new Error('The server returned an invalid events list.');
-  const visible = events.filter((ev) => !hidden.includes(ev.calendarId ?? ''));
+  const visible = events.map(onItsDay).filter((ev) => !hidden.includes(ev.calendarId ?? ''));
   const upcoming = visible.filter((ev) => ev.startTime >= start).sort((a, b) => a.startTime - b.startTime);
   const past = visible.filter((ev) => ev.startTime < start).sort((a, b) => b.startTime - a.startTime);
   return { owner, events: upcoming.concat(past).slice(0, 10).map((ev) => eventRowOf(ev)) };
