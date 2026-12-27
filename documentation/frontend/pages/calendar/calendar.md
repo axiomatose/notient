@@ -116,7 +116,8 @@ RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR
 - Agenda view (list)
 
 ### Event Features
-- All-day events
+- All-day events (shown on the day they name in any time zone, see `backend/services/calendar-sync.md`)
+- Events over several days are on each day they cover; a later day says "All day" or "Until 1:00 AM"; one that ends at midnight is not on the next day (`lastDayOf`, `laterDay` in `app/data/sources.ts`; `lastsTo`, `dayPart` in `app.contract`)
 - Time range events
 - Location support
 - Description/notes
