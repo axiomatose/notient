@@ -434,12 +434,30 @@ export const createNoteDraftSource: Sources['createNoteDraft'] = async ([title, 
   const id = r.ok ? String((r.body as { note?: { id?: string } }).note?.id ?? '') : '';
   return { ok: r.ok && id !== '', error: r.ok ? '' : r.error, id, title, body };
 };
-export const updateNoteSource: Sources['updateNote'] = async ([id, title, body, isPinned, tags, folder], store): Promise<Result<'updateNote'>> => {
-  const r = reply(await callWith(store, `/notes/${encodeURIComponent(id)}`, {
+/**
+ * `base`: the text this one was made from. If the note only got more at its end meanwhile (something shared into it from another
+ * app while it was open here), that is kept, and told as `added`. Any other change made elsewhere is written over, as
+ * ever. Not `alone`: another save is on its way, and what it wrote would look like somebody else's.
+ */
+export const updateNoteSource: Sources['updateNote'] = async ([id, title, body, isPinned, tags, folder, base, alone], store): Promise<Result<'updateNote'>> => {
+  const path = `/notes/${encodeURIComponent(id)}`;
+  const put = (text: string, bases: string[]): Promise<Answered> => callWith(store, path, {
     method: 'PATCH',
-    body: JSON.stringify({ title, bodyMarkdown: body, isPinned, tags, folder: folder === '' ? null : folder }),
-  }));
-  return { ok: r.ok, error: r.error, id, title, body };
+    body: JSON.stringify({ title, bodyMarkdown: text, isPinned, tags, folder: folder === '' ? null : folder, ...(bases.length === 0 ? {} : { baseMarkdown: bases }) }),
+  });
+  let r = await put(body, !alone || base === body ? [] : [base]);
+  let added = '';
+  for (let i = 0; i < 3 && !r.ok && r.status === 409; i++) {
+    const there = await callWith(store, path);
+    const now = there.ok ? (there.body as { note?: { bodyMarkdown?: string } }).note?.bodyMarkdown ?? '' : '';
+    const was = base.trimEnd();
+    const more = now.startsWith(was) ? now.slice(was.length) : '';
+    const apart = more.trim() !== '' && (was === '' || more.startsWith('\n'));
+    added = !apart ? '' : (body.trim() === '' ? '' : '\n\n') + more.trimStart();
+    r = await put(body + added, apart ? [now] : []);
+  }
+  if (!r.ok) added = '';
+  return { ok: r.ok, error: reply(r).error, id, title, body: body + added, added };
 };
 // Pin, tags and folder alone, for the note context menu ("" folder = none).
 export const patchNoteSource: Sources['patchNote'] = async ([id, isPinned, tags, folder], store) =>

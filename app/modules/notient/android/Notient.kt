@@ -49,7 +49,7 @@ fun exactModule(context: ExactModuleContext): ExactModule = object : ExactModule
 
 // --- Work off the main thread. The app's calls take turns on one worker, so nothing may wait on it.
 
-private val threads = Executors.newCachedThreadPool { Thread(it, "notient").apply { isDaemon = true } }
+internal val threads = Executors.newCachedThreadPool { Thread(it, "notient").apply { isDaemon = true } }
 internal val main = Handler(Looper.getMainLooper())
 
 internal suspend fun <T> away(work: () -> T): T = suspendCoroutine { done ->
@@ -62,11 +62,11 @@ internal suspend fun <T> onMain(work: () -> T): T = suspendCoroutine { done ->
     main.post { runCatching(work).fold({ done.resume(it) }, { done.resumeWithException(it) }) }
 }
 
-private fun app(context: ExactModuleContext): Context = checkNotNull(context.androidContext).applicationContext
+internal fun app(context: ExactModuleContext): Context = checkNotNull(context.androidContext).applicationContext
 
 // --- What is kept: encrypted with a key that stays in the phone's keystore.
 
-private object Kept {
+internal object Kept {
     private val values = HashMap<String, Map<String, String>>()
 
     private fun key(): SecretKey {
@@ -113,7 +113,7 @@ private fun texts(json: String): Map<String, String> {
     return all.keys().asSequence().associateWith { all.get(it) as String }
 }
 
-private fun replace(file: File, bytes: ByteArray) {
+internal fun replace(file: File, bytes: ByteArray) {
     val next = File.createTempFile("next", null, file.parentFile)
     next.writeBytes(bytes)
     check(next.renameTo(file))
@@ -125,16 +125,16 @@ private fun replace(file: File, bytes: ByteArray) {
 // answer from before the write.
 private val reading = ConcurrentHashMap<String, FutureTask<HttpReply>>()
 
-private fun origin(text: String): String? = runCatching {
+internal fun origin(text: String): String? = runCatching {
     val uri = URI(text)
     val scheme = uri.scheme?.lowercase()
     if ((scheme != "https" && scheme != "http") || uri.host.isNullOrEmpty() || uri.userInfo != null) return null
     "$scheme://${uri.host.lowercase()}" + if (uri.port >= 0) ":${uri.port}" else ""
 }.getOrNull()
 
-private class Ask(val url: URL, val method: String, val token: String, val body: ByteArray?, val type: String, val patience: Int)
+internal class Ask(val url: URL, val method: String, val token: String, val body: ByteArray?, val type: String, val patience: Int)
 
-private fun ask(app: Context, server: String, path: String, method: String, body: ByteArray?, type: String, patience: Int): Ask {
+internal fun ask(app: Context, server: String, path: String, method: String, body: ByteArray?, type: String, patience: Int): Ask {
     val base = origin(server)
     require(base != null && path.startsWith("/") && !path.startsWith("//")) { "not a web address or path" }
     val login = Kept.read(app, "login")
@@ -169,7 +169,7 @@ private fun open(ask: Ask): HttpURLConnection {
     error("too many redirects")
 }
 
-private fun send(ask: Ask): HttpReply = runCatching {
+internal fun send(ask: Ask): HttpReply = runCatching {
     val http = open(ask)
     try {
         val stream = if (http.responseCode >= 400) http.errorStream else http.inputStream
@@ -178,6 +178,9 @@ private fun send(ask: Ask): HttpReply = runCatching {
         http.disconnect()
     }
 }.getOrDefault(HttpReply(body = "", status = 0.0))
+
+/** Nobody is handed an answer from before a write. */
+internal fun forgetReads() = reading.clear()
 
 private fun write(ask: Ask): HttpReply {
     reading.clear()
@@ -249,6 +252,7 @@ suspend fun signedOut(context: ExactModuleContext): Boolean {
     val app = app(context)
     return away {
         reading.clear()
+        Inbox.forget(app)
         Kept.write(app, "login", emptyMap())
     }
 }
@@ -295,7 +299,7 @@ suspend fun loadCache(context: ExactModuleContext, name: String): String {
 
 private val files = ConcurrentHashMap<String, Uri>()
 
-private fun nameOf(app: Context, uri: Uri): String = runCatching {
+internal fun nameOf(app: Context, uri: Uri): String = runCatching {
     app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull() ?: "image"
 
@@ -363,10 +367,10 @@ suspend fun pickImages(context: ExactModuleContext, many: Boolean): String {
     }
 }
 
-private class WebImage(val data: ByteArray, val type: String, val ext: String)
+internal class WebImage(val data: ByteArray, val type: String, val ext: String)
 
 /** The file as it is when the server takes its type, else as JPEG. A profile photo over the server's 2 MB is made smaller. */
-private fun webImage(app: Context, uri: Uri, photo: Boolean): WebImage? = runCatching {
+internal fun webImage(app: Context, uri: Uri, photo: Boolean): WebImage? = runCatching {
     val data = checkNotNull(app.contentResolver.openInputStream(uri)).use { it.readBytes() }
     var type = ""
     val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->

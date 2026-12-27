@@ -65,6 +65,10 @@ export function createFileStorage({ dataDir, publicUrl }) {
       return deleteFile(`notes/${noteId}/${filename}`);
     },
 
+    uploadSharedFile(folder, filename, buffer) {
+      return uploadFile(`shared/${folder}/${filename}`, buffer);
+    },
+
     uploadTaskImage(filename, buffer) {
       return uploadFile(`tasks/${filename}`, buffer);
     },

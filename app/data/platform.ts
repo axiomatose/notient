@@ -2,9 +2,9 @@
  * Component: what the data functions stand on in Exact 3: settings, requests, the offline copy, date labels
  * Documentation: documentation/frontend/exact3-data.md
  */
-import { findNotes, loadCache, newId, pickImages, prepareLive, readText, request, saveCache, saveExport, saveSettings, settings, signedIn, signedOut, setBadge, softenBlur, swapCache, upload } from 'local/notient';
+import { findNotes, loadCache, newId, pickImages, prepareLive, readText, request, saveCache, saveExport, saveSettings, sendShared, settings, settleShared, shared, signedIn, signedOut, setBadge, softenBlur, swapCache, tellShare, upload } from 'local/notient';
 
-export { findNotes, loadCache, newId, pickImages, prepareLive, readText, saveCache, saveExport, setBadge, softenBlur, swapCache, upload };
+export { findNotes, loadCache, newId, pickImages, prepareLive, readText, saveCache, saveExport, sendShared, setBadge, settleShared, shared, softenBlur, swapCache, tellShare, upload };
 
 // Never asked on the web, which has no build settings: there `home` answers.
 // @ts-ignore

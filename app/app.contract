@@ -151,6 +151,7 @@ type JustSaved = {
 type Waiting = {
   owner: string,
   count: number,
+  came: number,
   ids: string[],
   refused: RefusedChange[],
   copies: KeptCopy[],
@@ -336,6 +337,16 @@ type CreatedNote = {
   id: string,
   title: string,
   body: string,
+}
+
+// `added`: text that came to the end of the note meanwhile (shared from another app); `body` has it.
+type SavedNote = {
+  ok: bool,
+  error: string,
+  id: string,
+  title: string,
+  body: string,
+  added: string,
 }
 
 type ImportReply = {
@@ -1906,6 +1917,8 @@ component App:
   derive eyePaths = ["M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"]
   derive eyeOffPaths = ["M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49", "M14.084 14.158a3 3 0 0 1-4.242-4.242", "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143", "M2 2l20 20"]
   derive editorTagsList = editorTagsText.split(",").map(t => t.trim()).filter(t => t != "")
+  // No other save is on its way: the server then has what was saved last, or something from elsewhere.
+  derive saveAlone = !pending(noteAutoSaved) && !pending(noteSaved)
   derive editorDirty = editorTitle != savedTitle || editorBody != savedBody || editorFolder != savedFolder || editorTagsText != savedTags || editorPinned != savedPinned
   // The editor draws an image's `](address)` hidden, which backspace and cut will not remove: an image is
   // removed and moved from the bar that shows when the caret is on its line.
@@ -2090,7 +2103,7 @@ component App:
       refresh waitingNow
   // Changes made without a connection (documentation/frontend/offline.md): counted here, sent as soon as the server answers, and
   // what became of them is told.
-  derive waiting = waitingNow.owner == session.email && session.email != "" ? waitingNow : Waiting(owner="", count=0, ids=[], refused=[], copies=[])
+  derive waiting = waitingNow.owner == session.email && session.email != "" ? waitingNow : Waiting(owner="", count=0, came=0, ids=[], refused=[], copies=[])
   state waitingSeen = 0
   task waitingLook mount:
     every(5000, lookWaiting)
@@ -2129,7 +2142,10 @@ component App:
   task waitingMoved when waiting.count != waitingSeen key=`${waiting.count}`:
     after(1, noteWaiting)
   action noteWaiting:
-    if waitingSeen == 0:
+    // What another app shared was not made here without a connection: it only has to be sent on.
+    if waiting.count == waiting.came && waiting.count > 0:
+      sendWaitingNow()
+    elif waitingSeen == 0:
       templateNotice = "No connection. Your changes are saved on this device and sent later."
     elif waiting.count == 0:
       readAfterWaiting()
@@ -2173,7 +2189,7 @@ component App:
   mutation calendarSynced as shape Reply refreshes calendarsNow, viewNow, recentEventsNow
   mutation boardsSaved as shape Reply queue refreshes listsNow then saidBoardsSaved
   mutation noteStarted as shape CreatedNote refreshes libNow then adoptNote
-  mutation noteAutoSaved as shape CreatedNote then afterAutoSaved
+  mutation noteAutoSaved as shape SavedNote then afterAutoSaved
   mutation waitingSent as shape Reply refreshes waitingNow then afterWaitingSent
   mutation waitingSettled as shape Reply queue refreshes waitingNow, libNow
   mutation notesRelinked as shape Relinked queue refreshes libNow then afterRelinked
@@ -2182,7 +2198,7 @@ component App:
   mutation versionsCleared as shape Reply refreshes versions
   mutation noteTaskMade as shape ListMade refreshes tasksNow, dueNow, recentTasksNow then afterNoteTask
   mutation noteTaskFound as shape TaskPlace then goNoteTask
-  mutation noteSaved as shape CreatedNote queue refreshes libNow then afterNoteSaved
+  mutation noteSaved as shape SavedNote queue refreshes libNow then afterNoteSaved
   mutation notePatched as shape Reply queue refreshes libNow then saidNotePatched
   mutation ctxEventDeleted as shape Reply queue refreshes viewNow, recentEventsNow then saidCtxEventDeleted
   mutation noteFate as shape Reply queue refreshes libNow then saidNoteFate
@@ -2615,13 +2631,22 @@ component App:
       openNote(url.slice(6))
     else:
       nav = top(nav).name == "note" && url.startsWith("/note/") ? replace(nav, url) : top(nav).name == "taskList" && url.startsWith("/tasks/") ? replace(nav, url) : url.startsWith("/event/") ? open(nav, url) : go(nav, url)
+  // The list being pulled down. Reading it again for another reason shows no spinner: UIKit left that one turning.
+  state pulled = ""
+  task pullDone when pulled != "" && !pending(libNow) && !pending(listsNow) && !pending(tasksNow) key=pulled:
+    after(300, endPull)
+  action endPull:
+    pulled = ""
   action pullNotes:
+    pulled = "notes"
     refresh libNow
   action pullShared:
     refresh shared
   action pullLists:
+    pulled = "lists"
     refresh listsNow
   action pullTasks:
+    pulled = "tasks"
     refresh tasksNow
   action pullEvents:
     refresh viewNow
@@ -2830,7 +2855,7 @@ component App:
             let link = taskLine(taskLineWas, taskLineTitle, r.id)
             let nb = (lines.at(taskLineAt) ?? "") == taskLineWas ? lines.map((l, i) => i == taskLineAt ? link : l).join("\n") : editorBody + "\n\n" + link
             editorBody = nb
-            send noteAutoSaved = updateNote(editorNoteId, editorTitle, nb, editorPinned, editorTagsList, editorFolder)
+            send noteAutoSaved = updateNote(editorNoteId, editorTitle, nb, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
           if sheet == "noteTask":
             closeSheet()
           if top(nav).name == "noteTask":
@@ -2842,7 +2867,7 @@ component App:
   // Back, or another note, leaves the editor without a word: what was typed in its last two seconds is saved on the way.
   action leaveNote:
     if editorMode == "edit" && editorDirty && editorNoteId != "" && editorTitle.trim() != "" && !pending(noteSaved):
-      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder)
+      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
     relink()
   // The notes whose links followed a new title: the open one is read again, or its next save would bring the old link back.
   action afterRelinked:
@@ -2916,7 +2941,7 @@ component App:
     editorTagsText = list.join(", ")
     if editorNoteId != "" && !pending(noteSaved):
       savedTags = list.join(", ")
-      send noteSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, list, editorFolder)
+      send noteSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, list, editorFolder, savedBody, saveAlone)
     lastEdit = performanceNow()
   action toggleEditorPin:
     editorPinned = !editorPinned
@@ -2973,13 +2998,13 @@ component App:
     if editorNoteId == "":
       startNote(true)
     elif editorTitle.trim() != "" && !pending(noteSaved):
-      send noteSaved = updateNote(editorNoteId, editorTitle.trim(), editorBody, editorPinned, editorTagsList, editorFolder)
+      send noteSaved = updateNote(editorNoteId, editorTitle.trim(), editorBody, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
       editorMode = "view"
   action toggleTaskLine(i: number):
     let nb = editorBody.split("\n").map((l, j) => j == i ? toggleBox(l) : l).join("\n")
     editorBody = nb
     if editorNoteId != "" && !pending(noteSaved):
-      send noteAutoSaved = updateNote(editorNoteId, editorTitle, nb, editorPinned, editorTagsList, editorFolder)
+      send noteAutoSaved = updateNote(editorNoteId, editorTitle, nb, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
   action afterAutoSaved:
     match noteAutoSaved:
       some(r):
@@ -3000,7 +3025,7 @@ component App:
     after(1, forgetSaved)
   action forgetSaved:
     justSaved = justSaved.filter(x => !caughtUp.includes(x.id))
-  action savedAs(r: CreatedNote):
+  action savedAs(r: SavedNote):
     if r.ok:
       justSaved = justSaved.filter(x => x.id != r.id).slice(-9).concat(libNow.notes.filter(n => n.id == r.id && (n.body != r.body || n.title != r.title)).map(n => JustSaved(id=r.id, title=r.title, body=r.body, was=n.body, wasTitle=n.title)))
       if r.id == editorNoteId:
@@ -3009,6 +3034,7 @@ component App:
           linkedTitle = editorTitle.trim()
         savedTitle = r.title == editorTitle.trim() ? editorTitle : r.title
         savedBody = r.body
+        editorBody = r.added == "" ? editorBody : editorBody + r.added
         savedFolder = editorFolder
         savedTags = editorTagsText
         savedPinned = editorPinned
@@ -3021,7 +3047,7 @@ component App:
       lastEdit = performanceNow() + 8000
   action autoSaveTick:
     if editorMode == "edit" && editorDirty && !pending(noteSaved) && performanceNow() - lastEdit >= 2000 && editorNoteId != "":
-      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder)
+      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
       lastEdit = performanceNow()
     elif editorMode == "edit" && editorNoteId == "" && (onPhone() || top(nav).name == "newNote") && performanceNow() - lastEdit >= 2000:
       startNote(false)
@@ -3178,7 +3204,7 @@ component App:
         closeOnCreate = false
   action saveNote(id: string, title: string, body: string, isPinned: bool, tags: string[], folder: string):
     if title.trim() != "" && !pending(noteSaved):
-      send noteSaved = updateNote(id, title.trim(), body, isPinned, tags, folder.trim())
+      send noteSaved = updateNote(id, title.trim(), body, isPinned, tags, folder.trim(), id == editorNoteId ? savedBody : "", saveAlone && id == editorNoteId)
   action openDue:
     drawerTask = ""
     nav = wide ? open(nav, "/due") : push(nav.tab == "tasks" ? nav : open(nav, "/tasks"), "/due")
@@ -4233,7 +4259,7 @@ component App:
   // Viewing, nothing else saves what changed here.
   action closeNoteInfo:
     if editorMode != "edit" && editorDirty && editorNoteId != "":
-      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder)
+      send noteAutoSaved = updateNote(editorNoteId, editorTitle, editorBody, editorPinned, editorTagsList, editorFolder, savedBody, saveAlone)
     nav = back(nav)
   action openNoteInfo:
     nav = push(nav, "/note-info")
@@ -4788,7 +4814,7 @@ component App:
                         button press=openNewNote testId="empty-add-note":
                           text "Write a Note"
                     else:
-                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullNotes refreshing=pending(libNow) flex=1 min-height=0 background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullNotes refreshing=(pulled == "notes" && pending(libNow)) flex=1 min-height=0 background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
                         if notesError != "" || lib.stale || folderFilter != "":
                           section:
                             if notesError != "":
@@ -5558,7 +5584,7 @@ component App:
                         button press=openNewList testId="empty-new-list":
                           text "New List"
                     else:
-                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullLists refreshing=pending(listsNow) flex=1 min-height=0 background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullLists refreshing=(pulled == "lists" && pending(listsNow)) flex=1 min-height=0 background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
                         if waiting.count > 0 || waiting.refused.length > 0:
                           section:
                             button press=openWaiting testId="open-waiting":
@@ -5955,7 +5981,7 @@ component App:
                         button press=openListQuick testId="tasks-empty":
                           text "Add a Task"
                     else:
-                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullTasks refreshing=pending(tasksNow) flex=1 min-height=0 testId="tasks-scroll" background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
+                      list id=`content-${e.id}` listStyle="inset-grouped" refresh=pullTasks refreshing=(pulled == "tasks" && pending(tasksNow)) flex=1 min-height=0 testId="tasks-scroll" background-color=(hasBackdrop ? "transparent" : "-exact-grouped-background"):
                         if onRepo && forgejoLink.error != "":
                           section:
                             row:

@@ -191,6 +191,12 @@ export async function buildApp({ config, db }) {
       return;
     }
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    // Only pictures are shown here. Anything else is somebody's file on the app's own address: it is saved, never run.
+    if (!/\.(png|jpe?g|webp|gif)$/i.test(key)) {
+      res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("Content-Security-Policy", "sandbox");
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.sendFile(path, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: "not_found" });
     });

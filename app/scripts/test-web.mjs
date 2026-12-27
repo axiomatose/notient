@@ -67,6 +67,30 @@ try {
   await page.keyboard.type('# From the web\n\nTyped **here**');
   const note = await until(async () => (await call('GET', '/notes')).notes.find((n) => n.body.includes('<strong>here</strong>')));
   check('a typed note is saved', note);
+  if (note) {
+    // Something is shared into this note from a phone while it is open here (documentation/frontend/sharing.md).
+    const says = async () => (await call('GET', `/notes/${note.id}`)).note.bodyMarkdown;
+    const times = (text, words) => text.split(words).length - 1;
+    const before = await says();
+    await call('PATCH', `/notes/${note.id}`, { bodyMarkdown: `${before}\n\n[A page](https://example.com)`, baseMarkdown: [before] });
+    await page.keyboard.type(' and there');
+    check('what is shared into an open note stays, and so does what is typed', await until(async () => { const t = await says(); return t.includes('**here** and there') && times(t, '[A page]') === 1; }), await says());
+    await page.click('[data-testid="note-body"]');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('\n\nLast');
+    check('and is still there after the next save', await until(async () => { const t = await says(); return t.endsWith('Last') && times(t, '[A page]') === 1; }), await says());
+    // A slow line: the next save goes out before the last one is answered, and must not take its words for somebody else's.
+    await page.route(`**/notes/${note.id}`, async (route) => { if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 3500)); await route.continue(); });
+    for (const word of ['\n\nOne', '\n\nTwo', '\n\nThree']) {
+      await page.keyboard.type(word);
+      await new Promise((r) => setTimeout(r, 2300));
+    }
+    await until(async () => (await says()).endsWith('Three'), 12000);
+    await new Promise((r) => setTimeout(r, 4000));
+    check('slow saves double nothing', /Last\n\nOne\n\nTwo\n\nThree$/.test(await says()) && times(await says(), 'One') === 1, await says());
+    await page.unroute(`**/notes/${note.id}`);
+    errors.splice(0, errors.length, ...errors.filter((e) => !e.includes('409'))); // the answer that told of the change
+  }
 
   const list = (await call('GET', '/task-lists')).lists.find((l) => l.viewMode === 'board');
   const board = await call('GET', `/tasks/board?listId=${list.id}`);

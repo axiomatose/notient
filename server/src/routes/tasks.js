@@ -348,7 +348,9 @@ export function createTasksRouter({ repos, requireAuth, liveHub = null, notifica
     (async () => {
       const { deviceId } = req.auth;
       const input = await createSchema.parseAsync(req.body ?? {});
-      const userId = access.writeAs(access.forList(input.listId, req.auth.userId), req.auth.userId);
+      const list = access.forList(input.listId, req.auth.userId);
+      if (!list) throw new HttpError(404, "List not found", "list_not_found");
+      const userId = access.writeAs(list, req.auth.userId);
       checkAssignees(input.listId, input);
 
       // The same task again, by an app that never got the answer: it stays as it is by now, and a repo gets no second issue.

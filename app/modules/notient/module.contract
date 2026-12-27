@@ -40,6 +40,10 @@ module:
   async loadCache(name: string) -> string
   async swapCache(name: string, before: string, text: string) -> bool
   async newId() -> string
+  async tellShare(places: string) -> bool
+  async shared(server: string, email: string) -> string
+  async sendShared(server: string, email: string) -> number
+  async settleShared(id: string, what: string) -> bool
   async prepareLive(server: string, ticket: string) -> bool
   async pickImages(many: bool) -> string
   async upload(server: string, path: string, field: string, noteId: string, file: string) -> HttpReply

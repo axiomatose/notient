@@ -82,7 +82,7 @@ export function androidSource(source) {
   swap('image (unreadCount > 0 ? "symbol:notifications-fill" : "symbol:notifications")', 'BellCount(count=unreadCount)', 2);
 
   // --- No pull to refresh. Live updates and coming back to the app load the same things.
-  swap(/ refresh=\w+ refreshing=pending\(\w+\)/g, '', 3);
+  swap(/ refresh=\w+ refreshing=\(pulled == "\w+" && pending\(\w+\)\)/g, '', 3);
 
   // --- No choice of what text can be picked out.
   swap(/^ *user-select="\w+"\n/gm, '');

@@ -45,6 +45,14 @@ describe("changes sent again", () => {
       expect((await other("post", "/tasks", { ...task, listId: theirs })).status).toBe(409);
     }));
 
+  it("make no task in a list that is gone, or is somebody else's", () =>
+    withPerson(async (me, other) => {
+      const theirs = (await other("post", "/task-lists", { name: "Theirs" })).body.list.id;
+      expect((await me("post", "/tasks", { listId: "no-such-list", title: "Nails" })).status).toBe(404);
+      expect((await me("post", "/tasks", { listId: theirs, title: "Nails" })).status).toBe(404);
+      expect((await other("get", `/tasks?listId=${theirs}`)).body.tasks).toHaveLength(0);
+    }));
+
   it("do not write over a note that says something else by now", () =>
     withPerson(async (me) => {
       const { id } = (await me("post", "/notes", { title: "Shed", bodyMarkdown: "Base" })).body.note;
