@@ -149,7 +149,7 @@ private fun open(ask: Ask): HttpURLConnection {
         val http = url.openConnection() as HttpURLConnection
         http.instanceFollowRedirects = false
         http.useCaches = false
-        http.connectTimeout = 15_000
+        http.connectTimeout = minOf(15_000, ask.patience)
         http.readTimeout = ask.patience
         http.requestMethod = ask.method
         http.setRequestProperty("Content-Type", ask.type)
@@ -198,7 +198,7 @@ suspend fun request(context: ExactModuleContext, server: String, method: String,
         val read = method == "GET"
         // The server may sync a whole outside calendar before it answers a write.
         val ask = ask(app, server, path, method, body.takeIf { it.isNotEmpty() }?.toByteArray(), "application/json", if (read) 15_000 else 120_000)
-        if (!read) return@away write(ask)
+        if (!read) return@away write(ask).also { Today.heard(app, method, path, it) }
         val key = "${ask.token} ${ask.url}"
         val mine = FutureTask {
             // The first requests of a cold start can go out before the network is ready: ask again twice, a moment apart.
@@ -213,7 +213,7 @@ suspend fun request(context: ExactModuleContext, server: String, method: String,
         if (shared != null) return@away shared.get()
         try {
             mine.run()
-            mine.get()
+            mine.get().also { Today.heard(app, method, path, it) }
         } finally {
             reading.remove(key, mine)
         }
@@ -244,7 +244,7 @@ suspend fun signedIn(context: ExactModuleContext, server: String, token: String)
     val base = requireNotNull(origin(server)) { "not a web address" }
     return away {
         reading.clear()
-        Kept.write(app, "login", mapOf("server" to base, "token" to token))
+        Kept.write(app, "login", mapOf("server" to base, "token" to token)).also { Today.forget(app) }
     }
 }
 
@@ -253,7 +253,7 @@ suspend fun signedOut(context: ExactModuleContext): Boolean {
     return away {
         reading.clear()
         Inbox.forget(app)
-        Kept.write(app, "login", emptyMap())
+        Kept.write(app, "login", emptyMap()).also { Today.forget(app) }
     }
 }
 
