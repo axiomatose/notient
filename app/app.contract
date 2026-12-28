@@ -1441,6 +1441,9 @@ fn memberOf(ms: Member[], id: string) -> Member = match first(ms.filter(m => m.i
 // A board column shows as a sliver (icon, count, the name turned, a plus) only when the window cannot hold them all: on a wide
 // screen the columns from the right collapse until the rest fit (or one is shut by hand; one opened by hand stays open); on a
 // narrow one every column but the open one is a sliver.
+// On the phone an empty column is shut, to leave the room to those with cards: until it is opened by a tap, gets a card, or
+// one is being added to it. On a board without any card all stay open.
+fn phoneColShut(ts: Task[], open: string, adding: string, col: string, done: string) -> bool = ts.length > 0 && !folded(open, col) && adding != col && colTasks(ts, col, done, "").length == 0
 fn colShut(wide: bool, autoShut: string[], open: string, shut: string, col: string, active: string) -> bool = wide ? (folded(shut, col) || (autoShut.includes(col) && !folded(open, col))) : col != active
 fn folded(csv: string, col: string) -> bool = (" " + csv + " ").indexOf(" " + col + " ") >= 0
 fn opened(csv: string, key: string, force: bool) -> bool = force || folded(csv, key)
@@ -1720,7 +1723,7 @@ component App:
   state showCompleted = false
   // Sections folded shut in the list view (space separated ids, "none" for Uncategorized); kept for the session.
   state foldedCols = ""
-  // Board columns opened by hand (wide: empty ones) and the one open column on a narrow screen ("" = the first with tasks).
+  // Board columns opened by hand (wide: those there was no room for; phone: empty ones) and the one open column on a narrow screen ("" = the first with tasks).
   state openedCols = ""
   // Board columns shut by tapping a header's empty space (wide only); a shut empty column stays shut even when tasks arrive.
   state shutCols = ""
@@ -4362,12 +4365,20 @@ component App:
     elif calMode != "month":
       pickMode("month")
   action openBoardCol(col: string):
-    if wide:
+    if wide || onPhone():
       if !folded(openedCols, col):
         openedCols = (openedCols + " " + col).trim()
       shutCols = shutCols.split(" ").filter(c => c != col).join(" ")
     else:
       boardActive = col
+    colOpened = col
+  // On the phone a column opened from the edge would stay half off the screen; it is there to scroll to a moment later.
+  state colOpened = ""
+  task showOpened when onPhone() && colOpened != "":
+    after(60, showOpenedNow)
+  action showOpenedNow:
+    showColumn(colOpened)
+    colOpened = ""
   action toggleShutCol(col: string):
     if folded(shutCols, col):
       shutCols = shutCols.split(" ").filter(c => c != col).join(" ")
@@ -5953,35 +5964,43 @@ component App:
                         scroll id=`board-${e.id}` testId="board" overflow-x="auto" overflow-y="hidden" flex=1 min-height=0 scroll-snap-type=(carrying ? "none" : "x mandatory") scroll-padding="0 16px":
                           row gap=12 padding="8px 16px" height="100%" position="relative" box-sizing="border-box" align-items="stretch" width="max-content":
                             for col in phoneCols key=col:
-                              column id=`strip-${col}` testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
-                                button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
-                                  if sectionOf(sections.sections, col).icon != "":
-                                    LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
-                                  text boardName(sections.sections, noneName, col) font="-exact-headline" color=colorOr(sectionOf(sections.sections, col).color) flex=1 min-width=0 line-clamp=1 text-align="start"
-                                  text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-subheadline"
-                                if doneSectionId != "" && col == doneSectionId:
-                                  input type="search" value=doneQuery input=editDoneQuery placeholder="Search done" aria-label="Search done tasks" testId="done-search" flex-shrink=0 width="100%" box-sizing="border-box"
-                                list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
-                                  for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
-                                    column padding-bottom=6 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
-                                      // Where the card would land.
-                                      view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
-                                      link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone contextPopover="task-row-menu" contextmenu=openTaskMenu(tk.id) display="flex" flex-direction="column" gap=2 padding=12 border-radius=12 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=tk.title testId=`board-grip-${tk.id}`:
-                                        BoardCardBody(
-                                          tk=tk,
-                                          todayMs=todayMs,
-                                          today=today,
-                                          offset=time.utcOffset,
-                                          members=memberList,
-                                          subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
-                                          toggle=toggleTask
-                                        )
-                                if sectionAdding == col:
-                                  input id="section-add-input" value=sectionTaskDraft input=editSectionTaskDraft submit=addSectionTask blur=cancelSectionAdd placeholder="New task" aria-label="New task" enterkeyhint="done" autofocus=true testId="section-add-input" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=12 background-color="light-dark(#fff, #2c2c2e)" flex-shrink=0
-                                else:
-                                  button press=openSectionAdd(col) appearance="none" testId=`board-add-${col}` flex-shrink=0 min-height=44 width="100%" display="flex" align-items="center" gap=6 padding="0 6px":
-                                    image "symbol:add" alt="" object-fit="none" font-size=15 color="-exact-secondary-label"
-                                    text "Add Task" color="-exact-secondary-label"
+                              if phoneColShut(tasks.tasks, openedCols, sectionAdding, col, doneSectionId):
+                                // The whole shut column takes a card, its name and its plus too.
+                                column id=`strip-${col}` testId=`board-col-${col}` position="relative" scroll-snap-align="start" flex-shrink=0 width="2.5rem" height="100%" overflow="clip" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4 dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`):
+                                  button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
+                                    ShutColumnLabel(id=col, name=boardName(sections.sections, noneName, col), icon=sectionOf(sections.sections, col).icon, color=sectionOf(sections.sections, col).color, paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), count=colTasks(tasks.tasks, col, doneSectionId, "").length)
+                                  button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
+                                    image "symbol:add" width=16 height=16
+                              else:
+                                column id=`strip-${col}` testId=`board-col-${col}` width="min(20rem, 84vw)" flex-shrink=0 height="100%" scroll-snap-align="start" box-sizing="border-box" padding=8 gap=6 border-radius=16 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column":
+                                  button press=openSectionStyle(col) appearance="none" aria-label=`${boardName(sections.sections, noneName, col)}, ${colTasks(tasks.tasks, col, doneSectionId, "").length} tasks. Name, icon and color` testId=`board-col-name-${col}` width="100%" min-height=36 padding="4px 6px" box-sizing="border-box" display="flex" align-items="center" gap=6 flex-shrink=0:
+                                    if sectionOf(sections.sections, col).icon != "":
+                                      LucideIcon(paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), color=sectionOf(sections.sections, col).color, size=20)
+                                    text boardName(sections.sections, noneName, col) font="-exact-headline" color=colorOr(sectionOf(sections.sections, col).color) flex=1 min-width=0 line-clamp=1 text-align="start"
+                                    text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}` color="-exact-secondary-label" font="-exact-subheadline"
+                                  if doneSectionId != "" && col == doneSectionId:
+                                    input type="search" value=doneQuery input=editDoneQuery placeholder="Search done" aria-label="Search done tasks" testId="done-search" flex-shrink=0 width="100%" box-sizing="border-box"
+                                  list id=`board-list-${col}` dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) listStyle="none" virtualized=true flex=1 min-height=0 width="100%":
+                                    for tk in colTasks(tasks.tasks, col, doneSectionId, doneQuery) key=tk.id:
+                                      column padding-bottom=6 width="100%" box-sizing="border-box" dropAccept="x-exact/notient-task" drop=dropTask(col, tk.id) dragenter=dragOver(tk.id) dragleave=dragOut(tk.id):
+                                        // Where the card would land.
+                                        view height=2 width="100%" border-radius=1 background-color=(dropAt == tk.id ? "AccentColor" : "transparent")
+                                        link href=path("taskDetail", tk.id) draggable=true dataTransfer=DataTransfer(text=tk.title, type="x-exact/notient-task", data=tk.id) dragstart=dragBegan(tk.id) dragend=dragDone contextPopover="task-row-menu" contextmenu=openTaskMenu(tk.id) display="flex" flex-direction="column" gap=2 padding=12 border-radius=12 background-color="light-dark(#fff, #2c2c2e)" color="-exact-label" text-decoration="none" width="100%" box-sizing="border-box" aria-label=tk.title testId=`board-grip-${tk.id}`:
+                                          BoardCardBody(
+                                            tk=tk,
+                                            todayMs=todayMs,
+                                            today=today,
+                                            offset=time.utcOffset,
+                                            members=memberList,
+                                            subs=(boardSubtasks.listId == openList ? boardSubtasks.tasks.filter(s => s.parentId == tk.id) : []),
+                                            toggle=toggleTask
+                                          )
+                                  if sectionAdding == col:
+                                    input id="section-add-input" value=sectionTaskDraft input=editSectionTaskDraft submit=addSectionTask blur=cancelSectionAdd placeholder="New task" aria-label="New task" enterkeyhint="done" autofocus=true testId="section-add-input" appearance="none" height=44 box-sizing="border-box" padding="0 12px" border-radius=12 background-color="light-dark(#fff, #2c2c2e)" flex-shrink=0
+                                  else:
+                                    button press=openSectionAdd(col) appearance="none" testId=`board-add-${col}` flex-shrink=0 min-height=44 width="100%" display="flex" align-items="center" gap=6 padding="0 6px":
+                                      image "symbol:add" alt="" object-fit="none" font-size=15 color="-exact-secondary-label"
+                                      text "Add Task" color="-exact-secondary-label"
                             // At either end of the board the finger is past the column: the margin is the column’s.
                             if carrying:
                               view position="absolute" top=52 bottom=60 left=0 width=24 dropAccept="x-exact/notient-task" drop=dropTask(firstCol, "") dragenter=dragOver(`col:${firstCol}`) dragleave=dragOut(`col:${firstCol}`) testId="board-end-left"
@@ -6289,23 +6308,10 @@ component App:
                           row gap=12 padding="12px" height="100%" position="relative" box-sizing="border-box" align-items="stretch":
                             for col in boardIds key=col:
                               if colShut(wide, boardAutoShut, openedCols, shutCols, col, activeBoardCol):
-                                column id=`strip-${col}` testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4:
-                                  // The whole collapsed column takes a card, under the name and the plus.
-                                  view position="absolute" top=0 left=0 width="100%" height="100%" dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`) testId=`board-drop-${col}`
+                                // The whole shut column takes a card, its name and its plus too.
+                                column id=`strip-${col}` testId=`board-col-${col}` position="relative" flex-shrink=0 width="2.5rem" height="100%" overflow="clip" box-sizing="border-box" padding="8px 0" border-radius=12 background-color=tintOf(sectionOf(sections.sections, col).color) animation=(droppedCol == col ? "DropPop 320ms ease-out" : "none") border="1px solid" border-top-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-right-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-bottom-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") border-left-color=(dropAt == `col:${col}` || droppedCol == col ? colorOr(sectionOf(sections.sections, col).color) : "light-dark(#00000014, #ffffff1a)") box-shadow="0 0 0 1px light-dark(#ffffff00, #00000059)" display="flex" flex-direction="column" align-items="center" gap=4 dropAccept="x-exact/notient-task" drop=dropTask(col, "") dragenter=dragOver(`col:${col}`) dragleave=dragOut(`col:${col}`):
                                   button press=openBoardCol(col) appearance="none" aria-label=`Open ${boardName(sections.sections, noneName, col)}` testId=`board-open-${col}` flex=1 min-height=0 width="100%" display="flex" flex-direction="column" align-items="center" justify-content="flex-start" gap=6 padding="2px 0":
-                                    if sectionOf(sections.sections, col).icon != "":
-                                      LucideIcon(
-                                        paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons),
-                                        color=sectionOf(sections.sections, col).color,
-                                        size=20
-                                      )
-                                    text `${colTasks(tasks.tasks, col, doneSectionId, "").length}` testId=`board-count-${col}`
-                                      color="-exact-secondary-label"
-                                      font="-exact-caption2"
-                                    // The label sits in a turned box: Exact lays out no positioned or clipped text inside a button.
-                                    view position="relative" width=24 height=144 flex-shrink=0:
-                                      view position="absolute" left=-60 top=60 width=144 height=24 rotate="90deg" aria-hidden=true:
-                                        text boardName(sections.sections, noneName, col) line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(sectionOf(sections.sections, col).color)
+                                    ShutColumnLabel(id=col, name=boardName(sections.sections, noneName, col), icon=sectionOf(sections.sections, col).icon, color=sectionOf(sections.sections, col).color, paths=iconPathsOf(sectionOf(sections.sections, col).icon, fetchedIcons), count=colTasks(tasks.tasks, col, doneSectionId, "").length)
                                   button press=openBoardAdd(col) appearance="none" aria-label=`Add a task to ${boardName(sections.sections, noneName, col)}` testId=`board-add-open-${col}` flex-shrink=0 width="100%" min-height=36 margin-top="auto" display="flex" align-items="center" justify-content="center":
                                     image "symbol:add" width=16 height=16
                               else:
@@ -9575,6 +9581,25 @@ component IconColorPicker:
           button press=onIcon(name) aria-label=name testId=`pick-icon-${name}` width=40 height=40 border-radius=8 display="flex" align-items="center" justify-content="center" background-color=(icon == name ? "light-dark(#e5e5ea, #3a3a3c)" : "transparent"):
             LucideIcon(paths=iconPaths(name), color=color, size=22)
       ColorSwatches(color=color, onColor=onColor, prefix="pick-color-")
+
+// What a shut board column shows: its icon, how many cards it has, and its name on its side.
+component ShutColumnLabel:
+  props:
+    id: string
+    name: string
+    icon: string
+    color: string
+    paths: string[]
+    count: number
+  view:
+    column align-items="center" gap=6:
+      if icon != "":
+        LucideIcon(paths=paths, color=color, size=20)
+      text `${count}` testId=`board-count-${id}` color="-exact-secondary-label" font="-exact-caption2"
+      // The label sits in a turned box: Exact lays out no positioned or clipped text inside a button.
+      view position="relative" width=24 height=144 flex-shrink=0:
+        view position="absolute" left=-60 top=60 width=144 height=24 rotate="90deg" aria-hidden=true:
+          text name line-clamp=1 text-align="start" font="-exact-subheadline" color=colorOr(color)
 
 // A kanban card's content (title, assignee/due marks, its subtasks with checkboxes, the open button); the board row around it
 // is either the whole drag handle (wide windows: hold to lift) or has a grip beside it (narrow ones: the card scrolls freely).
