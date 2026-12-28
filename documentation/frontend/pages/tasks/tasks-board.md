@@ -132,6 +132,7 @@ The `ai` hatch also builds for macOS 26+ (`app.json` hatches `ai: ["ios","macos"
 - Draggable rows in a reorder group (board cards, list rows, sidebar notes) set no `touch-action`, so a swipe scrolls and a hold lifts (Exact `0c957ab12`, expo/exact#3750). Android, Windows and Linux still lift on any move.
 - Touch (`exactViewport().pointer == "coarse"`, derive `touch`): those rows have no context menu, since it opens on the same hold. Mouse keeps right-click.
 
-## Column collapse (wide windows)
-- Columns stay open unless the window cannot hold them all: `boardFit` = how many open columns (min 10.5rem + gap each, the rest 40px slivers) fit beside the 21rem sidebar; `boardAutoShut` = the columns from the right past that count. A column opened by hand (`openedCols`) stays open; one shut by hand (`shutCols`) stays shut. An empty column no longer collapses by itself. Phones still show one open column. Test: "board columns collapse from the right only when they cannot all fit".
+## Column collapse
+- **Phone app** (`phoneColShut`): a column without cards is a 2.5rem sliver (`board-open-<id>` opens it for the session, `board-add-open-<id>` opens it to add a task, a card can be dropped on it); it opens by itself when it gets a card. Not on a board without any card.
+- **Wide windows:** Columns stay open unless the window cannot hold them all: `boardFit` = how many open columns (min 10.5rem + gap each, the rest 40px slivers) fit beside the 21rem sidebar; `boardAutoShut` = the columns from the right past that count. A column opened by hand (`openedCols`) stays open; one shut by hand (`shutCols`) stays shut. An empty column no longer collapses by itself. Narrow browser windows show one open column. Test: "board columns collapse from the right only when they cannot all fit".
 

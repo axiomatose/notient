@@ -416,8 +416,8 @@ function innerDrags(say) {
       const list = target.closest('[id^="side-notes:"]');
       return list && { el: list, how: 'in', to: after(list.id, 'side-notes:') };
     }
-    const shut = target.closest('[data-testid^="board-drop-"], [data-testid^="board-open-"]');
-    if (shut) return { el: shut.closest('[data-testid^="board-col-"]') ?? shut, how: 'in', to: `${shut.dataset.testid.replace(/^board-(drop|open)-/, '')}\t` };
+    const shut = target.closest('[data-testid^="board-add-open-"], [data-testid^="board-open-"]');
+    if (shut) return { el: shut.closest('[data-testid^="board-col-"]') ?? shut, how: 'in', to: `${shut.dataset.testid.replace(/^board-(add-open|open)-/, '')}\t` };
     const list = target.closest('[id^="board-list-"], [id^="tasklist-"]');
     const column = list ?? target.closest('[data-testid^="board-col-"]')?.querySelector('[id^="board-list-"]');
     if (!column) return null;
