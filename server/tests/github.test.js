@@ -78,6 +78,11 @@ describe("github boards", () => {
     expect(await card("One")).toMatchObject({ sectionId: await section("In Progress") });
   });
 
+  it("lists labels as tags, without statuses and priorities", async () => {
+    const { tags } = (await agent.get(`/forgejo/links/${listId}/tags`).set(me)).body;
+    expect(tags).toEqual([{ name: "bug", color: "#d73a4a", exclusive: false }]);
+  });
+
   it("moves between statuses and labels", async () => {
     expect((await patch("Two", { sectionId: await section("In Review") })).status).toBe(200);
     expect(issue(2).status).toBe("In review");

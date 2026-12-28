@@ -28,6 +28,7 @@ export type SourceMap = {
   loadForgejoRepos: { args: [string]; result: { accountId: string; repos: { name: string; open: number }[]; open: number; error: string } };
   loadForgejoRepo: { args: [string, string]; result: { name: string; labels: { id: string; name: string; color: string; column: boolean }[]; people: ForgejoPerson[]; starters: string[]; error: string } };
   loadForgejoPeople: { args: [string]; result: { listId: string; people: ForgejoPerson[]; error: string } };
+  loadRepoTags: { args: [string]; result: { listId: string; tags: { name: string; chip: EventLabel; exclusive: boolean }[] } };
   connectForgejo: { args: [string, string, string]; result: { ok: boolean; error: string } };
   disconnectForgejo: { args: [string]; result: { ok: boolean; error: string } };
   linkForgejo: { args: [string, string, string, string[], string[], string[], string[]]; result: { ok: boolean; error: string; id: string } };

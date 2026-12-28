@@ -230,6 +230,13 @@ export function createForgejoRouter({ repos, requireAuth, forgejo, config }) {
     res.json({ link: await linkShown(store.link(link.id), req.auth.userId) });
   }));
 
+  // What a card can be tagged with.
+  router.get("/links/:listId/tags", handle(async (req, res) => {
+    const link = access.forList(req.params.listId, req.auth.userId) && store.linkFor(req.params.listId);
+    if (!link) throw new HttpError(404, "This list is not linked to a repo", "forgejo_not_linked");
+    res.json({ tags: await forgejo.tags(link, req.auth.userId) });
+  }));
+
   router.post("/links/:listId/sync", handle(async (req, res) => {
     if (!access.forList(req.params.listId, req.auth.userId)) throw new HttpError(404, "Task list not found", "task_list_not_found");
     const link = store.linkFor(req.params.listId);

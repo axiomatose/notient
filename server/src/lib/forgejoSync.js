@@ -854,6 +854,17 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     return { info, labels, people: people ?? [] };
   }
 
+  /** The repo's labels a card can have as tags: not columns, statuses or priorities. Read as the person, else the board's owner; null when neither has an account. */
+  async function tags(link, userId) {
+    const account = store.accountFor(userId, link.baseUrl) ?? store.accountFor(ownerOf(link), link.baseUrl);
+    if (!account) return null;
+    const columnIds = new Set(link.columns.map((c) => c.labelId));
+    return (await (await clientFor(account)).repo(link.owner, link.repo).labels())
+      .filter((l) => !l.status && !l.field && !l.is_archived && !l.archived && !columnIds.has(l.id) && priorityOf(l.name) === null)
+      .map((l) => ({ name: l.name, color: `#${l.color.replace(/^#/, "")}`, exclusive: l.exclusive === true }))
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  }
+
   /** Links a list to a repo: a column for each label given, in that order, then `newColumns` by name, and Done for finished issues. */
   async function link({ list, account, owner, name, labelIds, newColumns = [], people }) {
     const seen = await look(account, owner, name);
@@ -939,5 +950,5 @@ export function createForgejoSync({ repos, storage, liveHub, logger, publicUrl }
     for (const p of store.people(link.id)) if (!keep.has(p.userId)) store.removeFromBoard(link.id, p.userId);
   }
 
-  return { notifyWith: (service) => (push_ = service), connect, watch, unwatch, repos: repos_, look, link, addColumns, renameColumn, setPeople, sync, syncAll, push, create, comment, removeComment, check, history, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
+  return { notifyWith: (service) => (push_ = service), connect, watch, unwatch, repos: repos_, look, link, addColumns, renameColumn, tags, setPeople, sync, syncAll, push, create, comment, removeComment, check, history, repoUrl, setBlocker, decorate, isLinked: (listId) => Boolean(store.linkFor(listId)) };
 }

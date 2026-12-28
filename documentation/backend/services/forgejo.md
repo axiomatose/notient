@@ -83,6 +83,7 @@ Local only: reminders, flag, repeat, url, images, subtasks, order. A linked card
 | `POST /forgejo/links {listId?, accountId, owner, repo, labelIds[], newColumns[]?, people[{login, isBot}]}` | owner; makes sections, board view, Done; without `listId` a new list named after the repo |
 | `DELETE /forgejo/links/:listId` | cards stay; linking again adopts them by issue url |
 | `POST /forgejo/links/:listId/columns {names[]?, sectionIds[]?}` | labels for columns; anyone who may write, as themselves |
+| `GET /forgejo/links/:listId/tags` | `{tags[{name, color, exclusive}]}`: the repo’s labels that are no column, status or priority; read as the person, else the owner; `tags: null` when neither has an account |
 | `POST /forgejo/links/:listId/sync` | now |
 | `GET/PUT /forgejo/links/:listId/people` | owner |
 
