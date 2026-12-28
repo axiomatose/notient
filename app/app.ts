@@ -148,6 +148,7 @@ import {
   loadForgejoReposSource,
   loadForgejoRepoSource,
   loadForgejoPeopleSource,
+  loadRepoTagsSource,
   connectForgejoSource,
   disconnectForgejoSource,
   linkForgejoSource,
@@ -595,6 +596,9 @@ export function loadForgejoRepo(accountId: string, name: string): Promise<Result
 }
 export function loadForgejoPeople(listId: string): Promise<Result<'loadForgejoPeople'>> {
   return run(loadForgejoPeopleSource, [listId]);
+}
+export function loadRepoTags(listId: string): Promise<Result<'loadRepoTags'>> {
+  return run(loadRepoTagsSource, [listId]);
 }
 export function connectForgejo(provider: string, address: string, token: string): Promise<Result<'connectForgejo'>> {
   return run(connectForgejoSource, [provider, address, token]);

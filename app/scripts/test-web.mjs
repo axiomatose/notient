@@ -133,6 +133,13 @@ try {
   });
   check('a menu opens at its button', menu);
 
+  const held = await page.evaluate(() => {
+    const open = document.querySelector('[popover]:popover-open');
+    const at = open.getBoundingClientRect().x;
+    open.setAttribute('style', open.getAttribute('style').replace(/inset:[^;]*;?/, '')); // as drawing it again does
+    return new Promise((done) => requestAnimationFrame(() => done(open.getBoundingClientRect().x === at)));
+  });
+  check('a menu drawn again stays at its button', held);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k');
   await page.keyboard.type('archive');

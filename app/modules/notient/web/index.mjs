@@ -388,10 +388,33 @@ export function fileDrops({ signal } = {}) {
     };
     const drags = innerDrags(say);
     for (const [name, listen] of [...Object.entries(on), ...Object.entries(drags)]) addEventListener(name, listen);
+    holdMenus(signal);
     return () => {
       for (const [name, listen] of [...Object.entries(on), ...Object.entries(drags)]) removeEventListener(name, listen);
     };
   });
+}
+
+/**
+ * Exact places an open menu by its button once, in its style. Drawing the menu again (a tag was picked in it, the list was
+ * read again) writes that style anew and drops the place, which leaves the menu in the middle of the page. This puts it back.
+ */
+function holdMenus(signal) {
+  const PLACE = ['position', 'inset', 'margin', 'max-height', 'overflow-y'];
+  const places = new WeakMap();
+  const look = (menu) => {
+    if (!menu.matches(':popover-open')) return places.delete(menu);
+    if (menu.style.inset !== '') places.set(menu, PLACE.map((name) => [name, menu.style.getPropertyValue(name)]));
+    else for (const [name, value] of places.get(menu) ?? []) if (value !== '') menu.style.setProperty(name, value);
+  };
+  const watch = new MutationObserver((all) => all.forEach((m) => look(m.target)));
+  addEventListener('toggle', (e) => {
+    const menu = e.target;
+    if (!(menu instanceof HTMLElement) || !menu.hasAttribute('popover') || e.newState !== 'open') return;
+    look(menu);
+    watch.observe(menu, { attributes: true, attributeFilter: ['style'] });
+  }, { capture: true, signal });
+  signal?.addEventListener('abort', () => watch.disconnect());
 }
 
 /**

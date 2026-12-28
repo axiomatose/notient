@@ -642,6 +642,13 @@ export const loadForgejoPeopleSource: Sources['loadForgejoPeople'] = async ([lis
   const r = await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/people`);
   return r.ok ? { listId, people: repoPeople((r.body as { people?: unknown }).people), error: '' } : { listId, people: [], error: r.error };
 };
+// Empty `listId`: not known (a server without it, or the repo out of reach), and tags are typed instead.
+export const loadRepoTagsSource: Sources['loadRepoTags'] = async ([listId], store): Promise<Result<'loadRepoTags'>> => {
+  const r = listId === '' ? null : await callWith(store, `/forgejo/links/${encodeURIComponent(listId)}/tags`);
+  const rows = r?.ok ? (r.body as { tags?: { name: string; color: string; exclusive: boolean }[] | null }).tags : null;
+  if (!rows) return { listId: '', tags: [] };
+  return { listId, tags: rows.map((t) => ({ name: t.name, chip: eventLabel(t), exclusive: t.exclusive })) };
+};
 export const connectForgejoSource: Sources['connectForgejo'] = async ([provider, address, token], store) => reply(await callWith(store, '/forgejo/accounts', { method: 'POST', body: JSON.stringify({ provider, baseUrl: address.trim(), token: token.trim() }) }));
 export const disconnectForgejoSource: Sources['disconnectForgejo'] = async ([accountId], store) => reply(await callWith(store, `/forgejo/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' }));
 export const linkForgejoSource: Sources['linkForgejo'] = async ([listId, accountId, name, labelIds, columns, people, bots], store) => {

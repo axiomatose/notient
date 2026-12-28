@@ -860,6 +860,18 @@ type EventLabel = {
   dark: bool,
 }
 
+// A label of the board's repo a card can have as a tag. Of the `exclusive` ones a scope ("type/") gives a card one.
+type RepoTag = {
+  name: string,
+  chip: EventLabel,
+  exclusive: bool,
+}
+
+type RepoTags = {
+  listId: string,
+  tags: RepoTag[],
+}
+
 type TaskHistory = {
   taskId: string,
   events: TaskEvent[],
@@ -1262,6 +1274,13 @@ fn noAgentMade() -> AgentMade = AgentMade(ok=false, error="", id="", steps=[], b
 // Several people travel as one text, "id,id".
 fn idsOf(text: string) -> string[] = text.split(",").filter(x => x != "")
 // The same people with one more, or one less.
+// A tag's row in the picker; one the repo does not have (yet) is gray.
+fn tagNamed(all: RepoTag[], name: string) -> RepoTag = match first(all.filter(t => t.name == name)) { case some(t) => t, case none => RepoTag(name=name, chip=EventLabel(scope="", name=name, color="#8e8e93", dark=false), exclusive=false) }
+fn tagRows(all: RepoTag[], on: string[], q: string) -> RepoTag[] = all.concat(on.filter(n => !all.some(t => t.name == n)).map(n => tagNamed(all, n))).filter(t => t.name.toLowerCase().includes(q.trim().toLowerCase()))
+// What typing makes a new tag of: "" when the repo has it, or for what would not stay one tag.
+fn tagNew(all: RepoTag[], on: string[], q: string) -> string = q.trim() == "" || q.includes(",") || all.some(t => t.name.toLowerCase() == q.trim().toLowerCase()) || on.some(n => n.toLowerCase() == q.trim().toLowerCase()) ? "" : q.trim()
+fn tagRival(a: RepoTag, b: RepoTag) -> bool = a.exclusive && b.exclusive && a.chip.scope != "" && a.chip.scope == b.chip.scope
+fn withTag(all: RepoTag[], on: string[], name: string) -> string[] = on.includes(name) ? on.filter(n => n != name) : on.filter(n => !tagRival(tagNamed(all, n), tagNamed(all, name))).concat([name])
 fn withPerson(ids: string[], id: string) -> string = (ids.includes(id) ? ids.filter(x => x != id) : ids.concat([id])).join(",")
 fn isBlocked(t: Task) -> bool = !t.isDone && t.blockedBy.filter(b => b.open).length > 0
 fn pullColor(p: Pull) -> string = p.state == "merged" ? "#AF52DE" : p.state == "closed" || p.checks == "failed" || p.review == "changes" ? "#FF3B30" : p.state == "draft" ? "-exact-secondary-label" : p.checks == "running" ? "#FF9500" : "#34C759"
@@ -2013,6 +2032,7 @@ component App:
   // The section a label was asked for; "" when it was new columns.
   state labelAsked = ""
   derive onRepo = forgejoLink.linked && forgejoLink.listId == openList
+  resource repoTags = loadRepoTags(onRepo ? openList : "") as shape RepoTags else empty()
   derive repoService = match first(forgejo.providers.filter(p => p.id == forgejoLink.provider)) { case some(p) => p.name, case none => "the repo" }
   // The open section's label in the repo; "" when it has none. Done has none: it is for closed issues.
   derive styleLabel = match first(forgejoLink.columns.filter(c => c.sectionId == styleSectionId)) { case some(c) => c.label, case none => "" }
@@ -6541,6 +6561,7 @@ component App:
                             lists=lists.lists,
                             sections=sections.sections,
                             members=memberList,
+                            repoTags=repoTags,
                             assign=assignTaskNow,
                             canHand=canHand,
                             hand=handToAgent,
@@ -6701,6 +6722,7 @@ component App:
                         lists=lists.lists,
                         sections=sections.sections,
                         members=memberList,
+                        repoTags=repoTags,
                         assign=assignTaskNow,
                         canHand=canHand,
                         hand=handToAgent,
@@ -7430,6 +7452,7 @@ component App:
                     lists=lists.lists,
                     sections=sections.sections,
                     members=[],
+                    repoTags=repoTags,
                     assign=assignTaskNow,
                     canHand=canHand,
                     hand=handToAgent,
@@ -7754,6 +7777,7 @@ component App:
                 lists=lists.lists,
                 sections=sections.sections,
                 members=[],
+                repoTags=repoTags,
                 assign=assignTaskNow,
                 canHand=canHand,
                 hand=handToAgent,
@@ -9923,6 +9947,15 @@ component LabelChip:
         text label.scope font-size=12 line-height="18px" font-weight=600 padding="0 5px" color=(label.dark ? "#000000" : "#ffffff") background-color="#00000026" flex-shrink=0
       text label.name font-size=12 line-height="18px" font-weight=600 padding="0 5px" color=(label.dark ? "#000000" : "#ffffff") min-width=0 line-clamp=1
 
+// The same in one piece, for inside a button: iOS draws no clipped box there, and refuses the whole page.
+component TagChip:
+  props:
+    name: string
+    dark: bool
+    color: string
+  view:
+    text name font-size=12 line-height="18px" font-weight=600 padding="0 6px" border-radius=5 max-width="100%" line-clamp=1 color=(dark ? "#000000" : "#ffffff") background-color=(color == "" ? "AccentColor" : color)
+
 // What happened to the issue between two notes. A long run shows its last five.
 component TaskActivity:
   props:
@@ -10034,6 +10067,8 @@ component TaskEditor:
     sections: Section[]
     subs: Task[]
     members: Member[]
+    // The labels of the list's repo; empty `listId` when it has none.
+    repoTags: RepoTags
     assign: action
     canHand: bool
     hand: action
@@ -10128,7 +10163,29 @@ component TaskEditor:
   state subtaskDraft = ""
   state editingSub = ""
   state subEditDraft = ""
-  derive parsedTags = tagsText.split(",").map(t => t.trim()).filter(t => t != "")
+  // On a repo's board tags are picked from its labels, and a pick is saved at once; elsewhere they are typed.
+  derive pickTags = repoTags.listId != "" && repoTags.listId == listSel
+  derive parsedTags = folded(touched, "tagsText") ? tagsText.split(",").map(t => t.trim()).filter(t => t != "") : task.tags
+  state tagsOpen = false
+  state tagQuery = ""
+  derive tagChoices = tagRows(repoTags.tags, parsedTags, tagQuery)
+  derive tagFresh = tagNew(repoTags.tags, parsedTags, tagQuery)
+  action typeTagQuery(v: string):
+    tagQuery = v
+  action showTags(open: bool):
+    tagsOpen = open
+    tagQuery = ""
+  action toggleTag(name: string):
+    let next = withTag(repoTags.tags, parsedTags, name)
+    if creating:
+      editTags(next.join(", "))
+    elif title.trim() != "":
+      save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, next, listSel, sectionSel)
+    tagQuery = ""
+  action enterTag:
+    let only = tagFresh != "" ? tagFresh : tagChoices.length == 1 ? orEmpty(tagChoices.map(t => t.name).at(0)) : ""
+    if only != "":
+      toggleTag(only)
   derive parsedPriority = match parseNumber(prioritySel) { case some(n) => n, case none => 0 }
   derive hasDate = dueDate != ""
   derive hasTime = timeText != ""
@@ -10606,18 +10663,40 @@ component TaskEditor:
                     option "Low" value="1"
                     option "Medium" value="2"
                     option "High" value="3"
-                row:
-                  text "Tags"
-                  input value=tagsText
-                    input=editTags
-                    placeholder="Comma, separated"
-                    aria-label="Tags"
-                    blur=autoSave
-                    testId="task-tags"
-                    flex=1
-                    min-width=0
-                    appearance="none"
-                    outline="none"
+                if pickTags:
+                  button press=showTags(!tagsOpen) aria-label="Tags" aria-expanded=tagsOpen appearance="none" testId="task-tags-open" width="100%" min-height=32 display="flex" align-items="center" gap=8 text-align="start":
+                    text "Tags" color="-exact-label" flex-shrink=0
+                    row flex=1 min-width=0 gap=4 flex-wrap="wrap" justify-content="flex-end":
+                      if parsedTags.length == 0:
+                        text "None" color="-exact-secondary-label"
+                      for n in parsedTags key=n:
+                        TagChip(name=n, dark=tagNamed(repoTags.tags, n).chip.dark, color=tagNamed(repoTags.tags, n).chip.color)
+                    image (tagsOpen ? "symbol:icon.chevron-down" : "symbol:icon.chevron-right") alt="" object-fit="none" font-size=13 font-weight=600 color="-exact-tertiary-label"
+                  if tagsOpen:
+                    row:
+                      input type="search" value=tagQuery input=typeTagQuery submit=enterTag placeholder="Find or add a tag" aria-label="Find or add a tag" autocapitalize="none" enterkeyhint="done" testId="task-tag-search" flex=1 min-width=0
+                    for t in tagChoices key=t.name:
+                      button press=toggleTag(t.name) aria-label=t.name aria-pressed=parsedTags.includes(t.name) appearance="none" testId=`task-tag-${t.name}` width="100%" min-height=32 display="flex" align-items="center" gap=8 text-align="start":
+                        row flex=1 min-width=0:
+                          TagChip(name=t.name, dark=t.chip.dark, color=t.chip.color)
+                        if parsedTags.includes(t.name):
+                          LucideIcon(paths=glyph("check"), color="AccentColor", size=16)
+                    if tagFresh != "":
+                      button press=toggleTag(tagFresh) testId="task-tag-new":
+                        text `Add “${tagFresh}”`
+                else:
+                  row:
+                    text "Tags"
+                    input value=tagsText
+                      input=editTags
+                      placeholder="Comma, separated"
+                      aria-label="Tags"
+                      blur=autoSave
+                      testId="task-tags"
+                      flex=1
+                      min-width=0
+                      appearance="none"
+                      outline="none"
           if col != "left":
             if !simple:
               if !creating:
@@ -10980,9 +11059,35 @@ component TaskEditor:
                     text "High" font-size=13 flex=1 min-width=0 line-clamp=1
                     if (prioritySel == "3"):
                       LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
-                row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
-                  LucideIcon(paths=glyph("tag"), color="-exact-secondary-label", size=15)
-                  input value=tagsText input=editTags placeholder="Tags, separated by commas" aria-label="Tags" blur=autoSave testId="panel-tags" font-size=13 flex=1 min-width=0 appearance="none" outline="none"
+                if pickTags:
+                  button popovertarget="panel-tags-pop" press=showTags(false) appearance="none" aria-label="Tags" testId="panel-tags-open" width="100%" min-height=30 padding="4px 12px" box-sizing="border-box" display="flex" align-items="center" gap=10 text-align="start":
+                    LucideIcon(paths=glyph("tag"), color="-exact-secondary-label", size=15)
+                    row flex=1 min-width=0 gap=4 flex-wrap="wrap":
+                      if parsedTags.length == 0:
+                        text "Tags…" font-size=13 color="-exact-secondary-label"
+                      for n in parsedTags key=n:
+                        TagChip(name=n, dark=tagNamed(repoTags.tags, n).chip.dark, color=tagNamed(repoTags.tags, n).chip.color)
+                    LucideIcon(paths=glyph("chevrons-up-down"), color="-exact-tertiary-label", size=12)
+                  column id="panel-tags-pop" popover="auto" role="dialog" aria-label="Tags" position="absolute" padding=6 gap=4 background-color="light-dark(#ffffff, #2c2c2e)" border-radius=12 box-shadow="0 8px 28px #00000040" width="16rem" testId="panel-tags-pop":
+                    input value=tagQuery input=typeTagQuery submit=enterTag placeholder="Find or add a tag" aria-label="Find or add a tag" autocapitalize="none" autofocus=true testId="panel-tag-search" font-size=13 height=30 padding="0 8px" border-radius=7 border="1px solid light-dark(#0000001f, #ffffff29)" box-sizing="border-box" width="100%" flex-shrink=0 appearance="none" outline="none"
+                    scroll max-height=300 overflow-y="auto" width="100%":
+                      column width="100%" gap=1:
+                        for t in tagChoices key=t.name:
+                          button press=toggleTag(t.name) retainFocus=true aria-label=t.name aria-pressed=parsedTags.includes(t.name) testId=`panel-tag-${t.name}` appearance="none" width="100%" min-height=28 padding="4px 8px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8 flex-shrink=0:
+                            row flex=1 min-width=0:
+                              TagChip(name=t.name, dark=t.chip.dark, color=t.chip.color)
+                            if parsedTags.includes(t.name):
+                              LucideIcon(paths=glyph("check"), color="AccentColor", size=13)
+                        if tagFresh != "":
+                          button press=toggleTag(tagFresh) retainFocus=true testId="panel-tag-new" appearance="none" width="100%" min-height=28 padding="4px 8px" box-sizing="border-box" border-radius=6 text-align="start" display="flex" align-items="center" gap=8 flex-shrink=0:
+                            LucideIcon(paths=glyph("plus"), color="-exact-secondary-label", size=13)
+                            text `Add “${tagFresh}”` font-size=13 flex=1 min-width=0 line-clamp=1
+                        elif tagChoices.length == 0:
+                          text (tagQuery.trim() == "" ? "This repo has no labels yet. Type a name to add one." : "No tag matches.") font-size=13 color="-exact-secondary-label" padding="4px 8px"
+                else:
+                  row gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%":
+                    LucideIcon(paths=glyph("tag"), color="-exact-secondary-label", size=15)
+                    input value=tagsText input=editTags placeholder="Tags, separated by commas" aria-label="Tags" blur=autoSave testId="panel-tags" font-size=13 flex=1 min-width=0 appearance="none" outline="none"
                 for n in library.filter(x => x.id == task.noteId && task.noteId != "" && x.deletedAt == 0) key=n.id:
                   button press=openFrom(n.id) aria-label=`Open the note ${n.title}` testId="task-from-note" appearance="none" display="flex" gap=10 align-items="center" min-height=30 padding="2px 12px" box-sizing="border-box" width="100%" text-align="start":
                     LucideIcon(paths=glyph("text-align-start"), color="-exact-secondary-label", size=15)

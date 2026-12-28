@@ -375,6 +375,19 @@ describe(`forgejo boards (${real ? "real server" : "stand-in"})`, () => {
     expect(await labelNames()).toContain("status/up-next");
   });
 
+  it("lists what a card can be tagged with", async () => {
+    await api("POST", `${repo}/labels`, { name: "area/map", color: "#0000ff", exclusive: true });
+    const tagsFor = (who) => agent.get(`/forgejo/links/${listId}/tags`).set(who.auth);
+    const { body } = await tagsFor(me);
+    expect(body.tags).toEqual([{ name: "area/map", color: "#0000ff", exclusive: true }, { name: "bug", color: "#0e8a16", exclusive: false }]); // no columns, no priorities
+    const dana = await signUp("Dana");
+    expect((await tagsFor(dana)).status).toBe(404);
+    await agent.post("/task-list-shares").set(me.auth).send({ listId, sharedWithUserEmail: dana.email, permission: "view" });
+    expect((await tagsFor(dana)).body).toEqual(body); // read with the owner's account
+    await agent.delete(`/forgejo/accounts/${account.id}`).set(me.auth);
+    expect((await tagsFor(me)).body).toEqual({ tags: null });
+  });
+
   it("starts a repo without labels off with columns", async () => {
     const name = `e${nanoid(8).replace(/[^a-z0-9]/gi, "x")}`;
     await api("POST", "/user/repos", { name });
