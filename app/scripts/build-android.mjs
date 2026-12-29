@@ -52,7 +52,9 @@ function sdkThatKeeps(kept) {
   // Where other apps share to Notient (ShareActivity.kt): Exact lets a module bring no activity.
   const kinds = ['SEND', 'SEND_MULTIPLE'].map((action) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>`).join('');
   const sheet = `<activity android:name="exact.local.notient.ShareActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:windowSoftInputMode="stateHidden|adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|locale">${kinds}</activity>`;
-  const widget = '<receiver android:name="exact.local.notient.TodayWidget" android:exported="false" android:label="Today"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget"/></receiver>';
+  const widget = '<receiver android:name="exact.local.notient.TodayWidget" android:exported="false" android:label="Tasks"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget"/></receiver>';
+  // Where a person chooses what the widget shows; the launcher opens it.
+  const choice = '<activity android:name="exact.local.notient.TodayChoice" android:exported="true" android:label="Tasks" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter></activity>';
   const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
   writeFileSync(join(mine, 'aapt2'), `#!/bin/bash
 real=${quote(join(tools, 'aapt2'))}
@@ -61,7 +63,7 @@ real=${quote(join(tools, 'aapt2'))}
 again=() was= ours=
 for a in "$@"; do
   if [ "$was" = -o ]; then case "$a" in */unsigned.apk) ours=1 ;; esac; again+=(${quote(kept)})
-  elif [ "$was" = --manifest ]; then sed -e 's/<application/<application android:icon="@mipmap\\/icon"/' -e ${quote(`s~</application>~${sheet}${widget}</application>~`)} "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
+  elif [ "$was" = --manifest ]; then sed -e 's/<application/<application android:icon="@mipmap\\/icon"/' -e ${quote(`s~</application>~${sheet}${choice}${widget}</application>~`)} "$a" > ${quote(kept + '.xml')}; again+=(${quote(kept + '.xml')})
   else again+=("$a"); fi
   was=$a
 done
@@ -78,7 +80,7 @@ function dress(apk, kept, tools, root) {
   // What only the manifest names must have survived Exact's shrinker (see tellShare in Inbox.kt).
   execFileSync('unzip', ['-q', apk, '*.dex', '-d', parts]);
   const code = readdirSync(parts).filter((f) => f.endsWith('.dex')).map((f) => execFileSync(join(tools, 'dexdump'), [join(parts, f)], { encoding: 'utf8', maxBuffer: 1 << 30 })).join('');
-  for (const name of ['ShareActivity', 'TodayWidget']) {
+  for (const name of ['ShareActivity', 'TodayWidget', 'TodayChoice']) {
     if (!new RegExp(`\\(in Lexact/local/notient/${name};\\)\\s+name\\s+: '<init>'\\s+type\\s+: '\\(\\)V'`).test(code)) throw new Error(`build-android: ${name} is missing, or cannot be made`);
   }
   // Android reads the table where it lies, so it stays uncompressed; the new files lose the old signature.

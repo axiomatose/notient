@@ -3,7 +3,7 @@
 // tab bar and a wide window's sidebar; a list whose rows push shows its detail
 // beside it when wide. Who is signed in is the bar button the menu opens.
 use EmptyState from "exact:content"
-use fileDrops, FileDrop, liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"
+use fileDrops, DroppedFiles, liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"
 
 routes nav:
   tab notes "/":
@@ -28,6 +28,7 @@ routes nav:
     taskIn "/task-in/:list/:id"
     shareList "/share-list/:id"
     newTask "/new-task"
+    newTaskIn "/new-task-in/:list"
     newList "/new-list"
     newSection "/new-section"
     sectionStyle "/section-style"
@@ -1217,6 +1218,8 @@ fn repoStats(rows: ForgejoRepos[], id: string) -> string = match rows.filter(r =
 fn hostOf(url: string) -> string = url.replaceAll("https://", "").replaceAll("http://", "")
 // `taskIn` comes from outside (a widget) and names the list too: another one may be open underneath.
 fn isTaskPage(name: string) -> bool = name == "taskDetail" || name == "taskIn"
+// `newTaskIn` too: the plus on a widget that shows one list.
+fn isNewTaskPage(name: string) -> bool = name == "newTask" || name == "newTaskIn"
 fn dotOf(c: string) -> string = c == "" ? "-exact-system-blue" : c
 // "Wednesday, December 23" as "Dec 23": what fits in a phone's bar between its buttons.
 fn shortDay(t: string) -> string = (t.split(", ").at(-1) ?? "").split(" ").map(w => w.slice(0, 3)).join(" ")
@@ -1880,9 +1883,10 @@ component App:
   derive blankList = TaskList(id="", name="", folderId="", icon="", color="", uncategorizedName="", grocery=false, viewMode="")
   derive sectionRenameError = match sectionRenamed { case some(r) => r.error, case none => "" }
   derive folderError = match folderAdded { case some(r) => r.error, case none => "" }
-  derive newTaskListId = match first(lists.lists.filter(l => l.id == newTaskList)) { case some(l) => l.id, case none => match first(lists.lists) { case some(l) => l.id, case none => "" } }
+  derive newTaskFor = match stack(nav).filter(e => e.name == "newTaskIn").at(-1) { case some(e) => e.params.list, case none => newTaskList }
+  derive newTaskListId = match first(lists.lists.filter(l => l.id == newTaskFor)) { case some(l) => l.id, case none => match first(lists.lists) { case some(l) => l.id, case none => "" } }
   derive newTaskListName = listOf(lists.lists, newTaskListId).name
-  derive newTaskOpen = sheet == "newTask" || stack(nav).filter(e => e.name == "newTask").length > 0
+  derive newTaskOpen = sheet == "newTask" || stack(nav).filter(e => isNewTaskPage(e.name)).length > 0
   derive sectionsListId = openList != "" ? openList : newTaskOpen ? newTaskListId : ""
   derive blankTask = Task(id="", title="", isDone=false, notes="", noteId="", startAt=0, startDay="", dueAt=0, dueDay="", dueTime="", dueHasTime=false, remindAt=0, flagged=false, recurrence="none", url="", priority=0, tags=[], sectionId="", version=0, sortOrder=0, subtaskCount=0, latestBody="", latestBy="", latestAt=0, parentId="", assigneeId="", completedAt=0, assigneeIds=[], issueNumber=0, pulls=[], blockedBy=[], blocks=[])
   derive ctxFolderEmpty = ctxFolder != "" && lib.notes.filter(n => underFolder(n, ctxFolder) && n.deletedAt == 0).length == 0
@@ -1988,7 +1992,7 @@ component App:
   // The room the window's own buttons take at the left of the page's title bar (macOS).
   resource chrome = titlebar() as shape Titlebar else empty()
   // Files from other apps held over the window or let go on it.
-  resource drops = fileDrops() as shape FileDrop else empty()
+  resource drops = fileDrops() as shape DroppedFiles else empty()
   resource libNow = loadNotes() as shape Notes else empty()
   resource waitingNow = loadWaiting() as shape Waiting else empty()
   resource noteText = readNote(readingId, readingBody) when reading as shape NoteText else empty()
@@ -3700,7 +3704,7 @@ component App:
         closeSheet()
       else:
         again = again.filter(c => c.kind != "add")
-      if top(nav).name == "newTask":
+      if isNewTaskPage(top(nav).name):
         nav = back(nav)
   action afterNewTaskAdd:
     match newTaskAdded:
@@ -7442,7 +7446,7 @@ component App:
                     error=eventFormError,
                     saving=false
                   )
-              if e.name == "newTask":
+              if isNewTaskPage(e.name):
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="new-task" box-sizing="border-box" padding-top=(wide ? 44 : 0) position="absolute" inset=0 width="100%" min-width="min(34rem, 100%)" display="flex" flex-direction="column":
                   TaskEditor(
                     route=e.id,
@@ -7450,7 +7454,7 @@ component App:
                     creating=true,
                     listId=newTaskListId,
                     lists=lists.lists,
-                    sections=sections.sections,
+                    sections=sections.sections.filter(s => sectionsListId == newTaskListId),
                     members=[],
                     repoTags=repoTags,
                     assign=assignTaskNow,
@@ -10137,7 +10141,10 @@ component TaskEditor:
   derive prioritySel = folded(touched, "prioritySel") ? prioritySelV : `${task.priority}`
   state tagsTextV = task.tags.join(", ")
   derive tagsText = folded(touched, "tagsText") ? tagsTextV : task.tags.join(", ")
-  state listSel = listId
+  // Opened by a widget the app may have no lists yet: then it follows `listId` until it is known.
+  state listAtFirst = listId
+  state listPicked = ""
+  derive listSel = listPicked != "" ? listPicked : listAtFirst != "" ? listAtFirst : listId
   // The section follows the task (a card dragged on the board while this is open) until the person picks one here.
   state sectionPicked = false
   state sectionChosen = ""
@@ -10277,7 +10284,7 @@ component TaskEditor:
   action pickList(v: string):
     if !creating && title.trim() != "":
       save(task.id, title, notes, url, startDate, dueDate, timeText, reminderSel, repeatSel, flagged, parsedPriority, parsedTags, v, "")
-    listSel = v
+    listPicked = v
     sectionPicked = true
     sectionChosen = ""
   action pickSection(v: string):

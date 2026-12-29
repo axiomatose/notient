@@ -60,3 +60,9 @@ swap(/^( +button .*?) buttonStyle="(?:filled|bordered-prominent)"/gm, '$1 appear
 if (s.includes('"symbol:sf/')) throw new Error('web-source: use a symbol role or an icon.* token of app.forma instead of symbol:sf/');
 
 writeFileSync(file, s);
+
+// The web has no build settings, and Exact refuses to read them there. The page's own server answers instead (`home`).
+const platform = join(process.argv[2], 'data/platform.ts');
+const data = readFileSync(platform, 'utf8');
+if (!data.includes('import.meta.env.API_BASE_URL ?? ')) throw new Error('web-source: nothing matches import.meta.env.API_BASE_URL');
+writeFileSync(platform, data.replace('import.meta.env.API_BASE_URL ?? ', ''));
