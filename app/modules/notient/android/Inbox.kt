@@ -177,6 +177,7 @@ suspend fun tellShare(context: ExactModuleContext, places: String): Boolean {
     if (places.isEmpty()) onMain {
         ShareActivity::class.java.getDeclaredConstructor().newInstance()
         TodayWidget::class.java.getDeclaredConstructor().newInstance()
+        TodayChoice::class.java.getDeclaredConstructor().newInstance()
     }
     return away { Inbox.keepPlaces(app, places) }
 }

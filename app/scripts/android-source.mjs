@@ -37,8 +37,6 @@ export function androidSource(source) {
   set(settled(done(), true, true));
   // Exact tells no width here; the module does.
   swap(/^ +resize=onWinResize\n/gm, '');
-  // No scrollBy there; no card drag either (exact3-data.md).
-  swap(/      if [^\n]*:\n        scrollBy\([^\n]*\n      else:\n        scrollBy\([^\n]*\n/g, '      boardEdge = 0\n');
   swap('  state winW = 0\n', '  derive winW = screen.width\n');
   swap('  state winH = 0\n', '  derive winH = screen.height\n  state nothing = 0\n');
   swap('    winW = w\n    winH = h\n', '    nothing = 0\n');
@@ -49,7 +47,7 @@ export function androidSource(source) {
   // --- An SVG's lines are fixed when the app is built, so the module draws the icons the app fetches (LucideView.kt).
   swap(/(component LucideIcon:\n(?:.*\n)*?    column width=size) flex-shrink=0:\n(?:      .*\n)+/g, '$1 flex-shrink=0:\n      lucide-icon(d=paths.map(p => "M0 0" + p).join(""), color=color, filled="", width=size, aspect-ratio="1 / 1")\n');
   swap(/      \/\/ Through currentColor: iOS takes no computed fill\.\n      svg [^\n]*color=(\([^\n]*?\)) fill="currentColor":\n        path d=servicePath\(id\)\n/g, '      lucide-icon(d=servicePath(id), color=$1, filled="yes", width=size, aspect-ratio="1 / 1")\n');
-  swap('use fileDrops, FileDrop, liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"', 'use fileDrops, FileDrop, liveEvents, LiveEvent, titlebar, Titlebar, lucide-icon from "local/notient"');
+  swap('use fileDrops, DroppedFiles, liveEvents, LiveEvent, titlebar, Titlebar from "local/notient"', 'use fileDrops, DroppedFiles, liveEvents, LiveEvent, titlebar, Titlebar, lucide-icon from "local/notient"');
 
   swap('image "symbol:sf/folder" alt="" color="AccentColor" object-fit="none" font-size=17 width=22', 'LucideIcon(paths=glyph("folder"), color="AccentColor", size=20)');
 
@@ -70,23 +68,13 @@ export function androidSource(source) {
   const app = done().indexOf('\ncomponent EditListSheet:');
   set(done().slice(0, app).replace(/^( *)(?:hide|show)Popover\(.*$/gm, '$1nothing = 0') + done().slice(app).replace(/^ *hidePopover\(.*\n/gm, ''));
 
-  // Only what holds nothing can turn, so the name of a folded column turns instead of its box.
-  swap(/ rotate="90deg"( aria-hidden=true:\n +text [^\n]*?)( line-clamp=1)/g, '$1 rotate="90deg"$2');
   // A symbol without a box of its own is not drawn.
   swap(/^( *image (?:"symbol:|\(.*"symbol:|symbol ).*?) (?:object-fit="none" font-size=(\d+)|font-size=(\d+) object-fit="none")(.*)$/gm, (_, a, one, other, rest) => `${a} width=${one ?? other} height=${one ?? other}${rest.replace(/ (?:width|font-weight)=\d+/g, '')}`);
   // Nor the bare cross of a sheet in the wide layout.
   swap(/^( *image "symbol:close")((?: alt="")?)$/gm, '$1$2 width=18 height=18');
-  swap('border="3px dashed AccentColor"', 'border="3px solid AccentColor"');
 
   // --- The iPhone's module puts the count on its bell; here it is drawn.
   swap('image (unreadCount > 0 ? "symbol:notifications-fill" : "symbol:notifications")', 'BellCount(count=unreadCount)', 2);
-
-  // --- No pull to refresh. Live updates and coming back to the app load the same things.
-  swap(/ refresh=\w+ refreshing=\(pulled == "\w+" && pending\(\w+\)\)/g, '', 3);
-
-  // --- No choice of what text can be picked out.
-  swap(/^ *user-select="\w+"\n/gm, '');
-  swap(/ user-select="\w+"/g, '');
 
   // --- The Markdown fields: the module says where the caret is and changes the text at it (Notient.kt).
   swap(/^ *selectionchange=selMoved\n/gm, '');
@@ -116,7 +104,7 @@ export function androidSource(source) {
   // --- The box round the comment field is a button that focuses it. Here it can't, and it hides the real button from TalkBack.
   swap(' role="button" aria-label="Add a comment" press=focusNoteDraft', '');
 
-  // --- No time yet, and only fixed choices in a list; the module's are Android's own (Controls.kt).
+  // --- Exact's own list, date and time are empty boxes here; the module's are Android's own (Controls.kt).
   set(controls(done()));
   return done();
 }

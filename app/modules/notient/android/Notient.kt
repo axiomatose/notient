@@ -453,8 +453,8 @@ suspend fun saveExport(context: ExactModuleContext, server: String, path: String
     }
 }
 
-suspend fun fileDrops(context: ExactModuleContext, emit: suspend (FileDrop) -> Unit): FileDrop =
-    FileDrop(images = "", notes = "", status = "away", ticks = 0.0)
+suspend fun fileDrops(context: ExactModuleContext, emit: suspend (DroppedFiles) -> Unit): DroppedFiles =
+    DroppedFiles(images = "", notes = "", status = "away", ticks = 0.0)
 
 suspend fun titlebar(context: ExactModuleContext, emit: suspend (Titlebar) -> Unit): Titlebar = Titlebar(left = 0.0)
 

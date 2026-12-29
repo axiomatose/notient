@@ -392,7 +392,7 @@ final class NotientModule: ExactModule {
   }
 
   /// "over" while files are held above the window, "away" when they leave, "drop" with the files when they land.
-  func fileDrops(context: CallContext) -> AsyncStream<FileDrop> {
+  func fileDrops(context: CallContext) -> AsyncStream<DroppedFiles> {
     AsyncStream(bufferingPolicy: .bufferingNewest(64)) { continuation in
       #if os(macOS)
         let watcher = Task { @MainActor [weak self] in
@@ -403,7 +403,7 @@ final class NotientModule: ExactModule {
             ticks += 1
             let images = urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
             continuation.yield(
-              FileDrop(
+              DroppedFiles(
                 status: status, ticks: ticks, images: Self.handOut(images),
                 notes: Self.handOut(urls.filter { !images.contains($0) })))
           }

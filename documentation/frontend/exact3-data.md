@@ -14,7 +14,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
   - `settings()`, `saveSettings(changes)` (JSON), `signedIn(server, token)`, `signedOut()`: Keychain, service `<bundle id>.store`, items `login` and `settings`
   - `saveCache(name, text)`, `loadCache(name)`, `swapCache(name, before, text)`: Application Support; `newId()` ([offline.md](offline.md))
   - `prepareLive(server, ticket)` then stream `liveEvents: LiveEvent {status, ticks, text}` (WebSocket `/live`)
-  - Files (below): `pickImages(many)`, `upload(server, path, field, noteId, file)`, `findNotes(files)`, `readText(file)`, `saveExport(server, path, name)`, stream `fileDrops: FileDrop {status, ticks, images, notes}`
+  - Files (below): `pickImages(many)`, `upload(server, path, field, noteId, file)`, `findNotes(files)`, `readText(file)`, `saveExport(server, path, name)`, stream `fileDrops: DroppedFiles {status, ticks, images, notes}`
   - `titlebar: Titlebar {left}` (stream): hides the window title, centres the window buttons on the page bar by moving them (`WindowButtons`), reports the room they take (0 in full screen), and takes down the toolbar Exact puts up with its Back button. Never a toolbar of our own: it takes every click in the top 52pt. Needs a visible window
 - **Token:** never returned to `app.ts` (reads as `"kept"`); sent only to the server that issued it; redirects to another scheme, host or port are not followed.
 - **Why not declared `source` requests:** their server is fixed at build; Notient's is the person's choice.
@@ -92,16 +92,16 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 
 | Exact on Android | What the build does |
 |---|---|
-| `time` passes the check but is not drawn; `select` takes only fixed choices | `native-pick` (dates too, to look the same) |
+| `select`, `date` and `time` pass the check, but a `select` is drawn as an empty box (Exact `0ba6919be2`) | `native-pick` |
 | No `setRangeText`, `setSelectionRange`, `selectionchange` | `editField` and the `caretAt` stream work on the `EditText` itself; `selStart`, `selEnd` are derived |
 | A system colour on a drawn icon refuses the whole update (stale screen, lost letters) | `light-dark()` colours in the format bar |
 | A symbol with `object-fit="none"` and `font-size` is not drawn | `width` and `height` |
 | No page background: old frames stay | `background-color` on `main` |
 | `present` runs only for what a press calls directly | pickers go through a fragment (`choose`) |
 | No drag from a `draggable` link | nothing: change a card's Section |
-| No `showPopover`/`hidePopover`, pull to refresh, `resize`, `user-select` | taken out |
+| No `showPopover`/`hidePopover`, `resize` | taken out |
 
-- Look for refused updates: `adb logcat -s Exact:W`. `exact check android` does not catch them: try the format bar, and turn a phone on its side for the desktop's layout (tested on `3021a8dd86`: the colour, symbol and comment box rules are still needed).
+- Look for refused updates: `adb logcat -s Exact:W`. `exact check android` does not catch them: try the format bar, and turn a phone on its side for the desktop's layout (tested on `0ba6919be2`: the format bar's colours are still needed).
 
 ## Web
 - **Build:** `EXACT_ROOT=<exact> node app/scripts/build-web.mjs <out> [--check]`: copies the app, rewrites the copy's `app.contract` (`web-source.mjs`), `exact build web`, then moves the program (15 MB, the same in all 26 pages) to one `assets/program.<hash>.js`, adds `web/look.css` and `web/page.js` to each page, writes `.br`/`.gz`. 37 MB, about 1 MB sent once.
@@ -111,6 +111,7 @@ Exact 3's `app.ts` has no `fetch`, `Intl`, timers, sockets, module state between
 - **Colours:** a web style takes values from a fixed set only: `web/paints.mjs` has 24, any other colour shows as the nearest.
 - **Drags** (cards, notes): done by `innerDrags` in the web module, sent through `fileDrops` as `status` `card` (`images` = task, `notes` = `section<TAB>before`) or `note` (`notes` = folder). `web-source.mjs` strips the native ones.
 - **`web/look.css`:** the look of buttons, fields, switches and menus that say nothing about it (a Mac draws those itself). **`web/page.js`:** menus open at their button.
+- **Never** `import.meta` in `app.ts` or `data/`: refused since Exact `0ba6919be2`; `web-source.mjs` takes the build setting out.
 - **Never** the type `Date` in `app.ts` or `data/` (`: Date`): the web build refuses it as the global, although `new Date()` is fine.
 - **Never** a `resource x = f(i) for i in …`: with one in the app the web build starts no module stream (live channel, drops, drags), silently. Load the list in one resource (`lucideIcons`, `loadAccountRepos`).
 - **Never** `symbol:sf/…`: an unknown picture stops the whole page from drawing. Use a role or an `icon.*` token of `app.forma`; `web-source.mjs` refuses it.

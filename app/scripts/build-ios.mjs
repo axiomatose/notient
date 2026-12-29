@@ -100,7 +100,7 @@ function widgets(bundle) {
   try {
     const sources = ['scripts/ios-widgets/Widgets.swift', 'modules/notient/apple/Inbox.swift', 'modules/notient/apple/Today.swift'];
     const [protocols, values, files, lists] = ['protocols.json', 'widgets.swiftconstvalues', 'sources', 'values'].map((f) => join(tmp, f));
-    writeFileSync(protocols, '["AppIntent"]');
+    writeFileSync(protocols, '["AppIntent","AppEntity","EntityQuery"]');
     const made = plugIn(bundle, 'Widgets', sources, {
       NSExtension: { NSExtensionPointIdentifier: 'com.apple.widgetkit-extension' },
       NotientScheme: read(join(bundle, 'Info.plist'), 'CFBundleURLTypes.0.CFBundleURLSchemes.0'), // what a tap opens the app with

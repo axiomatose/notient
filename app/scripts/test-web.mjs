@@ -391,6 +391,8 @@ try {
   const [due] = (await call('GET', `/tasks?listId=${plan.id}`)).tasks;
   await page.goto(`${base}/task-in/${plan.id}/${due.id}`);
   check('a task opens by the address the widget has', await until(() => page.locator(id('task-title')).inputValue().then((v) => v === due.title, () => false)));
+  await page.goto(`${base}/new-task-in/${plan.id}`);
+  check('a new task opens in the list the widget shows', await until(() => page.locator(id('task-list')).inputValue().then((v) => v === plan.id, () => false)));
 
   // An all-day event from a subscribed calendar is kept at midnight UTC; one made in the app, at midnight there. Either is on its own
   // day wherever the person is.

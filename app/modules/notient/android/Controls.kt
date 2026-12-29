@@ -1,4 +1,4 @@
-/// Component: list, date and time to pick from, where Exact on Android draws no time and takes only fixed choices
+/// Component: list, date and time to pick from, where Exact on Android draws an empty box
 /// Documentation: documentation/frontend/exact3-data.md
 package exact.local.notient
 
